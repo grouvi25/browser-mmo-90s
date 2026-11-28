@@ -1,6 +1,6 @@
 import type { BattleAction, Prisma, WeaponType as PrismaWeaponType } from '@prisma/client'
 import { combatRating, typicalRatingForLevel } from './exp-rating'
-import { companionDamageHp } from './combat-hp'
+import { DAMAGE_STEP, companionDamageHp, roundDamage, roundHp } from './combat-hp'
 import { buffTotals, effectText, liveEffects, parseActiveEffects, parseUseEffect, regenPercentAt, withAppliedEffect, withEffectStats } from '../items/item-effects'
 import { loadCombatDog, type LiveDog } from './combat-dog'
 import { heldWeapon, registerWound, woundedArmor, woundedBotEquip, type Wounds } from './wounds'
@@ -334,14 +334,15 @@ async function applyBattleEffect(
   await prisma.character.update({ where: { id: char.id }, data: { activeEffects: effects as unknown as Prisma.InputJsonValue } })
   char.activeEffects = effects as unknown as Prisma.JsonValue
   if (effect.regenPercent) {
-    const healed = Math.min(Math.ceil(part.hpMax * effect.regenPercent / 100), part.hpMax - part.hpCurrent)
+    const healed = Math.min(roundHp(part.hpMax * effect.regenPercent / 100), part.hpMax - part.hpCurrent)
     part.hpCurrent += healed
     part.healedTotal += healed
   }
   if (effect.directDamage) {
     const target = state.participants.find(p => p.side !== part.side && p.isAlive && !p.isSurrendered)
     if (target) {
-      const dealt = Math.min(effect.directDamage, target.hpCurrent - 1)
+      // Не до смерти: остаётся минимум шаг HP (5), урон кратен 5.
+      const dealt = Math.min(roundDamage(effect.directDamage), target.hpCurrent - DAMAGE_STEP)
       if (dealt > 0) {
         target.hpCurrent -= dealt
         target.damageReceived += dealt
@@ -358,7 +359,7 @@ export function tickBattleEffects(state: LiveBattleState, part: LiveParticipant,
   char.activeEffects = effects as unknown as Prisma.JsonValue
   const percent = regenPercentAt(effects, state.roundNumber)
   if (percent > 0 && part.isAlive) {
-    const healed = Math.min(Math.ceil(part.hpMax * percent / 100), part.hpMax - part.hpCurrent)
+    const healed = Math.min(roundHp(part.hpMax * percent / 100), part.hpMax - part.hpCurrent)
     part.hpCurrent += healed
     part.healedTotal += healed
   }
@@ -620,7 +621,7 @@ export function executeStrikes(params: {
       hpLeft = Math.max(0, hpLeft - r.finalDamage)
       nextHitLeft = false
       // Отражение не ответка: не зависит от дальности и само не отражается.
-      const reflected = Math.floor(r.finalDamage * (defenderSnap.reflectShare ?? 0))
+      const reflected = roundDamage(r.finalDamage * (defenderSnap.reflectShare ?? 0))
       if (reflected > 0) {
         counterToAttacker += reflected
         r.logParts.push(`отражение ${reflected}`)
@@ -2331,6 +2332,19 @@ export const BattleService = {
           hitsTaken: playerPart.hitsTaken,
           expGained: expGain,
           moneyGained: moneyReward,
+        },
+      })
+      // Итоги бота тоже в базу (раньше оставались стартовые: урон 0, HP полное,
+      // и в журнале и статистике бот выглядел так, будто не бил вовсе).
+      await tx.battleParticipant.updateMany({
+        where: { battleId, botId: botPart.botId },
+        data: {
+          hpCurrent: Math.max(0, botPart.hpCurrent),
+          isAlive: botPart.isAlive,
+          damageDealt: botPart.damageDealt,
+          damageReceived: botPart.damageReceived,
+          hitsLanded: botPart.hitsLanded,
+          hitsTaken: botPart.hitsTaken,
         },
       })
 

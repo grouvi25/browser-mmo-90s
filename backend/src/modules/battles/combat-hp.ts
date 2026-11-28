@@ -35,14 +35,37 @@ function difference(left: Fraction, right: Fraction): Fraction {
   return [left[0] * right[1] - right[0] * left[1], left[1] * right[1]]
 }
 
-/** HP lost by the target. Only the final positive HP result is rounded down. */
-export function attackDamageHp(attack: number, armor: number, spread: number, defense: number, minimum: number): number {
+/** Шаг урона (Дима 28.11): «1 в конце быть не может, кратно 5 — или 5, или 0». */
+export const DAMAGE_STEP = 5
+
+/** n/d, округлённое до ближайшего кратного DAMAGE_STEP (половина — вверх), без дробей. */
+function roundRatioToStep(n: bigint, d: bigint): number {
+  if (n <= 0n || d <= 0n) return 0
+  const step = BigInt(DAMAGE_STEP)
+  return Number((2n * n + step * d) / (2n * step * d)) * DAMAGE_STEP
+}
+
+/** Здоровье кратно 5 (Дима 28.11: «хп кратно 5, или 5, или 0»): до ближайшего, не меньше 5. */
+export function roundHp(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0
+  return Math.max(DAMAGE_STEP, Math.round(value / DAMAGE_STEP) * DAMAGE_STEP)
+}
+
+/** Урон числом: до ближайшего кратного 5. */
+export function roundDamage(value: number): number {
+  if (!Number.isFinite(value) || value <= 0) return 0
+  return Math.round(value / DAMAGE_STEP) * DAMAGE_STEP
+}
+
+/** HP lost by the target, rounded to the nearest multiple of DAMAGE_STEP (28.11).
+ *  minimum is kept for the signature; a hit that barely passes armor can be 0. */
+export function attackDamageHp(attack: number, armor: number, spread: number, defense: number, _minimum: number): number {
   if (attack <= armor || spread <= 0 || defense <= 0) return 0
   if (![attack, armor, spread, defense].every(Number.isFinite)) return 0
   const [net, divisor] = difference(asCatalogHp(attack), asCatalogHp(armor))
   const [spreadN, spreadD] = decimal(spread)
   const [defenseN, defenseD] = decimal(defense)
-  return Math.max(minimum, Number(net * spreadN * defenseN / (divisor * spreadD * defenseD)))
+  return roundRatioToStep(net * spreadN * defenseN, divisor * spreadD * defenseD)
 }
 
 /** Pet and helper attacks already arrive in HP. Only target armor uses the catalog scale. */
@@ -50,5 +73,5 @@ export function companionDamageHp(damage: number, armor: number): number {
   if (![damage, armor].every(Number.isFinite)) return 0
   const [armorN, armorD] = decimal(armor)
   const [net, divisor] = difference(decimal(damage), [armorN * COMPANION_ARMOR_NUMERATOR, armorD * COMPANION_ARMOR_DENOMINATOR])
-  return Math.max(0, Number(net / divisor))
+  return roundRatioToStep(net, divisor)
 }

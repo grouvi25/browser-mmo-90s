@@ -1,3 +1,4 @@
+import { roundHp } from '../battles/combat-hp'
 import { BalanceConfig } from '../../config/balance.config'
 import { applyUpgradeModifiers } from '../upgrades/upgrades.formulas'
 
@@ -6,8 +7,9 @@ const B = BalanceConfig
 // ---------------------------------------------------------------
 // HP
 // ---------------------------------------------------------------
+/** Здоровье по справочнику, до ближайшего кратного 5 (28.11: урон и HP шагом 5). */
 export function calcHpMax(end: number, battleLevel: number, itemHpBonus = 0): number {
-  return B.character.baseHp + end * B.character.hpPerEnd + battleLevel * B.character.hpPerBattleLevel + itemHpBonus
+  return roundHp(B.character.baseHp + end * B.character.hpPerEnd + battleLevel * B.character.hpPerBattleLevel + itemHpBonus)
 }
 
 // ---------------------------------------------------------------

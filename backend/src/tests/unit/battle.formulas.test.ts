@@ -235,7 +235,7 @@ describe('strike in hit points', () => {
     expect(plain.finalDamage).toBe(15)
     const crit = (() => { const q = [0, 0.99, 0.5, 0, 0.5]; return resolveAttack(attacker, defender, false, () => q.shift() ?? 0.5) })()
     expect(crit.crit).toBe(true)
-    expect(crit.finalDamage).toBe(27)
+    expect(crit.finalDamage).toBe(30) // 27 → 30: урон кратен 5 (Дима 28.11)
   })
 })
 

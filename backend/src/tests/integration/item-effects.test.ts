@@ -128,8 +128,9 @@ describe('свиток в бою', () => {
     await BattleService.submitAction(user.id, battleId, { action: 'use_item', itemInstanceId: scroll.id })
     const state = await parts(battleId, user.id)
     const enemy = state.participants.find(p => p.botId)!
-    expect(enemy.hpCurrent).toBe(1)
-    expect(state.participants.find(p => p.characterId)!.damageDealt).toBe(39)
+    // 28.11: шаг 5 — у цели остаётся 5, а не 1.
+    expect(enemy.hpCurrent).toBe(5)
+    expect(state.participants.find(p => p.characterId)!.damageDealt).toBe(35)
   })
 
   it('настойка восстановления лечит сразу, потом каждый раунд и кончается', async () => {
@@ -141,7 +142,7 @@ describe('свиток в бою', () => {
     const [effect] = (await fresh()).activeEffects as Array<{ fromRound: number; untilRound: number }>
     expect(effect.untilRound - effect.fromRound).toBe(3)
     const me = (await parts(battleId, user.id)).participants.find(p => p.characterId)!
-    expect(me.healedTotal).toBe(6)
+    expect(me.healedTotal).toBe(5) // 6% от 100 → 5 (шаг 5)
   })
 
   it('предмет не тратит ход, но за раунд можно только один (обращение №32)', async () => {
@@ -261,8 +262,8 @@ describe('эффект доходит до расчёта удара', () => {
     const state = { battleId: 'b', roundNumber: 4 } as LiveBattleState
     tickBattleEffects(state, part, char)
     expect((char.activeEffects as unknown[]).length).toBe(1)
-    expect(part.hpCurrent).toBe(16)
-    expect(part.healedTotal).toBe(6)
+    expect(part.hpCurrent).toBe(15) // 10 + 6% от 100 → +5 (шаг 5)
+    expect(part.healedTotal).toBe(5)
   })
 })
 

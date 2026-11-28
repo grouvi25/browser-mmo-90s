@@ -72,8 +72,8 @@ describe('E2E: Full player cycle (Stage 1 TZ razdel 11)', () => {
     // ATHLETE: +1 STR +1 END (base str=3, end=3 → 4,4)
     expect(char.stats.str).toBe(4)
     expect(char.stats.end).toBe(4)
-    // hpMax = 60 + END×6 + BL×2 = 60 + 4×6 + 1×2 = 86
-    expect(char.hpMax).toBe(86)
+    // hpMax = 60 + END×6 + BL×2 = 60 + 4×6 + 1×2 = 86 → 85 (здоровье шагом 5, 28.11)
+    expect(char.hpMax).toBe(85)
     expect(char.money).toBe(5000)   // стартовые 5 000 ₽
     // На покупки дальше по сценарию — выдаём, как выдал бы админ.
     await testPrisma.character.update({ where: { id: (r.data as { id: string }).id }, data: { money: 5_000 } })
@@ -346,7 +346,7 @@ describe('E2E: Mathematical correctness', () => {
       hpMax: number; battleLevel: number; stats: { end: number }
     }
     // hpMax = 60 + 4×6 + 1×2 = 60 + 24 + 2 = 86
-    const expected = 60 + char.stats.end * 6 + char.battleLevel * 2
+    const expected = Math.round((60 + char.stats.end * 6 + char.battleLevel * 2) / 5) * 5
     expect(char.hpMax).toBe(expected)
   })
 

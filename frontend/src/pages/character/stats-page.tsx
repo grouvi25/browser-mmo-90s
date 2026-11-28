@@ -36,7 +36,8 @@ const STAT_ICON_MAP: Record<string, React.ReactNode> = {
 
 /** Производные параметры — формулы те же, что на сервере. */
 function derived(s: Record<string, number>, level: number) {
-  return { hp: 60 + s.end * 6 + level * 2, carry: 20 + s.str * 6, init: s.rea * 1.2 + s.agi * 0.6 }
+  // Как на сервере: до ближайшего кратного 5 (28.11).
+  return { hp: Math.max(5, Math.round((60 + s.end * 6 + level * 2) / 5) * 5), carry: 20 + s.str * 6, init: s.rea * 1.2 + s.agi * 0.6 }
 }
 
 function Delta({ now, next, digits = 0, unit = '' }: { now: number; next: number; digits?: number; unit?: string }) {

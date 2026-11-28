@@ -12,8 +12,10 @@ import { healAmount } from '../../modules/items/gear-bonuses'
 describe('Лечение', () => {
   it('процент важнее единиц и считается от максимума', () => {
     expect(healAmount({ healPercent: 25, hpBonus: 50 }, 200)).toBe(50)
-    expect(healAmount({ healPercent: 100, hpBonus: 0 }, 92)).toBe(92)
-    expect(healAmount({ healPercent: 10 }, 83)).toBe(9)
+    // 28.11: здоровье шагом 5 — максимум всегда кратен 5, лечение тоже.
+    expect(healAmount({ healPercent: 100, hpBonus: 0 }, 90)).toBe(90)
+    expect(healAmount({ healPercent: 10 }, 85)).toBe(10) // 8,5 → 10
+    expect(healAmount({ healPercent: 10 }, 40)).toBe(5) // 4 → 5, не меньше шага
   })
   it('без процента работает старое число, без обоих лечить нечем', () => {
     expect(healAmount({ healPercent: 0, hpBonus: 30 }, 200)).toBe(30)

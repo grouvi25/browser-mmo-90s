@@ -13,7 +13,9 @@ const seq = (...values: number[]) => { let i = 0; return () => values[i++ % valu
 
 describe('боевой помощник', () => {
   it('здоровье и опыт растут с уровнем', () => {
-    expect(helperHpMax(1)).toBe(COMBAT_HELPER.hpBase + COMBAT_HELPER.hpPerLevel)
+    // 28.11: здоровье шагом 5.
+    expect(helperHpMax(1)).toBe(Math.round((COMBAT_HELPER.hpBase + COMBAT_HELPER.hpPerLevel) / 5) * 5)
+    expect(helperHpMax(7) % 5).toBe(0)
     expect(helperHpMax(5)).toBeGreaterThan(helperHpMax(4))
     expect(expToNextLevel(2)).toBe(200)
     expect(helperLevelFromExp(0)).toBe(1)

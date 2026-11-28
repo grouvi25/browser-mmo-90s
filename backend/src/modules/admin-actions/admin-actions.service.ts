@@ -28,6 +28,7 @@ import { clearOverride, setOverride } from '../admin-balance/balance-overrides.s
 import { gearFor, hpWithGear } from '../items/gear-bonuses'
 import { ResourcesService } from '../resources/resources.service'
 import { Nickname } from '../characters/characters.schemas'
+import { DAMAGE_STEP } from '../battles/combat-hp'
 
 /** Минимальная длина причины. Правило П2 в числе. */
 export const REASON_MIN = 10
@@ -114,7 +115,7 @@ async function applyExp(
       where: { id: characterId },
       // Выданный уровень не делает персонажа раненым: запас здоровья растёт вместе с максимумом
       // (иначе после выдачи опыта он не проходил порог 90% для смены, обращение №61).
-      data: { battleExp: exp, battleLevel: level, hpMax, hpCurrent: Math.max(1, Math.min(hpMax, character.hpCurrent + Math.max(0, hpMax - character.hpMax))) },
+      data: { battleExp: exp, battleLevel: level, hpMax, hpCurrent: Math.max(DAMAGE_STEP, Math.min(hpMax, character.hpCurrent + Math.max(0, hpMax - character.hpMax))) },
     })
     // Очки характеристик за уровни — в обе стороны. Не забирать их при
     // списании нельзя: выдача опыта с последующим откатом оставляла бы

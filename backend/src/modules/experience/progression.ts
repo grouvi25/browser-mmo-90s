@@ -4,6 +4,7 @@ import { getLevelFromExp } from '../stats/stats.formulas'
 import type { CharacterWithStats } from '../characters/characters.repository'
 import { DOG_BREEDS, DOG_EXP_SHARE, dogLevelFromExp } from '../city/dogs'
 import { gearFor, hpWithGear } from '../items/gear-bonuses'
+import { DAMAGE_STEP } from '../battles/combat-hp'
 
 export interface BattleProgressionResult {
   newExp: number
@@ -38,7 +39,8 @@ export async function applyBattleProgression(
       battleExp: newExp,
       battleLevel: newLevel,
       hpMax: newHpMax,
-      hpCurrent: Math.min(Math.max(1, params.hpCurrentAfterBattle), newHpMax),
+      // Проигравший уходит с минимальным шагом здоровья: 5, а не 1 (28.11).
+      hpCurrent: Math.min(Math.max(DAMAGE_STEP, params.hpCurrentAfterBattle), newHpMax),
       status: 'ACTIVE',
       battlesTotal: { increment: 1 },
       battlesWon: params.won ? { increment: 1 } : undefined,
