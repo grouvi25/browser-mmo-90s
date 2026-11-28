@@ -221,6 +221,8 @@ enum CurrencyLogReason {
   HOSPITAL // Травмпункт городской больницы (травмы v8, Дима 24.11)
   REANIMATION // Платное сокращение отлёжки в реанимации
   UNDERGROUND_SHOP // Подпольная лавка Чёрного рынка: бинокль
+  MARKET_ORDER_RESERVE // Скупка: деньги заявки в резерв (Дима 23.11)
+  MARKET_ORDER_REFUND // Скупка: возврат остатка резерва при снятии или сроке
 }
 
 enum ItemLogAction {
@@ -423,6 +425,13 @@ enum MarketListingStatus {
   ACTIVE
   LOCKED
   SOLD
+  CANCELLED
+  EXPIRED
+}
+
+enum MarketBuyOrderStatus {
+  ACTIVE
+  FILLED
   CANCELLED
   EXPIRED
 }
@@ -1731,6 +1740,49 @@ model MarketListing {
   @@index([status, expiresAt])
   @@index([sellerCharacterId, status])
   @@map("market_listings")
+}
+
+/// Скупка (Дима 23.11, 27.11): покупатель ставит заявку на ресурс, другие
+/// сдают ему по ней. Деньги за всё количество уходят в резерв при постановке:
+/// reserved_money всегда равно цене за штуку × остаток, его возвращают при
+/// снятии и по сроку.
+model MarketBuyOrder {
+  id                 String               @id @default(uuid())
+  buyerCharacterId   String               @map("buyer_character_id")
+  resourceTemplateId String               @map("resource_template_id")
+  unitPrice          Int                  @map("unit_price")
+  amountTotal        Int                  @map("amount_total")
+  amountFilled       Int                  @default(0) @map("amount_filled")
+  reservedMoney      Int                  @map("reserved_money")
+  status             MarketBuyOrderStatus @default(ACTIVE)
+  revision           Int                  @default(0)
+  expiresAt          DateTime             @map("expires_at")
+  closedAt           DateTime?            @map("closed_at")
+  createdAt          DateTime             @default(now()) @map("created_at")
+  fills              MarketBuyFill[]
+
+  @@index([status, expiresAt])
+  @@index([buyerCharacterId, status])
+  @@index([resourceTemplateId, status])
+  @@map("market_buy_orders")
+}
+
+/// Одна сдача по заявке скупки: кто сдал, сколько, сколько получил на руки.
+model MarketBuyFill {
+  id                String         @id @default(uuid())
+  orderId           String         @map("order_id")
+  sellerCharacterId String         @map("seller_character_id")
+  buyerCharacterId  String         @map("buyer_character_id")
+  amount            Int
+  gross             Int
+  tax               Int
+  payout            Int
+  createdAt         DateTime       @default(now()) @map("created_at")
+  order             MarketBuyOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([sellerCharacterId, buyerCharacterId, createdAt])
+  @@map("market_buy_fills")
 }
 
 model MarketSale {

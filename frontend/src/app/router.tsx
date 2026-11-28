@@ -40,6 +40,7 @@ import { WalletPage }          from '../pages/resources/wallet-page'
 import { WorkPage }            from '../pages/work/work-page'
 import { PrivateShopsPage }    from '../pages/private-shops/private-shops-page'
 import { MarketPage, TraderPage, ShopsPage, ShopPage } from '../pages/market/market-page'
+import { BuyOrdersPage } from '../pages/market/buy-orders-page'
 import { UpgradesPage }        from '../pages/upgrades/upgrades-page'
 import { BalanceSandboxPage }   from '../pages/balance-sandbox/balance-sandbox-page'
 import { LocationHubPage, type DistrictKey } from '../pages/locations/location-hub-page'
@@ -267,6 +268,10 @@ export function AppRouter() {
         <Route path="/market" element={
           <ViewportPanel title="Рынок" subtitle="Объявления: только ресурсы">
             <MarketPage />
+          </ViewportPanel>} />
+        <Route path="/market/orders" element={
+          <ViewportPanel title="Рынок" subtitle="Скупка: заявки на ресурсы">
+            <BuyOrdersPage />
           </ViewportPanel>} />
         <Route path="/market/trader" element={
           <ViewportPanel title="Рынок" subtitle="Торгаш: свой магазин и продажа вещей">

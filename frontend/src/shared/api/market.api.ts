@@ -55,7 +55,38 @@ export interface MarketQuote {
   currency: Currency
 }
 
+/** Скупка (Дима 23.11, 27.11): заявка покупателя на ресурс. */
+export interface BuyOrderView {
+  id: string
+  status: 'ACTIVE' | 'FILLED' | 'CANCELLED' | 'EXPIRED'
+  unitPrice: number
+  amountTotal: number
+  amountFilled: number
+  remaining: number
+  revision: number
+  expiresAt: string
+  createdAt: string
+  resource: { id: string; code: string; name: string; tier: number } | null
+  buyerNickname: string | null
+  mine: boolean
+  /** Сколько зритель может сдать: остаток заявки и свободное на складе. */
+  canSell: number
+}
+export interface BuyOrdersBoard {
+  orders: BuyOrderView[]
+  mine: BuyOrderView[]
+  resources: Array<{ id: string; code: string; name: string; tier: number }>
+}
+
 export const marketApi = {
+  buyOrders: () => request<BuyOrdersBoard>('/api/market/buy-orders'),
+  createBuyOrder: (resourceTemplateId: string, unitPrice: number, amount: number) =>
+    request<{ newBalance: number }>('/api/market/buy-orders', { method: 'POST', body: { resourceTemplateId, unitPrice, amount }, headers: { 'Idempotency-Key': crypto.randomUUID() } }),
+  fillBuyOrder: (id: string, amount: number, revision: number, key: string) =>
+    request<{ amount: number; payout: number; tax: number; remaining: number; what: string }>(`/api/market/buy-orders/${id}/fill`, {
+      method: 'POST', body: { amount, revision }, headers: { 'Idempotency-Key': key },
+    }),
+  cancelBuyOrder: (id: string) => request<{ refunded: number }>(`/api/market/buy-orders/${id}/cancel`, { method: 'POST' }),
   /** Пределы цены крафтового сырья за штуку в рублях (Дима 15.11); null — без пределов. */
   priceBounds: (resourceTemplateId: string) => request<{ bounds: { cost: number; min: number; max: number } | null }>(`/api/market/price-bounds/${resourceTemplateId}`),
   list: (filters: MarketFilters = {}) => {

@@ -58,6 +58,8 @@ export async function cleanDatabase(): Promise<void> {
     testPrisma.productionRecipeInput.deleteMany(),
     testPrisma.productionRecipe.deleteMany(),
     testPrisma.upgradeLog.deleteMany(),
+    testPrisma.marketBuyFill.deleteMany(),
+    testPrisma.marketBuyOrder.deleteMany(),
     testPrisma.marketListing.deleteMany(),
     testPrisma.privateShopItem.deleteMany(),
     testPrisma.workShift.deleteMany(),

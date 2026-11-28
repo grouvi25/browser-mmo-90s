@@ -81,6 +81,11 @@ export async function pairFlowToday(
 ): Promise<PairFlowToday> {
   const { start, end } = dayBounds(now)
   const pair = { sellerCharacterId: toCharacterId, buyerCharacterId: fromCharacterId, soldAt: { gte: start, lt: end } }
+  // Скупка (29.11): сдача по заявке — те же деньги от покупателя продавцу.
+  const buyFills = tx.marketBuyFill.aggregate({
+    where: { sellerCharacterId: toCharacterId, buyerCharacterId: fromCharacterId, createdAt: { gte: start, lt: end } },
+    _sum: { gross: true },
+  })
   const [oldSales, sales] = await Promise.all([tx.marketListing.groupBy({
     by: ['currency', 'type'],
     where: {
@@ -98,7 +103,7 @@ export async function pairFlowToday(
     ...sales.map(row => ({ ...row, price: row._sum.basePrice ?? 0 })),
   ]
   return {
-    money: groups.reduce((sum, row) => sum + marketPriceInRub(row.price, row.currency), 0),
+    money: groups.reduce((sum, row) => sum + marketPriceInRub(row.price, row.currency), 0) + ((await buyFills)._sum.gross ?? 0),
     items: groups.reduce((sum, row) => sum + (row.type === 'ITEM' ? row._count : 0), 0),
   }
 }

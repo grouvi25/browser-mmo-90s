@@ -21,6 +21,8 @@ const REASON: Partial<Record<CurrencyLogReason, string>> = {
   MARKET_BUY: 'Покупка на рынке',
   MARKET_LISTING_TAX: 'Сбор за объявление на рынке',
   MARKET_SELL_TAX: 'Налог с продажи на рынке',
+  MARKET_ORDER_RESERVE: 'Скупка: деньги заявки в резерве',
+  MARKET_ORDER_REFUND: 'Скупка: возврат резерва',
   PRIVATE_SHOP_BUY: 'Покупка в частной лавке',
   RESOURCE_SELL: 'Продажа сырья государству',
   UPGRADE_COST: 'Улучшение вещи',

@@ -1,6 +1,7 @@
 import { prisma } from '../shared/db/prisma'
 import { withTransaction } from '../shared/db/transaction'
 import { ResourcesService } from '../modules/resources/resources.service'
+import { runBuyOrderExpire } from '../modules/market/buy-orders'
 
 /** Вернуть на склад вещи и ресурсы истёкших лотов. sellerCharacterId — только
  *  свои: склад вызывает это при открытии, чтобы истёкший лот не «пропадал»
@@ -30,6 +31,7 @@ export async function runMarketExpire(sellerCharacterId?: string): Promise<numbe
     })
     if (done) count++
   }
-  return count
+  // Скупка: истёкшие заявки возвращают остаток денег покупателю.
+  return count + await runBuyOrderExpire(sellerCharacterId)
 }
 export const MARKET_EXPIRE_MS=60*1000

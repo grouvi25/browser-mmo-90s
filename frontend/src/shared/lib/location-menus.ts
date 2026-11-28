@@ -45,6 +45,7 @@ const PLACES: Place[] = [
   {
     key: 'market', match: ['/market', '/shops/private', '/district/market'], tabs: [
       { key: 'board', label: 'Объявления', to: '/market' },
+      { key: 'orders', label: 'Скупка', to: '/market/orders' },
       { key: 'trader', label: 'Торгаш', to: '/market/trader' },
       { key: 'shops', label: 'Магазины', to: '/market/shops' },
       { key: 'private', label: 'Частные лавки', to: '/shops/private' },
