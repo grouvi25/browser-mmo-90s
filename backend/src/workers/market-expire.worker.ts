@@ -2,10 +2,13 @@ import { prisma } from '../shared/db/prisma'
 import { withTransaction } from '../shared/db/transaction'
 import { ResourcesService } from '../modules/resources/resources.service'
 
-export async function runMarketExpire(): Promise<number> {
+/** Вернуть на склад вещи и ресурсы истёкших лотов. sellerCharacterId — только
+ *  свои: склад вызывает это при открытии, чтобы истёкший лот не «пропадал»
+ *  до следующего прохода фоновой задачи (Дима 28.11: «вещи пропадают»). */
+export async function runMarketExpire(sellerCharacterId?: string): Promise<number> {
   const now = new Date()
   const due = await prisma.marketListing.findMany({
-    where: { status: 'ACTIVE', expiresAt: { lte: now } }, select: { id: true }, take: 200,
+    where: { status: 'ACTIVE', expiresAt: { lte: now }, ...(sellerCharacterId ? { sellerCharacterId } : {}) }, select: { id: true }, take: 200,
   })
   let count = 0
   for (const { id } of due) {
@@ -29,4 +32,4 @@ export async function runMarketExpire(): Promise<number> {
   }
   return count
 }
-export const MARKET_EXPIRE_MS=5*60*1000
+export const MARKET_EXPIRE_MS=60*1000

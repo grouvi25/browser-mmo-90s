@@ -21,6 +21,7 @@ import { effectText, extraShiftsNow, parseActiveEffects, parseUseEffect, withApp
 import { isTwoHanded, otherHand } from '../items/hands'
 import { moneyLog } from '../economy/money-log'
 import { governmentBuyPrice } from '../government-shop/government-shop.service'
+import { runMarketExpire } from '../../workers/market-expire.worker'
 
 const RING_SLOTS = ['RING', 'RING_2', 'RING_3', 'RING_4', 'RING_5', 'RING_6', 'RING_7', 'RING_8'] as const
 const EquipSchema = z.object({ itemInstanceId: z.string().uuid(), hand: z.enum(['LEFT_HAND', 'RIGHT_HAND']).optional() })
@@ -76,6 +77,8 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get('/', { preHandler: authenticate }, async (req: FastifyRequest, reply: FastifyReply) => {
     const char = await CharactersRepository.findByUserId(req.authUser.userId)
     if (!char) throw new AppError(ErrorCode.CHARACTER_NOT_FOUND, 'Персонаж не найден', 404)
+    // Истёкшие свои лоты Торгаша — сразу обратно на склад.
+    await runMarketExpire(char.id)
     // Итоговые характеристики — той же формулой, что считает бой: очки,
     // улучшения и камни прибавляются к базовым (правка заказчика 21.10:
     // «добавлялось к уже готовым статам, а если нет — новый стат внизу»).
