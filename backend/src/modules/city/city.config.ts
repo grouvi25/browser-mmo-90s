@@ -39,7 +39,7 @@ export const CITY_PATHS = ['/', '/unsorted', '/housing', '/housing/home', '/pvp'
   '/city-hall', '/inventory', '/farm', '/school', '/prison', '/clan-houses', '/tsum', '/berezka',
   '/pet-shop', '/territories', '/work', '/objects', '/resources', '/recipes', '/repair', '/upgrades',
   '/plants', '/bars', '/bars/mine', '/clans', '/clans/storage', '/clans/treasury', '/clans/relations',
-  '/skills', '/stats', '/battles/history', '/premium', '/premium/helpers', '/territories/raids',
+  '/skills', '/stats', '/battles/history', '/premium', '/premium/topup', '/premium/helpers', '/territories/raids',
   '/territories/wars', '/shops/private', '/district/market', '/district/suburb', '/district/station',
   '/radio', '/news', '/updates', '/forum', '/soon/storage', '/soon/equipment-production', '/soon/logistics',
   '/hospital', '/clinic', '/premium/underground'] as const

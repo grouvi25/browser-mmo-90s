@@ -50,8 +50,9 @@ export const PaymentsService = {
       description: `Игровые доллары Кооператива: ${dollars.toLocaleString('ru')} $ для ${character.nickname}`,
       email: character.user.email,
       notificationUrl: `${site}/api/payments/tbank/notify`,
-      successUrl: `${site}/premium?payment=${payment.id}`,
-      failUrl: `${site}/premium?payment=${payment.id}&failed=1`,
+      // Дима 29.11: оплата на своей вкладке Чёрного рынка, туда же и возврат из банка.
+      successUrl: `${site}/premium/topup?payment=${payment.id}`,
+      failUrl: `${site}/premium/topup?payment=${payment.id}&failed=1`,
     })
     if (!result.ok) {
       await prisma.payment.update({ where: { id: payment.id }, data: { status: 'REJECTED', errorText: result.error.slice(0, 500) } })
@@ -114,7 +115,7 @@ export const PaymentsService = {
     if (!credited) return
     const text = `Оплата прошла: зачислено ${credited.dollars.toLocaleString('ru')} $.`
     await NoticesService.push(credited.characterId, text).catch(() => undefined)
-    pushLater(credited.characterId, { title: 'Доллары зачислены', body: text, url: '/premium', kind: 'support' })
+    pushLater(credited.characterId, { title: 'Доллары зачислены', body: text, url: '/premium/topup', kind: 'support' })
   },
 
   /** Покупки игрока: последние 20. */

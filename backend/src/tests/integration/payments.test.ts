@@ -72,6 +72,9 @@ describe('покупка долларов', () => {
     expect(sent).toMatchObject({ TerminalKey: TERMINAL, Amount: 500 * BalanceConfig.payments.dollarPriceKopecks, PayType: 'O' })
     expect(sent.Token).toBe(tbankToken(sent, PASSWORD))
     expect(sent.NotificationURL).toMatch(/\/api\/payments\/tbank\/notify$/)
+    // Дима 29.11: после банка игрок возвращается на вкладку «Пополнить» Чёрного рынка.
+    expect(sent.SuccessURL).toMatch(/\/premium\/topup\?payment=[0-9a-f-]{36}$/)
+    expect(sent.FailURL).toMatch(/\/premium\/topup\?payment=[0-9a-f-]{36}&failed=1$/)
     expect(sent.Receipt).toMatchObject({ Email: a.user.email, Items: [{ Quantity: 1, Amount: 600_000, PaymentObject: 'service' }] })
     expect(await testPrisma.payment.findUniqueOrThrow({ where: { id: String(sent.OrderId) } })).toMatchObject({ status: 'PENDING', providerPaymentId: '3093639567' })
     expect((await app.inject({ method: 'POST', url: '/api/payments', headers: a.headers, payload: { dollars: 7 } })).statusCode).toBe(422)

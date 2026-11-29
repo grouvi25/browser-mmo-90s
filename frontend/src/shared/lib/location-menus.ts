@@ -120,6 +120,7 @@ const PLACES: Place[] = [
   {
     key: 'black-market', match: ['/premium'], tabs: [
       { key: 'showcase', label: 'Витрина', to: '/premium' },
+      { key: 'topup', label: 'Пополнить', to: '/premium/topup' },
       { key: 'helpers', label: 'Помощники', to: '/premium/helpers' },
       { key: 'exchange', label: 'Обменник', to: '/premium/exchange' },
       { key: 'referral', label: 'Рефералы', to: '/premium/referral' },
