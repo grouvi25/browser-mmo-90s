@@ -14,7 +14,7 @@ import { levelTone } from '../../../shared/lib/chat-format'
 import { clansApi } from '../../../shared/api/clans.api'
 import { useOnline } from '../../../shared/lib/use-chat'
 import { useEther } from '../../../shared/lib/use-ether'
-import { EtherComposer, EtherLine, OnlineRefresh, PrivateArrow, mentionPlayer, useComposer } from '../../../widgets/chat/ether'
+import { BlockListButton, EtherComposer, EtherLine, OnlineRefresh, PrivateArrow, mentionPlayer, useComposer } from '../../../widgets/chat/ether'
 
 /** Высота сцены боя. Постоянная: и со свёрнутым чатом, и с развёрнутым.
  *  Раньше открытый чат растягивал сцену до 1600, и вся вёрстка ужималась
@@ -54,7 +54,7 @@ export function BattleChat() {
           </div>
 
           <div className="bs-chat__online" tabIndex={0} role="region" aria-label="Игроки онлайн">
-            <div className="bs-chat__online-title">Игроки онлайн: {online.length} <OnlineRefresh /></div>
+            <div className="bs-chat__online-title">Игроки онлайн: {online.length} <OnlineRefresh /> <BlockListButton /></div>
             <ul>
               {online.map(player => (
                 <li key={player.characterId}>

@@ -51,6 +51,8 @@ export interface OnlinePlayer {
   location?: string | null
 }
 
+export interface ChatBlockEntry { characterId: string; nickname: string; since: string }
+
 export const chatApi = {
   feed: (channel: ChatChannel, scope?: string, limit?: number) => {
     const query = new URLSearchParams()
@@ -69,6 +71,11 @@ export const chatApi = {
   report: (id: string, reason?: string) => api.post<{ reported: boolean }>(`/api/chat/messages/${id}/report`, { reason }),
 
   online: () => api.get<{ players: OnlinePlayer[] }>('/api/chat/online/list'),
+
+  /** Чёрный список (Дима 30.11): кто не может писать мне в личку. */
+  blocks: () => api.get<{ items: ChatBlockEntry[] }>('/api/chat/blocks'),
+  block: (nickname: string) => api.post<{ items: ChatBlockEntry[] }>('/api/chat/blocks', { nickname }),
+  unblock: (characterId: string) => api.delete<{ items: ChatBlockEntry[] }>(`/api/chat/blocks/${characterId}`),
 
   notices: (limit?: number) => api.get<{ items: Array<{ id: string; text: string; createdAt: string }> }>(`/api/chat/notices${limit ? `?limit=${limit}` : ''}`),
 }

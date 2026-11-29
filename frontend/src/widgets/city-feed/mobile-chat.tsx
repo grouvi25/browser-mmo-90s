@@ -13,7 +13,7 @@ import type { OnlinePlayer } from '../../shared/api/chat.api'
 import { clansApi } from '../../shared/api/clans.api'
 import { useOnline } from '../../shared/lib/use-chat'
 import { useEther } from '../../shared/lib/use-ether'
-import { EarlierButton, EtherComposer, EtherLine, OnlineRefresh, PrivateArrow, mentionPlayer, onMentionPlayer, onWritePrivately, useChatScroll, useComposer } from '../chat/ether'
+import { BlockListButton, EarlierButton, EtherComposer, EtherLine, OnlineRefresh, PrivateArrow, mentionPlayer, onMentionPlayer, onWritePrivately, useChatScroll, useComposer } from '../chat/ether'
 import { levelTone } from '../../shared/lib/chat-format'
 import { ResidentProfileDialog } from './resident-profile-dialog'
 
@@ -66,7 +66,7 @@ export function MobileChat() {
         </>
       ) : (
         <div className="m-chat__online">
-          <div className="m-chat__refresh"><OnlineRefresh /></div>
+          <div className="m-chat__refresh"><BlockListButton /><OnlineRefresh /></div>
           {players.map(p => (
             <div key={p.characterId} className="m-chat__player-row">
               {!p.self && !p.resident && <PrivateArrow nick={p.nickname} />}

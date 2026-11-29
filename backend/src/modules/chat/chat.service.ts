@@ -78,6 +78,8 @@ function toLine(row: {
 
 /** Сколько адресатов сразу у одной лички: больше уже рассылка. */
 export const PRIVATE_MAX_RECIPIENTS = 5
+/** Сколько игроков можно держать в чёрном списке. */
+export const CHAT_BLOCKS_MAX = 200
 
 export const ChatService = {
   /**
@@ -209,6 +211,11 @@ export const ChatService = {
         })
         if (!found) throw new AppError(ErrorCode.NOT_FOUND, `Игрок «${(recipientNick ?? '').split(',').map(n => n.trim()).find(n => n.toLowerCase() === name) ?? name}» не найден`, 404)
         if (found.id === who.characterId) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Себе писать не нужно', 422)
+        // Чёрный список (Дима 30.11). Модератора ЧС не останавливает: поддержка должна достучаться.
+        if (await prisma.chatBlock.findUnique({ where: { ownerId_blockedId: { ownerId: found.id, blockedId: who.characterId } }, select: { ownerId: true } })) {
+          const moderator = await prisma.character.findUnique({ where: { id: who.characterId }, select: { isModerator: true } })
+          if (!moderator?.isModerator) throw new AppError(ErrorCode.FORBIDDEN, `${found.nickname} не принимает от вас личные сообщения`, 403)
+        }
         recipients.push(found)
       }
     }
@@ -231,6 +238,34 @@ export const ChatService = {
       lines.push(toLine(row, recipient?.nickname ?? null))
     }
     return { ok: true, line: lines[0], lines }
+  },
+
+  /** Чёрный список: кого игрок не принимает в личку. */
+  async blocks(ownerId: string) {
+    const rows = await prisma.chatBlock.findMany({
+      where: { ownerId }, orderBy: { createdAt: 'desc' }, take: CHAT_BLOCKS_MAX,
+      select: { createdAt: true, blocked: { select: { id: true, nickname: true } } },
+    })
+    return rows.map(row => ({ characterId: row.blocked.id, nickname: row.blocked.nickname, since: row.createdAt.toISOString() }))
+  },
+
+  async block(ownerId: string, nickname: string) {
+    const target = await prisma.character.findFirst({ where: { nickname: { equals: nickname.trim(), mode: 'insensitive' } }, select: { id: true, nickname: true } })
+    if (!target) throw new AppError(ErrorCode.NOT_FOUND, `Игрок «${nickname.trim()}» не найден`, 404)
+    if (target.id === ownerId) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Себя в чёрный список не добавить', 422)
+    if (await prisma.chatBlock.count({ where: { ownerId } }) >= CHAT_BLOCKS_MAX) {
+      throw new AppError(ErrorCode.CONFLICT, `В чёрном списке не больше ${CHAT_BLOCKS_MAX} игроков`, 409)
+    }
+    await prisma.chatBlock.upsert({
+      where: { ownerId_blockedId: { ownerId, blockedId: target.id } },
+      update: {}, create: { ownerId, blockedId: target.id },
+    })
+    return this.blocks(ownerId)
+  },
+
+  async unblock(ownerId: string, characterId: string) {
+    await prisma.chatBlock.deleteMany({ where: { ownerId, blockedId: characterId } })
+    return this.blocks(ownerId)
   },
 
   /** Кто сейчас в эфире. Имена подтягиваем одним запросом по списку. */

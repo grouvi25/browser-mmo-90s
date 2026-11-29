@@ -59,6 +59,23 @@ export async function chatRoutes(fastify: FastifyInstance) {
     },
   )
 
+  /** Чёрный список (Дима 30.11): кто не может писать мне в личку. */
+  fastify.get('/blocks', { preHandler: authenticate }, async (req, reply) => {
+    const who = await ChatService.speaker(req.authUser.userId)
+    return reply.send({ items: await ChatService.blocks(who.characterId) })
+  })
+  fastify.post('/blocks', { preHandler: authenticate }, async (req, reply) => {
+    const parsed = z.object({ nickname: z.string().trim().min(1).max(64) }).safeParse(req.body)
+    if (!parsed.success) return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
+    const who = await ChatService.speaker(req.authUser.userId)
+    return reply.send({ items: await ChatService.block(who.characterId, parsed.data.nickname) })
+  })
+  fastify.delete<{ Params: { characterId: string } }>('/blocks/:characterId', { preHandler: authenticate }, async (req, reply) => {
+    if (!z.string().uuid().safeParse(req.params.characterId).success) return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
+    const who = await ChatService.speaker(req.authUser.userId)
+    return reply.send({ items: await ChatService.unblock(who.characterId, req.params.characterId) })
+  })
+
   /** Личные уведомления игрока: что он сделал и что с ним сделали. */
   fastify.get('/notices', { preHandler: authenticate }, async (req, reply) => {
     // №126: «Показать раньше» берёт и системные строки за весь день, не последние 40.

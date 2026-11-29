@@ -14,7 +14,7 @@ import type { OnlinePlayer } from '../../shared/api/chat.api'
 import { clansApi } from '../../shared/api/clans.api'
 import { useOnline } from '../../shared/lib/use-chat'
 import { useEther } from '../../shared/lib/use-ether'
-import { EarlierButton, EtherComposer, EtherLine, OnlineRefresh, PrivateArrow, mentionPlayer, useChatScroll, useComposer } from '../chat/ether'
+import { BlockListButton, EarlierButton, EtherComposer, EtherLine, OnlineRefresh, PrivateArrow, mentionPlayer, useChatScroll, useComposer } from '../chat/ether'
 import { levelTone } from '../../shared/lib/chat-format'
 import { MENU, MENU_STAGE } from '../../shared/lib/layout-map'
 import { useFitBlock } from '../../shared/lib/use-fit-block'
@@ -182,7 +182,7 @@ export function OnlineList() {
         style={{ left: MENU.onlineTitle.x, top: MENU.onlineTitle.y, fontSize: MENU.onlineTitle.size }}
         title="Участники общего эфира"
       >
-        Игроки онлайн: {players.length} <OnlineRefresh />
+        Игроки онлайн: {players.length} <OnlineRefresh /> <BlockListButton />
       </div>
 
       {/* Видно девять строк, остальные листаются (обращение №25: из 13 игроков

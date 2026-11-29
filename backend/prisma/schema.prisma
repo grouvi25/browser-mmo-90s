@@ -754,6 +754,9 @@ model Character {
   supportTickets       SupportTicket[]
   premiumPurchases     PremiumPurchase[]
   chatMessages         ChatMessage[]
+  /// Чёрный список чата (Дима 30.11): кого я не принимаю в личку и кто не принимает меня.
+  chatBlocks           ChatBlock[]    @relation("ChatBlockOwner")
+  chatBlockedBy        ChatBlock[]    @relation("ChatBlockTarget")
 
   forumTopics ForumTopic[]
   forumReplies ForumReply[]
@@ -2466,6 +2469,21 @@ enum ChatChannel {
 enum Gender {
   MALE
   FEMALE
+}
+
+/// Чёрный список чата (Дима 30.11: «надо в ЧС добавлять, чтобы в ЛС не могли
+/// писать»). Владелец не получает личных сообщений от того, кого добавил.
+model ChatBlock {
+  ownerId   String   @map("owner_id")
+  blockedId String   @map("blocked_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  owner   Character @relation("ChatBlockOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  blocked Character @relation("ChatBlockTarget", fields: [blockedId], references: [id], onDelete: Cascade)
+
+  @@id([ownerId, blockedId])
+  @@index([blockedId])
+  @@map("chat_blocks")
 }
 
 model ChatMessage {

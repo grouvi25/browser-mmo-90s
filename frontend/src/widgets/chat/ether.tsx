@@ -9,9 +9,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
-import { useIsFetching, useQueryClient } from '@tanstack/react-query'
+import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import type { ChatLine } from '../../shared/api/chat.api'
+import { chatApi, type ChatBlockEntry, type ChatLine } from '../../shared/api/chat.api'
+import { ApiError } from '../../shared/api/client'
 import { chatTime } from '../../shared/lib/chat-format'
 import { canEditLine, mentionsMe, type Ether, type EtherMode } from '../../shared/lib/use-ether'
 import { SMILES, SMILE_GROUPS, SmileImage, smileToken, smileUrl, withSmiles, type SmileGroup } from '../../shared/ui/smiles'
@@ -149,6 +150,89 @@ export function onMentionPlayer(handler: (nick: string) => void) {
   const listener = (event: Event) => handler((event as CustomEvent<string>).detail)
   window.addEventListener(MENTION_EVENT, listener)
   return () => window.removeEventListener(MENTION_EVENT, listener)
+}
+
+// ── Чёрный список (Дима 30.11: «надо в ЧС добавлять, чтобы в ЛС не могли писать») ──
+const BLOCKS_KEY = ['chat', 'blocks'] as const
+
+function useBlocks() {
+  const qc = useQueryClient()
+  const list = useQuery({ queryKey: BLOCKS_KEY, queryFn: chatApi.blocks, staleTime: 60_000 })
+  const save = (data: { items: ChatBlockEntry[] }) => qc.setQueryData(BLOCKS_KEY, data)
+  const add = useMutation({ mutationFn: (nickname: string) => chatApi.block(nickname), onSuccess: save })
+  const remove = useMutation({ mutationFn: (characterId: string) => chatApi.unblock(characterId), onSuccess: save })
+  const items = list.data?.items ?? []
+  return { items, list, add, remove, has: (nickname: string) => items.some(item => item.nickname.toLowerCase() === nickname.toLowerCase()) }
+}
+
+/** Значок у чужой реплики: добавить автора в ЧС или убрать оттуда. */
+function BlockToggle({ nickname }: { nickname: string }) {
+  const blocks = useBlocks()
+  const blocked = blocks.has(nickname)
+  const entry = blocks.items.find(item => item.nickname.toLowerCase() === nickname.toLowerCase())
+  return (
+    <button type="button" className={`ether-block${blocked ? ' is-blocked' : ''}`} disabled={blocks.add.isPending || blocks.remove.isPending}
+      aria-label={blocked ? `Убрать ${nickname} из чёрного списка` : `В чёрный список: ${nickname}`}
+      title={blocked ? 'В чёрном списке. Нажмите, чтобы убрать' : 'В чёрный список: не принимать личку'}
+      onClick={() => {
+        if (blocked && entry) { blocks.remove.mutate(entry.characterId); return }
+        if (window.confirm(`Добавить ${nickname} в чёрный список? Он не сможет писать вам в личку.`)) blocks.add.mutate(nickname)
+      }}>
+      <svg viewBox="0 0 16 16" width="0.95em" height="0.95em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="8" cy="8" r="6" /><path d="M3.8 12.2 12.2 3.8" /></svg>
+    </button>
+  )
+}
+
+/** Кнопка «ЧС» у списка онлайна: кто в чёрном списке, добавить по нику, убрать. */
+export function BlockListButton() {
+  const [open, setOpen] = useState(false)
+  const [nick, setNick] = useState('')
+  const blocks = useBlocks()
+  const error = blocks.add.error instanceof ApiError ? blocks.add.error.message : blocks.add.isError ? 'Не получилось добавить' : null
+  useEffect(() => {
+    if (!open) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [open])
+  return (
+    <>
+      <button type="button" className="online-refresh ether-blocklist-btn" aria-label="Чёрный список" title="Чёрный список: кто не может писать вам в личку"
+        onClick={() => setOpen(true)}>
+        ЧС{blocks.items.length ? ` ${blocks.items.length}` : ''}
+      </button>
+      {open && createPortal(
+        <div className="ether-blocklist" role="dialog" aria-modal="true" aria-label="Чёрный список" onClick={event => { if (event.target === event.currentTarget) setOpen(false) }}>
+          <div className="ether-blocklist__card">
+            <div className="ether-blocklist__head">
+              <b>Чёрный список</b>
+              <button type="button" className="ether-blocklist__close" aria-label="Закрыть" onClick={() => setOpen(false)}>×</button>
+            </div>
+            <p className="ether-blocklist__hint">Эти игроки не могут писать вам в личку.</p>
+            <form className="ether-blocklist__add" onSubmit={event => {
+              event.preventDefault()
+              if (nick.trim()) blocks.add.mutate(nick.trim(), { onSuccess: () => setNick('') })
+            }}>
+              <input value={nick} onChange={event => { setNick(event.target.value); blocks.add.reset() }} placeholder="Ник игрока" maxLength={64} aria-label="Ник игрока" />
+              <button type="submit" disabled={!nick.trim() || blocks.add.isPending}>Добавить</button>
+            </form>
+            {error && <p className="ether-blocklist__error" role="alert">{error}</p>}
+            {blocks.items.length === 0
+              ? <p className="ether-blocklist__empty">Список пуст. Добавить можно здесь или значком ⊘ у сообщения игрока в чате.</p>
+              : <ul className="ether-blocklist__list">
+                  {blocks.items.map(item => (
+                    <li key={item.characterId}>
+                      <Link to={`/u/${encodeURIComponent(item.nickname)}`} onClick={() => setOpen(false)}>{item.nickname}</Link>
+                      <button type="button" disabled={blocks.remove.isPending} onClick={() => blocks.remove.mutate(item.characterId)}>Убрать</button>
+                    </li>
+                  ))}
+                </ul>}
+          </div>
+        </div>,
+        document.body,
+      )}
+    </>
+  )
 }
 
 /** Обновить список онлайна, не дожидаясь очередного опроса. */
@@ -333,6 +417,7 @@ export function EtherLine({ line, ether, composer, className = '' }: {
           ⚑
         </button>
       )}
+      {!mine && <BlockToggle nickname={line.channel === 'PRIVATE' ? partner : line.nickname} />}
       {ether.canModerate && (
         <button type="button" className="ether-remove" aria-label="Удалить сообщение" title="Удалить сообщение"
           onClick={() => { if (window.confirm(`Удалить сообщение ${line.nickname}?`)) void ether.remove(line.id) }}>

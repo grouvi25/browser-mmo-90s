@@ -335,3 +335,42 @@
 .ether-composer:not(.m-chat__form) .ether-input { align-self: center; height: auto; line-height: 1.5; }
 .ether-composer .ether-input .smile--field { width: 1.45em; height: 1.45em; margin: -0.25em 0.06em; vertical-align: middle; }
 .m-chat__form .ether-input { line-height: 44px; }
+
+
+/* ── Чёрный список (Дима 30.11) ── */
+.ether-block { margin-left: 4px; padding: 0 3px; border: 0; background: none; cursor: pointer; font: inherit; line-height: 1; color: var(--text-dim, #6b5b4a); vertical-align: middle; transition: color 120ms, opacity 120ms; }
+.ether-line .ether-block { opacity: .28; }
+.ether-line:hover .ether-block, .ether-line .ether-block:focus-visible { opacity: 1; }
+.ether-block:hover { color: #a31212; }
+.ether-block:active { color: #6f0101; }
+.ether-block:focus-visible { outline: 2px solid #a31212; outline-offset: 1px; }
+.ether-line .ether-block.is-blocked { opacity: 1; color: #a31212; }
+.m-chat__row .ether-block { padding: 6px 8px; margin: -6px 0; }
+.ether-blocklist-btn { font-weight: 700; }
+.ether-blocklist { position: fixed; inset: 0; z-index: 70; display: grid; place-items: center; padding: 16px; background: rgba(23, 19, 15, .45); }
+.ether-blocklist__card { width: min(340px, 100%); max-height: min(80vh, 520px); overflow-y: auto; box-sizing: border-box; padding: 14px 14px 12px; border: 1px solid #8a7a6a; border-radius: 10px; background: #fffaf2; box-shadow: 0 10px 30px rgba(40, 25, 10, .3); font-family: var(--font-ui); font-size: 14px; color: #2b2118; }
+.ether-blocklist__head { display: flex; align-items: center; justify-content: space-between; font-size: 16px; }
+.ether-blocklist__close { width: 32px; height: 32px; border: 0; border-radius: 50%; background: none; font-size: 22px; line-height: 1; color: #8a7a6a; cursor: pointer; transition: background 120ms, color 120ms; }
+.ether-blocklist__close:hover { background: #f3e9dc; color: #2b2118; }
+.ether-blocklist__close:focus-visible { outline: 2px solid #8f1d14; }
+.ether-blocklist__hint { margin: 4px 0 10px; color: #6b5b4a; }
+.ether-blocklist__add { display: flex; gap: 6px; }
+.ether-blocklist__add input { flex: 1; min-width: 0; height: 36px; box-sizing: border-box; padding: 0 10px; border: 1px solid #8a7a6a; border-radius: 6px; background: #fff; font: inherit; font-size: 16px; }
+.ether-blocklist__add input:focus { outline: 0; border-color: #8f1d14; box-shadow: 0 0 0 2px rgba(143, 29, 20, .18); }
+.ether-blocklist__add button, .ether-blocklist__list button { height: 36px; padding: 0 12px; border: 0; border-radius: 6px; font: inherit; cursor: pointer; transition: background 120ms; }
+.ether-blocklist__add button { background: #8f1d14; color: #fff; }
+.ether-blocklist__add button:hover:not(:disabled) { background: #a8251a; }
+.ether-blocklist__add button:active:not(:disabled) { background: #6e140d; }
+.ether-blocklist__add button:disabled { background: #e3d6c6; color: #a8978a; cursor: default; }
+.ether-blocklist__add button:focus-visible, .ether-blocklist__list button:focus-visible { outline: 2px solid #2b2118; outline-offset: 1px; }
+.ether-blocklist__error { margin: 6px 0 0; color: #a31212; }
+.ether-blocklist__empty { margin: 12px 0 2px; color: #8a7a6a; }
+.ether-blocklist__list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; }
+.ether-blocklist__list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 4px 4px 10px; border-radius: 6px; background: #f7efe4; }
+.ether-blocklist__list a { color: #7a2c12; font-weight: 700; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ether-blocklist__list a:hover { text-decoration: underline; }
+.ether-blocklist__list button { background: #efe2cf; color: #2b2118; }
+.ether-blocklist__list button:hover:not(:disabled) { background: #e6d6c0; }
+.ether-blocklist__list button:active:not(:disabled) { background: #dccab2; }
+.m-chat__refresh { gap: 6px; }
+.m-chat__refresh .ether-blocklist-btn { min-width: 44px; min-height: 36px; font-size: 14px; }
