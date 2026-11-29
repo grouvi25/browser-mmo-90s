@@ -1,0 +1,337 @@
+/* =============================================================
+   Поле ввода чата (29.11): одна аккуратная строка вместо полоски
+   без рамки. Бумага и тушь, как вся игра; кнопка «Отправить» —
+   красная, пока пусто — бледная. Канал виден цветом: бригада синяя,
+   личка фиолетовая. Кнопки при наведении и нажатии меняют только
+   цвет, никуда не сдвигаются.
+   ============================================================= */
+
+.ether-composer {
+  --ec-paper: #fffaf2;
+  --ec-line: #8a7a6a;
+  --ec-ink: #2b2118;
+  --ec-red: #8f1d14;
+  --ec-red-hover: #a8251a;
+  --ec-red-press: #6e140d;
+  --ec-accent: var(--ec-red);
+  position: relative;
+}
+.ether-composer--clan { --ec-accent: #1d4f91; }
+.ether-composer--private { --ec-accent: #7a1fa2; }
+.ether-composer.is-editing { --ec-accent: #9a6a00; }
+
+/* ── Общая строка (город на компьютере и бой): всё внутри одной рамки ── */
+.ether-composer:not(.m-chat__form) {
+  box-sizing: border-box;
+  gap: 2px;
+  padding: 2px;
+  background: var(--ec-paper);
+  border: 1px solid var(--ec-line);
+  border-radius: 6px;
+  box-shadow: inset 0 1px 2px rgba(60, 40, 20, .12);
+  transition: border-color 120ms, box-shadow 120ms;
+}
+.ether-composer:not(.m-chat__form):focus-within {
+  border-color: var(--ec-accent);
+  box-shadow: inset 0 1px 2px rgba(60, 40, 20, .12), 0 0 0 2px color-mix(in srgb, var(--ec-accent) 22%, transparent);
+}
+.ether-composer:not(.m-chat__form) .ether-mode,
+.ether-composer.ether-composer--city .ether-mode {
+  height: 100%;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 4px;
+  background: #efe4d6;
+  color: var(--ec-accent);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 120ms;
+}
+.ether-composer:not(.m-chat__form) .ether-mode:hover { background: #e6d7c4; }
+.ether-composer:not(.m-chat__form) .ether-mode:focus-visible { outline: 2px solid var(--ec-accent); outline-offset: -2px; }
+.ether-composer:not(.m-chat__form) .ether-input { padding: 0 8px; color: var(--ec-ink); }
+.ether-composer--clan:not(.m-chat__form) .ether-input { color: #1d4f91; }
+.ether-composer--private:not(.m-chat__form) .ether-input { color: #7a1fa2; }
+
+/* Смайлик — тихая кнопка внутри поля. */
+.ether-emoji > .ether-emoji__toggle {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #8a7a6a;
+  cursor: pointer;
+  transition: color 120ms, background 120ms;
+}
+.ether-composer:not(.m-chat__form) .ether-emoji { height: 100%; }
+.ether-emoji > .ether-emoji__toggle:hover { color: var(--ec-ink); background: rgba(138, 122, 106, .14); }
+.ether-emoji > .ether-emoji__toggle:active { background: rgba(138, 122, 106, .26); }
+.ether-emoji > .ether-emoji__toggle[aria-expanded="true"] { color: var(--ec-ink); background: rgba(138, 122, 106, .2); }
+.ether-emoji > .ether-emoji__toggle:focus-visible { outline: 2px solid var(--ec-accent); outline-offset: -2px; }
+
+/* Отправить — единственная заливка в строке. */
+.ether-composer .ether-send {
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-sizing: border-box;
+  height: 100%;
+  aspect-ratio: 1.35;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--ec-accent);
+  color: #fff;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+.ether-composer--global .ether-send:hover:not(:disabled) { background: var(--ec-red-hover); }
+.ether-composer--global .ether-send:active:not(:disabled) { background: var(--ec-red-press); }
+.ether-composer--clan .ether-send:hover:not(:disabled),
+.ether-composer--private .ether-send:hover:not(:disabled) { filter: brightness(1.12); }
+.ether-composer--clan .ether-send:active:not(:disabled),
+.ether-composer--private .ether-send:active:not(:disabled) { filter: brightness(.88); }
+.ether-composer .ether-send:disabled { background: #e3d6c6; color: #a8978a; cursor: default; }
+.ether-composer .ether-send:focus-visible { outline: 2px solid var(--ec-ink); outline-offset: 1px; }
+
+/* Сколько знаков осталось — только у самого предела. */
+.ether-count {
+  position: absolute;
+  right: 6px;
+  bottom: calc(100% + 3px);
+  padding: 0 5px;
+  border-radius: 3px;
+  background: var(--ec-paper);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #8a5a00;
+  pointer-events: none;
+}
+
+/* ── Телефон ── */
+.m-chat__form.ether-composer { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px; margin-top: 8px; }
+.m-chat__form .ether-channels {
+  order: -2;
+  display: flex;
+  flex: 1 0 100%;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 8px;
+  background: #ece1d3;
+}
+.m-chat__form .ether-channel {
+  flex: 1 1 0;
+  min-height: 36px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  color: #6b5b4a;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+.m-chat__form .ether-channel:hover { color: var(--ec-ink); }
+.m-chat__form .ether-channel:active { background: rgba(255, 255, 255, .5); }
+.m-chat__form .ether-channel:focus-visible { outline: 2px solid var(--ec-accent); outline-offset: -2px; }
+.m-chat__form .ether-channel.is-active { background: #fff; color: var(--ec-red); font-weight: 700; box-shadow: 0 1px 2px rgba(60, 40, 20, .18); }
+.m-chat__form .ether-channel--clan.is-active { color: #1d4f91; }
+.m-chat__form .ether-channel--private.is-active { color: #7a1fa2; }
+
+.m-chat__form .ether-target { order: -1; flex: 1 0 100%; }
+.m-chat__form .ether-editing { flex: 1 0 100%; order: -1; min-height: 28px; padding: 0 2px; }
+
+.m-chat__form .ether-input {
+  flex: 1 1 96px;
+  min-width: 0;
+  height: 46px;
+  box-sizing: border-box;
+  padding: 0 46px 0 14px;
+  border: 1px solid var(--ec-line);
+  border-radius: 23px;
+  background: var(--ec-paper);
+  box-shadow: inset 0 1px 2px rgba(60, 40, 20, .12);
+  font-size: 16px; /* меньше 16 — iPhone увеличивает страницу при вводе */
+  color: var(--ec-ink);
+  transition: border-color 120ms, box-shadow 120ms;
+}
+.m-chat__form.ether-composer--clan .ether-input { color: #1d4f91; }
+.m-chat__form.ether-composer--private .ether-input { color: #7a1fa2; }
+.m-chat__form .ether-input:focus {
+  outline: 0;
+  border-color: var(--ec-accent);
+  box-shadow: inset 0 1px 2px rgba(60, 40, 20, .12), 0 0 0 3px color-mix(in srgb, var(--ec-accent) 20%, transparent);
+}
+/* Смайлик лежит внутри поля, у правого края. */
+.m-chat__form .ether-emoji { flex: none; width: 44px; margin-left: -50px; z-index: 1; display: flex; }
+.m-chat__form .ether-emoji > .ether-emoji__toggle { width: 44px; min-height: 46px; padding: 0; border-radius: 50%; font-size: 18px; background: none; }
+.m-chat__form .ether-emoji > .ether-emoji__toggle:hover,
+.m-chat__form .ether-emoji > .ether-emoji__toggle:active,
+.m-chat__form .ether-emoji > .ether-emoji__toggle[aria-expanded="true"] { background: none; color: var(--ec-ink); }
+.m-chat__form .ether-send { width: 46px; height: 46px; min-height: 46px; aspect-ratio: auto; border-radius: 50%; font-size: 18px; }
+.m-chat__form .ether-count { bottom: auto; top: -2px; }
+
+/* ── Лента: служебные значки не спорят с текстом ── */
+.ether-line .ether-report,
+.ether-line .ether-edit { opacity: .28; transition: opacity 120ms, color 120ms; }
+.ether-line:hover .ether-report,
+.ether-line:hover .ether-edit,
+.ether-line .ether-report:focus-visible,
+.ether-line .ether-edit:focus-visible { opacity: 1; }
+.m-chat__row.ether-line .ether-report { opacity: .28; }
+.m-chat__row.ether-line:hover .ether-report { opacity: 1; }
+
+/* Телефон: время мельче и тише, строки с воздухом, обращение — полоской слева. */
+.m-chat .m-chat__log { border-radius: 8px; padding: 6px 8px; }
+.m-chat__row.ether-line { margin: 0; padding: 3px 6px; border-radius: 6px; line-height: 1.4; }
+.m-chat__row .city-chat__time { font-size: 12px; color: #a08a78; font-variant-numeric: tabular-nums; }
+.m-chat__row.ether-line.is-mention { background: rgba(255, 214, 92, .32); box-shadow: inset 3px 0 0 #d9a520; }
+.m-chat__row.ether-line.is-mention .ether-body { font-weight: 600; }
+
+/* Вкладки «Чат / Онлайн» — переключатель, как каналы. */
+.m-chat .m-chat__tabs { padding: 3px; gap: 3px; border-radius: 8px; background: #ece1d3; }
+.m-chat .m-chat__tabs button { border: 0; border-radius: 6px; background: none; color: #6b5b4a; transition: background 120ms, color 120ms; }
+.m-chat .m-chat__tabs button:hover { color: var(--ec-ink, #2b2118); }
+.m-chat .m-chat__tabs button:focus-visible { outline: 2px solid var(--red); outline-offset: -2px; }
+.m-chat .m-chat__tabs button.is-active { background: #fff; color: var(--red); box-shadow: 0 1px 2px rgba(60, 40, 20, .18); }
+
+/* Адресаты лички — плашками «Ленка ×» (раньше крестик был квадратной коробкой). */
+.m-chat__form .ether-target { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 14px; font-weight: 400; color: #6b5b4a; }
+.m-chat__form .ether-target__nick {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 32px;
+  padding: 0 2px 0 12px;
+  border-radius: 16px;
+  background: #f1e3f6;
+  color: #7a1fa2;
+  font-weight: 700;
+}
+.m-chat__form .ether-target__nick a { color: inherit; text-decoration: none; }
+.m-chat__form .ether-target__nick a:hover { text-decoration: underline; }
+.m-chat__form .ether-target .ether-target__nick button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  font-size: 18px;
+  line-height: 1;
+  color: #9a6ab0;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+.m-chat__form .ether-target .ether-target__nick button:hover { background: rgba(122, 31, 162, .12); color: #7a1fa2; }
+.m-chat__form .ether-target .ether-target__nick button:active { background: rgba(122, 31, 162, .22); }
+.m-chat__form .ether-target .ether-target__nick button:focus-visible { outline: 2px solid #7a1fa2; outline-offset: 0; }
+
+/* Бой: поле — та же строка, отступ от краёв шторки снаружи, у самого поля рамки нет. */
+.bs-chat__form.ether-composer { margin: 0 9px 8px; padding: 2px; min-height: 34px; align-items: stretch; }
+.bs-chat__form.ether-composer .ether-input { height: auto; padding: 5px 8px; border: 0; background: transparent; }
+.bs-chat__form.ether-composer .ether-input:focus-visible { outline: 0; }
+.bs-chat__form.ether-composer .ether-mode { height: auto; }
+.bs-chat__form.ether-composer .ether-send { height: auto; width: 40px; aspect-ratio: auto; }
+.bs-chat__form.ether-composer .ether-emoji { display: flex; }
+
+/* ── Окно смайлов (29.11): вкладки по группам, крупные свои смайлы ── */
+.ether-picker {
+  position: fixed;
+  z-index: 60;
+  font-family: var(--font-ui);
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  width: 264px;
+  max-width: calc(100vw - 24px);
+  max-height: min(50vh, 236px);
+  padding: 4px 4px 6px;
+  border: 1px solid #8a7a6a;
+  border-radius: 8px;
+  background: #fffaf2;
+  box-shadow: 0 8px 24px rgba(40, 25, 10, .22);
+  font-size: 14px;
+  line-height: 1;
+}
+.ether-picker__tabs { display: flex; gap: 1px; padding-bottom: 4px; border-bottom: 1px solid #eadfce; }
+.ether-picker__tab {
+  display: grid;
+  place-items: center;
+  flex: 1 1 0;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #8a7a6a;
+  cursor: pointer;
+  transition: background 120ms, color 120ms;
+}
+.ether-picker__tab:hover { background: #f3e9dc; color: #2b2118; }
+.ether-picker__tab:active { background: #eadbc6; }
+.ether-picker__tab:focus-visible { outline: 2px solid #8f1d14; outline-offset: -2px; }
+.ether-picker__tab.is-active { background: #efe2cf; color: #2b2118; box-shadow: inset 0 -2px 0 #8f1d14; }
+.smile--tab { width: 18px; height: 18px; margin: 0; }
+.ether-picker__glyph { font-size: 15px; }
+.ether-picker__title { padding: 4px 3px 3px; font-size: 11px; font-weight: 700; letter-spacing: .02em; color: #8a7a6a; }
+.ether-picker__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(30px, 1fr));
+  gap: 1px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ether-pick {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  font-size: 17px;
+  cursor: pointer;
+  transition: background 120ms;
+}
+.ether-pick:hover { background: #f3e9dc; }
+.ether-pick:active { background: #e6d6c0; }
+.ether-pick:focus-visible { outline: 2px solid #8f1d14; outline-offset: -2px; }
+.ether-pick .smile--pick { width: 22px; height: 22px; margin: 0; }
+/* Телефон: окно на ширину поля ввода, ячейки под палец. */
+.ether-picker--wide { box-sizing: border-box; max-width: none; max-height: min(38vh, 248px); }
+.ether-picker--wide .ether-picker__grid { grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); }
+.ether-picker--wide .ether-pick { min-height: 40px; font-size: 20px; }
+.ether-picker--wide .ether-pick .smile--pick { width: 26px; height: 26px; }
+.ether-picker--wide .ether-picker__tab { min-height: 34px; }
+.ether-picker--wide .smile--tab { width: 22px; height: 22px; }
+
+/* Поле — редактируемый блок со смайлами картинками (29.11). Одна строка,
+   длинный текст уезжает влево, как в обычном поле. */
+.ether-composer .ether-input {
+  display: block;
+  box-sizing: border-box;
+  min-width: 96px;
+  white-space: pre;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  cursor: text;
+  outline: 0;
+  -webkit-user-select: text;
+  user-select: text;
+}
+.ether-composer .ether-input::-webkit-scrollbar { display: none; }
+.ether-composer .ether-input:empty::before { content: attr(data-placeholder); color: #8a7a6a; pointer-events: none; }
+.ether-composer:not(.m-chat__form) .ether-input { align-self: center; height: auto; line-height: 1.5; }
+.ether-composer .ether-input .smile--field { width: 1.45em; height: 1.45em; margin: -0.25em 0.06em; vertical-align: middle; }
+.m-chat__form .ether-input { line-height: 44px; }

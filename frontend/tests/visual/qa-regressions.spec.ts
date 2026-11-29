@@ -210,7 +210,7 @@ test('chat keeps its position while reading history and dismisses the smile pane
 
   const composer = page.locator('.ether-composer--city, .m-battle__chat .m-chat__form').filter({ visible: true })
   const toggle = composer.getByRole('button', { name: 'Смайлики' })
-  const picker = composer.getByRole('listbox', { name: 'Смайлики' })
+  const picker = page.getByRole('dialog', { name: 'Смайлики' })
   await toggle.click()
   await expect(picker).toBeVisible()
   await page.keyboard.press('Escape')

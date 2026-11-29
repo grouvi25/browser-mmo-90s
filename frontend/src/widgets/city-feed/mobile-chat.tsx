@@ -62,7 +62,7 @@ export function MobileChat() {
               <div className="m-chat__row">В эфире тихо. Скажите первое слово.</div>
             )}
           </div>
-          <EtherComposer ether={ether} composer={composer} className="m-chat__form" />
+          <EtherComposer ether={ether} composer={composer} className="m-chat__form" channels="tabs" />
         </>
       ) : (
         <div className="m-chat__online">

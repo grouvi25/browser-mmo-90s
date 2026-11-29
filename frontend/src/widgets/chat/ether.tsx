@@ -6,21 +6,111 @@
 // цветами; смайлики. Одна разметка на все три окна, иначе они
 // разъедутся при первой же доработке.
 // =============================================================
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { Link } from 'react-router-dom'
 import { useIsFetching, useQueryClient } from '@tanstack/react-query'
 
 import type { ChatLine } from '../../shared/api/chat.api'
 import { chatTime } from '../../shared/lib/chat-format'
 import { canEditLine, mentionsMe, type Ether, type EtherMode } from '../../shared/lib/use-ether'
-import { SMILES, SmileImage, smileToken, withSmiles } from '../../shared/ui/smiles'
+import { SMILES, SMILE_GROUPS, SmileImage, smileToken, smileUrl, withSmiles, type SmileGroup } from '../../shared/ui/smiles'
 import { askText } from '../ask-text/ask-text'
+import './ether-composer.css'
 
 export const EMOJIS = [
-  '😀', '😂', '😉', '😎', '😡', '😢', '😱', '🤔', '😏', '🙄',
-  '👍', '👎', '👊', '🤝', '👋', '🙏', '💪', '🔥', '💰', '💵',
-  '🍺', '🚬', '🔫', '🔪', '💣', '🚓', '🏆', '❤️', '💔', '⭐',
+  '😀', '😁', '😂', '🤣', '😊', '😉', '😎', '😏', '😍', '😘', '🥰', '🤗',
+  '🤔', '🙄', '😐', '😴', '😅', '😬', '😢', '😭', '😱', '😡', '🤬', '🤯',
+  '🥴', '🤢', '😈', '💀', '🤡', '👻', '👍', '👎', '👊', '✊', '🤝', '👋',
+  '🙏', '👏', '💪', '🤙', '✌️', '🖕', '❤️', '💔', '🔥', '⭐', '💯', '✅',
+  '❌', '❓', '💰', '💵', '💸', '🏆', '🎉', '🎁', '🍺', '🍻', '🥃', '🍾',
+  '🚬', '🍗', '🔫', '🔪', '💣', '🚓', '🚗', '🏠', '📞', '📼', '⚽', '🎮',
 ]
+
+/** Недавние смайлы — в браузере игрока, только для удобства. */
+const RECENT_KEY = 'mmo_recent_smiles'
+const RECENT_MAX = 24
+function readRecent(): string[] {
+  try { const raw = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]'); return Array.isArray(raw) ? raw.filter(x => typeof x === 'string').slice(0, RECENT_MAX) : [] } catch { return [] }
+}
+function pushRecent(token: string): string[] {
+  const next = [token, ...readRecent().filter(x => x !== token)].slice(0, RECENT_MAX)
+  try { localStorage.setItem(RECENT_KEY, JSON.stringify(next)) } catch { /* приватный режим: просто без недавних */ }
+  return next
+}
+
+type PickerTab = 'recent' | SmileGroup | 'emoji'
+const SMILE_CODE = /^:([a-z]+):$/
+
+/** Одна кнопка выбора: свой смайл картинкой или обычный эмодзи. */
+function PickItem({ token, onPick }: { token: string; onPick: (token: string) => void }) {
+  const code = SMILE_CODE.exec(token)?.[1]
+  const smile = code ? SMILES.find(s => s.code === code) : undefined
+  if (code && !smile) return null
+  return (
+    <button type="button" role="option" aria-selected={false} className={smile ? 'ether-pick ether-pick--smile' : 'ether-pick'}
+      aria-label={smile?.name ?? token} title={smile?.name} onClick={() => onPick(token)}>
+      {smile ? <SmileImage code={smile.code} className="smile smile--pick" /> : token}
+    </button>
+  )
+}
+
+/** Окно смайлов (29.11): вкладки по группам, недавние, свои смайлы крупно.
+ *  После выбора окно остаётся открытым — можно набрать несколько подряд. */
+/** Окно живёт поверх страницы (портал): полоса чата в городе обрезает всё,
+ *  что выходит за её край. Встаёт над кнопкой смайлов; на телефоне — на
+ *  ширину поля ввода. */
+function EmojiPicker({ onPick, anchor, form, wide, pickerRef }: {
+  onPick: (token: string) => void
+  anchor: RefObject<HTMLElement | null>; form: RefObject<HTMLElement | null>; wide: boolean
+  pickerRef: RefObject<HTMLSpanElement>
+}) {
+  const [place, setPlace] = useState<CSSProperties>({ visibility: 'hidden' })
+  useLayoutEffect(() => {
+    const put = () => {
+      const a = anchor.current?.getBoundingClientRect(), f = form.current?.getBoundingClientRect()
+      if (!a || !f) return
+      const bottom = window.innerHeight - Math.min(a.top, f.top) + 8
+      if (wide) setPlace({ left: f.left, width: f.width, bottom })
+      else setPlace({ right: Math.max(8, window.innerWidth - a.right - 4), bottom })
+    }
+    put()
+    // Поле растёт (адресат, предпросмотр смайлов) — окно поднимается вместе с ним.
+    const watch = typeof ResizeObserver === 'function' ? new ResizeObserver(put) : null
+    if (form.current) watch?.observe(form.current)
+    window.addEventListener('resize', put)
+    window.addEventListener('scroll', put, true)
+    return () => { watch?.disconnect(); window.removeEventListener('resize', put); window.removeEventListener('scroll', put, true) }
+  }, [anchor, form, wide])
+  const [recent, setRecent] = useState(readRecent)
+  const [tab, setTab] = useState<PickerTab>(() => (readRecent().length ? 'recent' : 'face'))
+  const pick = (token: string) => { setRecent(pushRecent(token)); onPick(token) }
+  const items = tab === 'recent' ? recent
+    : tab === 'emoji' ? EMOJIS
+      : SMILES.filter(s => s.group === tab).map(s => smileToken(s.code))
+  const tabs: { id: PickerTab; name: string; icon: ReactNode }[] = [
+    ...(recent.length ? [{ id: 'recent' as const, name: 'Недавние', icon: <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg> }] : []),
+    ...SMILE_GROUPS.map(g => ({ id: g.id, name: g.name, icon: <SmileImage code={g.icon} className="smile smile--tab" /> })),
+    { id: 'emoji', name: 'Эмодзи', icon: <span className="ether-picker__glyph" aria-hidden="true">😀</span> },
+  ]
+  const current = tabs.find(t => t.id === tab) ?? tabs[0]
+  return (
+    createPortal(<span ref={pickerRef} className={`ether-picker${wide ? ' ether-picker--wide' : ''}`} style={place} role="dialog" aria-label="Смайлики">
+      <span className="ether-picker__tabs" role="tablist">
+        {tabs.map(t => (
+          <button key={t.id} type="button" role="tab" aria-selected={t.id === current.id} title={t.name} aria-label={t.name}
+            className={`ether-picker__tab${t.id === current.id ? ' is-active' : ''}`} onClick={() => setTab(t.id)}>
+            {t.icon}
+          </button>
+        ))}
+      </span>
+      <span className="ether-picker__title">{current.name}</span>
+      <span className={`ether-picker__grid${current.id === 'emoji' ? ' is-emoji' : ''}`} role="listbox" aria-label={current.name}>
+        {items.map(token => <PickItem key={token} token={token} onPick={pick} />)}
+      </span>
+    </span>, document.body)
+  )
+}
 
 const MODE_LABEL: Record<EtherMode, string> = { GLOBAL: 'Всем', CLAN: 'Бригаде', PRIVATE: 'Лично' }
 
@@ -80,7 +170,7 @@ export function useComposer(ether: Ether) {
   const [draft, setDraft] = useState('')
   // Правка своей реплики (№57): поле ввода переходит в режим правки.
   const [editing, setEditing] = useState<ChatLine | null>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLDivElement>(null)
   // Кого уже позвали в этом сообщении: в нике бывает пробел, по одному тексту
   // начало строки на обращения не разобрать.
   const called = useRef<string[]>([])
@@ -253,13 +343,186 @@ export function EtherLine({ line, ether, composer, className = '' }: {
   )
 }
 
-/** Поле ввода: канал, адресат лички, смайлики. */
-export function EtherComposer({ ether, composer, className = '', style }: {
-  ether: Ether; composer: Composer; className?: string; style?: CSSProperties
+// ── Поле ввода со смайлами картинками (29.11) ─────────────────
+// Раньше в поле стояли коды «:pivo:». Теперь поле — редактируемый блок:
+// смайл в нём картинка, а наружу (в черновик и на сервер) уходит прежний
+// код. Вставка из буфера — только текстом, без разметки.
+const FIELD_TOKEN = /:([a-z]+):/g
+
+function smileNode(code: string): HTMLImageElement | null {
+  const smile = SMILES.find(s => s.code === code)
+  const src = smileUrl(code)
+  if (!smile || !src) return null
+  const img = document.createElement('img')
+  img.src = src
+  img.alt = smile.name
+  img.title = smile.name
+  img.className = 'smile smile--field'
+  img.draggable = false
+  img.dataset.token = smileToken(code)
+  return img
+}
+
+function renderField(el: HTMLElement, text: string) {
+  const nodes: Node[] = []
+  let last = 0
+  for (const match of text.matchAll(FIELD_TOKEN)) {
+    const img = smileNode(match[1])
+    if (!img) continue
+    const at = match.index ?? 0
+    if (at > last) nodes.push(document.createTextNode(text.slice(last, at)))
+    nodes.push(img)
+    last = at + match[0].length
+  }
+  if (last < text.length) nodes.push(document.createTextNode(text.slice(last)))
+  el.replaceChildren(...nodes)
+}
+
+/** Текст поля с кодами смайлов. Код отделяется пробелом от слова слева. */
+function serializeField(el: Node): string {
+  let out = ''
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      out += (node.nodeValue ?? '').replace(/\u00a0/g, ' ').replace(/[\r\n]+/g, ' ')
+      return
+    }
+    if (node instanceof HTMLImageElement && node.dataset.token) {
+      if (out && !out.endsWith(' ')) out += ' '
+      out += node.dataset.token
+      return
+    }
+    node.childNodes.forEach(walk)
+  }
+  el.childNodes.forEach(walk)
+  return out
+}
+
+function caretToEnd(el: HTMLElement) {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  range.collapse(false)
+  const sel = window.getSelection()
+  sel?.removeAllRanges()
+  sel?.addRange(range)
+}
+
+function RichInput({ value, onChange, placeholder, maxLength, inputRef, insertRef }: {
+  value: string; onChange: (text: string) => void; placeholder: string; maxLength: number
+  inputRef: RefObject<HTMLDivElement>; insertRef: { current: ((token: string, focus?: boolean) => void) | null }
+}) {
+  // Что сейчас показано в поле. Черновик, пришедший из самого поля, заново
+  // не рисуем: иначе курсор прыгал бы в конец на каждой букве.
+  const shown = useRef<string | null>(null)
+  const saved = useRef<Range | null>(null)
+
+  useLayoutEffect(() => {
+    const el = inputRef.current
+    if (!el || shown.current === value) return
+    renderField(el, value)
+    shown.current = value
+    saved.current = null
+    if (document.activeElement === el) caretToEnd(el)
+  }, [value, inputRef])
+
+  // Курсор запоминаем: окно смайлов забирает фокус, а смайл должен встать туда, где был курсор.
+  useEffect(() => {
+    const remember = () => {
+      const el = inputRef.current
+      const sel = window.getSelection()
+      if (el && sel?.rangeCount && el.contains(sel.anchorNode)) saved.current = sel.getRangeAt(0).cloneRange()
+    }
+    document.addEventListener('selectionchange', remember)
+    return () => document.removeEventListener('selectionchange', remember)
+  }, [inputRef])
+
+  const commit = () => {
+    const el = inputRef.current
+    if (!el) return
+    const text = serializeField(el)
+    if (text.length > maxLength) {
+      renderField(el, shown.current ?? '')
+      caretToEnd(el)
+      return
+    }
+    if (!text && el.childNodes.length) el.replaceChildren() // хвостовой <br> браузера прятал подсказку
+    shown.current = text
+    onChange(text)
+  }
+
+  useEffect(() => {
+    insertRef.current = (token: string, focus = false) => {
+      const el = inputRef.current
+      if (!el) return
+      const code = /^:([a-z]+):$/.exec(token)?.[1]
+      const node = code ? smileNode(code) : document.createTextNode(token)
+      if (!node) return
+      let range = saved.current && el.contains(saved.current.startContainer) ? saved.current : null
+      if (!range) {
+        range = document.createRange()
+        range.selectNodeContents(el)
+        range.collapse(false)
+      }
+      range.deleteContents()
+      const space = document.createTextNode(code ? ' ' : '')
+      range.insertNode(space)
+      range.insertNode(node)
+      const after = document.createRange()
+      after.setStartAfter(space)
+      after.collapse(true)
+      saved.current = after
+      // Курсор — сразу за смайлом, чтобы печатать дальше.
+      if (focus) el.focus({ preventScroll: true })
+      if (focus || document.activeElement === el) {
+        const sel = window.getSelection()
+        sel?.removeAllRanges()
+        sel?.addRange(after)
+      }
+      commit()
+    }
+    return () => { insertRef.current = null }
+  })
+
+  return (
+    <div
+      ref={inputRef}
+      className="ether-input"
+      contentEditable
+      suppressContentEditableWarning
+      role="textbox"
+      aria-label={placeholder}
+      aria-multiline={false}
+      data-placeholder={placeholder}
+      spellCheck
+      enterKeyHint="send"
+      tabIndex={0}
+      onInput={commit}
+      onKeyDown={event => {
+        if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+          event.preventDefault()
+          event.currentTarget.closest('form')?.requestSubmit()
+        }
+      }}
+      onPaste={event => {
+        event.preventDefault()
+        const text = event.clipboardData.getData('text/plain').replace(/[\r\n]+/g, ' ')
+        document.execCommand('insertText', false, text)
+      }}
+      onDrop={event => event.preventDefault()}
+    />
+  )
+}
+
+/** Поле ввода: канал, адресат лички, смайлики.
+ *  channels="tabs" — каналы кнопками над полем (телефон): одно касание вместо списка. */
+export function EtherComposer({ ether, composer, className = '', style, channels = 'select' }: {
+  ether: Ether; composer: Composer; className?: string; style?: CSSProperties; channels?: 'select' | 'tabs'
 }) {
   const [emojiOpen, setEmojiOpen] = useState(false)
   const emojiRef = useRef<HTMLSpanElement>(null)
   const emojiButton = useRef<HTMLButtonElement>(null)
+  const pickerRef = useRef<HTMLSpanElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const insertRef = useRef<((token: string, focus?: boolean) => void) | null>(null)
   const { mode, setMode, target, setTarget, draft, setDraft, inputRef, submit, editing, cancelEdit } = composer
   const modes: EtherMode[] = ether.hasClan ? ['GLOBAL', 'CLAN', 'PRIVATE'] : ['GLOBAL', 'PRIVATE']
   const placeholder = ether.notice
@@ -269,12 +532,15 @@ export function EtherComposer({ ether, composer, className = '', style }: {
   useEffect(() => {
     if (!emojiOpen) return
     const dismissOutside = (event: Event) => {
-      if (event.target instanceof Node && !emojiRef.current?.contains(event.target)) setEmojiOpen(false)
+      if (event.target instanceof Node && !emojiRef.current?.contains(event.target) && !pickerRef.current?.contains(event.target)
+        // После выбора смайла фокус сам возвращается в поле — окно остаётся.
+        // Клик в поле рукой — закрывает.
+        && !(event.type === 'focusin' && event.target === inputRef.current)) setEmojiOpen(false)
     }
     const dismissOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setEmojiOpen(false)
-      if (emojiRef.current?.contains(document.activeElement)) emojiButton.current?.focus({ preventScroll: true })
+      if (emojiRef.current?.contains(document.activeElement) || pickerRef.current?.contains(document.activeElement)) emojiButton.current?.focus({ preventScroll: true })
     }
     document.addEventListener('pointerdown', dismissOutside, true)
     document.addEventListener('focusin', dismissOutside)
@@ -288,27 +554,41 @@ export function EtherComposer({ ether, composer, className = '', style }: {
 
   const insertEmoji = (emoji: string) => {
     // Код смайла отделяем пробелами, иначе «текст:pivo:» склеится в одно слово.
-    setDraft(d => emoji.startsWith(':') ? `${d}${d && !d.endsWith(' ') ? ' ' : ''}${emoji} ` : d + emoji)
-    setEmojiOpen(false)
-    inputRef.current?.focus()
+    // Смайл встаёт туда, где стоял курсор, картинкой (29.11).
+    // Окно не закрываем: можно выбрать несколько подряд. На телефоне фокус в
+    // поле не возвращаем — клавиатура закрыла бы окно смайлов.
+    const focus = !!window.matchMedia?.('(hover: hover)').matches
+    if (insertRef.current) insertRef.current(emoji, focus)
+    else setDraft(d => emoji.startsWith(':') ? `${d}${d && !d.endsWith(' ') ? ' ' : ''}${emoji} ` : d + emoji)
   }
 
   return (
-    <form className={`ether-composer ether-composer--${mode.toLowerCase()}${editing ? ' is-editing' : ''} ${className}`} style={style}
+    <form ref={formRef} className={`ether-composer ether-composer--${mode.toLowerCase()}${editing ? ' is-editing' : ''} ${className}`} style={style}
       onSubmit={event => { setEmojiOpen(false); void submit(event) }}
       onKeyDown={e => { if (editing && !emojiOpen && e.key === 'Escape') cancelEdit() }}>
+      {!editing && channels === 'tabs' && (
+        <div className="ether-channels" role="radiogroup" aria-label="Куда писать">
+          {modes.map(m => (
+            <button key={m} type="button" role="radio" aria-checked={mode === m}
+              className={`ether-channel ether-channel--${m.toLowerCase()}${mode === m ? ' is-active' : ''}`}
+              onClick={() => { setMode(m); inputRef.current?.focus() }}>
+              {MODE_LABEL[m]}
+            </button>
+          ))}
+        </div>
+      )}
       {editing
         ? <span className="ether-editing">
             Правка
             <button type="button" aria-label="Отменить правку" title="Отменить правку" onClick={cancelEdit}>×</button>
           </span>
-        : <select className="ether-mode" value={mode} aria-label="Куда писать"
+        : channels === 'select' && <select className="ether-mode" value={mode} aria-label="Куда писать"
             onChange={e => setMode(e.target.value as EtherMode)}>
             {modes.map(m => <option key={m} value={m}>{MODE_LABEL[m]}</option>)}
           </select>}
       {!editing && mode === 'PRIVATE' && target && (
         <span className="ether-target">
-          →{recipientsOf(target).map(nick => (
+          {channels === 'tabs' ? 'Кому:' : '→'}{recipientsOf(target).map(nick => (
             <span key={nick} className="ether-target__nick">
               <Link to={`/u/${encodeURIComponent(nick)}`} title="Профиль">{nick}</Link>
               <button type="button" aria-label={`Убрать адресата ${nick}`} onClick={() => setTarget(t => removeRecipient(t, nick))}>×</button>
@@ -316,31 +596,22 @@ export function EtherComposer({ ether, composer, className = '', style }: {
           ))}
         </span>
       )}
-      <input
-        ref={inputRef}
-        className="ether-input"
-        value={draft}
-        onChange={e => { setDraft(e.target.value); if (ether.notice) ether.clearNotice() }}
-        placeholder={placeholder}
-        maxLength={ether.maxBody}
-        spellCheck
-        aria-label={placeholder}
-      />
+      <RichInput inputRef={inputRef} insertRef={insertRef} value={draft} placeholder={placeholder} maxLength={ether.maxBody}
+        onChange={text => { setDraft(text); if (ether.notice) ether.clearNotice() }} />
       <span className="ether-emoji" ref={emojiRef}>
-        <button ref={emojiButton} type="button" aria-label="Смайлики" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(o => !o)}>😊</button>
-        {emojiOpen && (
-          <span className="ether-emoji__grid" role="listbox" aria-label="Смайлики">
-            {SMILES.map(s => (
-              <button type="button" key={s.code} role="option" aria-selected={false} aria-label={s.name} title={s.name}
-                className="ether-emoji__smile" onClick={() => insertEmoji(smileToken(s.code))}>
-                <SmileImage code={s.code} className="smile smile--pick" />
-              </button>
-            ))}
-            {EMOJIS.map(e => <button type="button" key={e} role="option" aria-selected={false} onClick={() => insertEmoji(e)}>{e}</button>)}
-          </span>
-        )}
+        <button ref={emojiButton} type="button" className="ether-emoji__toggle" aria-label="Смайлики" title="Смайлики" aria-expanded={emojiOpen} onClick={() => setEmojiOpen(o => !o)}>
+          <svg viewBox="0 0 24 24" width="1.2em" height="1.2em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <circle cx="12" cy="12" r="9" /><path d="M8.5 14.5c.9 1.2 2.1 1.8 3.5 1.8s2.6-.6 3.5-1.8" /><path d="M9 9.5h.01M15 9.5h.01" strokeWidth="2.6" />
+          </svg>
+        </button>
+        {emojiOpen && <EmojiPicker onPick={insertEmoji} anchor={emojiButton} form={formRef} wide={channels === 'tabs'} pickerRef={pickerRef} />}
       </span>
-      <button type="submit" className="ether-send" aria-label={editing ? 'Сохранить правку' : 'Отправить'}>{editing ? '✓' : '→'}</button>
+      <button type="submit" className="ether-send" disabled={!draft.trim()} aria-label={editing ? 'Сохранить правку' : 'Отправить'} title={editing ? 'Сохранить правку' : 'Отправить (Enter)'}>
+        {editing
+          ? <svg viewBox="0 0 24 24" width="1.1em" height="1.1em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
+          : <svg viewBox="0 0 24 24" width="1.1em" height="1.1em" aria-hidden="true" fill="currentColor"><path d="M3.4 20.4l17.5-7.5a1 1 0 0 0 0-1.8L3.4 3.6a.9.9 0 0 0-1.3 1L4 11l9 1-9 1-1.9 6.4a.9.9 0 0 0 1.3 1z" /></svg>}
+      </button>
+      {draft.length > ether.maxBody * 0.8 && <span className="ether-count" aria-live="polite">{ether.maxBody - draft.length}</span>}
     </form>
   )
 }

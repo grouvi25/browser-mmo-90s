@@ -94,6 +94,11 @@ export function CityChatDock() {
 }
 
 // ── Чат ──────────────────────────────────────────────────────
+/** Правый край панели чата на подложке (рамка перед списком онлайн, x 1153).
+ *  Нарисованное поле ввода кончается на 1052, и лента повторяла его длину —
+ *  справа оставалась пустая полоса. С 29.11 и лента, и поле идут до рамки. */
+const CHAT_RIGHT = 1144
+
 export function CityChat() {
   // Одна лента: общий чат, бригада, личные и уведомления — как в «Королях».
   const ether = useEther()
@@ -112,7 +117,8 @@ export function CityChat() {
         role="log"
         aria-label="Чат города"
         style={{
-          left: MENU.chat.x, top: MENU.chat.y, width: MENU.chat.w, height: MENU.chat.h,
+          // Поле ввода стало выше нарисованной рамки (29.11), лента отдаёт ему 8 px.
+          left: MENU.chat.x, top: MENU.chat.y, width: CHAT_RIGHT - MENU.chat.x, height: MENU.chat.h - 8,
           fontSize: MENU.chat.size, lineHeight: `${MENU.chat.lineHeight}px`,
         }}
       >
@@ -127,8 +133,10 @@ export function CityChat() {
         // Строка ввода стоит ровно в нарисованной рамке поля (правка заказчика
         // 21.10: «вкладка для переключения кривая, ровно сделать»): рамка на
         // подложке начинается на 12 px левее текстовой области и выше её на 3.
-        left: MENU.chatInput.x - 11, top: MENU.chatInput.y - 2,
-        width: MENU.chatInput.w + 11, height: MENU.chatInput.h + 2,
+        // С 29.11 поле — своя строка поверх нарисованной рамки: на 8 px выше
+        // и закрывает рамку целиком, иначе в 20 px не помещались кнопки.
+        left: MENU.chatInput.x - 11, top: MENU.chatInput.y - 8,
+        width: CHAT_RIGHT - (MENU.chatInput.x - 11), height: MENU.chatInput.h + 10,
         fontSize: MENU.chat.size - 2,
       }} />
     </>

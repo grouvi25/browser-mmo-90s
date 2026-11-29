@@ -185,8 +185,14 @@ test('чат: свой смайл уходит кодом и показывае�
   await page.goto('/')
   const composer = page.locator('.ether-composer--city')
   await composer.getByRole('button', { name: 'Смайлики' }).click()
-  await composer.getByRole('option', { name: 'Девятка' }).click()
-  await expect(composer.locator('.ether-input')).toHaveValue(':devyatka: ')
+  const picker = page.getByRole('dialog', { name: 'Смайлики' })
+  await picker.getByRole('tab', { name: 'Эпоха' }).click()
+  await picker.getByRole('option', { name: 'Девятка' }).click()
+  // В поле смайл стоит картинкой, а не кодом (29.11).
+  await expect(composer.locator('.ether-input img[alt="Девятка"]')).toBeVisible()
+  // Окно не закрывается после выбора: можно добавить ещё (29.11).
+  await expect(picker).toBeVisible()
+  await page.keyboard.press('Escape')
   await composer.locator('.ether-input').fill('на стрелку :devyatka: :neznakomy:')
   await composer.locator('.ether-input').press('Enter')
   const line = page.locator('.ether-body', { hasText: 'на стрелку' }).last()
