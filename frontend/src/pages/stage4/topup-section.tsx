@@ -62,7 +62,7 @@ export function TopupSection() {
         {!offer.data?.enabled
           ? <p className="s4-muted">Оплата картой скоро появится.</p>
           : <>
-              <p className="s4-lead">Картой или через СБП. Доллары приходят на счёт сразу после оплаты.</p>
+              <p className="s4-lead">Оплата на странице Т-Банка. Доллары приходят на счёт сразу после оплаты.</p>
               <div className="dollars__packs">
                 {offer.data.packs.map(pack => (
                   <button key={pack.dollars} type="button" className="btn dollars__pack" disabled={start.isPending} onClick={() => start.mutate(pack.dollars)}>
