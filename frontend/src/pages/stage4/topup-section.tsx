@@ -4,10 +4,10 @@
 // выбирает пакет, платит на странице банка, банк возвращает его сюда.
 // Доллары зачисляет сервер по подписанному уведомлению банка.
 // =============================================================
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { paymentsApi, rub, type PaymentStatus } from '../../shared/api/payments.api'
+import { paymentsApi, rub, type PaymentOffer, type PaymentStatus } from '../../shared/api/payments.api'
 import { dollarsApi } from '../../shared/api/dollars.api'
 import { ApiError } from '../../shared/api/client'
 import { fmt } from '../stage3/stage3-ui'
@@ -32,6 +32,7 @@ export function TopupSection() {
     mutationFn: (dollars: number) => paymentsApi.start(dollars),
     onSuccess: data => { window.location.href = data.paymentUrl },
   })
+  const [amount, setAmount] = useState<number | ''>('')
   const back = returned ? mine.data?.items.find(p => p.id === returned) : undefined
   useEffect(() => { if (back?.status === 'CONFIRMED') void qc.invalidateQueries({ queryKey: ['dollars', 'me'] }) }, [back?.status, qc])
 
@@ -63,16 +64,7 @@ export function TopupSection() {
           ? <p className="s4-muted">Оплата картой скоро появится.</p>
           : <>
               <p className="s4-lead">Оплата на странице Т-Банка. Доллары приходят на счёт сразу после оплаты.</p>
-              <div className="dollars__packs">
-                {offer.data.packs.map(pack => (
-                  <button key={pack.dollars} type="button" className="btn dollars__pack" disabled={start.isPending} onClick={() => start.mutate(pack.dollars)}>
-                    <b>{fmt(pack.dollars)} $</b>
-                    <span>{rub(pack.amountKopecks)}</span>
-                    {!!pack.discountPercent && <em className="dollars__discount">скидка {pack.discountPercent}%</em>}
-                  </button>
-                ))}
-              </div>
-              <p className="s4-muted">От 50 000 $ цена по договорённости, напишите в поддержку.</p>
+              <BuyForm offer={offer.data} amount={amount} setAmount={setAmount} pending={start.isPending} onPay={dollars => start.mutate(dollars)} />
               {start.isPending && <p className="s4-muted" role="status">Переходим на страницу оплаты банка…</p>}
               {start.isError && <p className="alert alert-error" role="alert">{start.error instanceof ApiError ? start.error.message : 'Не получилось начать оплату'}</p>}
             </>}
@@ -95,5 +87,44 @@ export function TopupSection() {
         </section>
       )}
     </>
+  )
+}
+
+/** Игрок сам вводит, сколько долларов купить (Дима 29.11), и сразу видит цену со скидкой. */
+function BuyForm({ offer, amount, setAmount, pending, onPay }: {
+  offer: PaymentOffer; amount: number | ''; setAmount: (v: number | '') => void; pending: boolean; onPay: (dollars: number) => void
+}) {
+  const min = offer.minDollars ?? 100
+  const max = offer.maxDollars ?? 49_999
+  const tiers = offer.discounts ?? []
+  const dollars = amount === '' ? 0 : amount
+  const percent = tiers.reduce((best, t) => (dollars >= t.from ? Math.max(best, t.percent) : best), 0)
+  const full = dollars * offer.priceKopecks
+  const total = Math.round(full * (100 - percent) / 100)
+  const valid = Number.isInteger(dollars) && dollars >= min && dollars <= max
+  const next = tiers.find(t => t.from > dollars)
+  return (
+    <form className="dollars__buy" onSubmit={e => { e.preventDefault(); if (valid && !pending) onPay(dollars) }}>
+      <div className="dollars__fields">
+        <label htmlFor="topup-amount">Сколько долларов
+          <input id="topup-amount" type="number" inputMode="numeric" min={min} max={max} step={1} value={amount} placeholder={String(min)}
+            onChange={e => setAmount(e.target.value ? Math.max(0, Math.floor(Number(e.target.value))) : '')} />
+        </label>
+        <button className="btn btn-primary" disabled={!valid || pending}>
+          {pending ? 'Переходим в банк…' : valid ? `Оплатить ${rub(total)}` : 'Оплатить'}
+        </button>
+      </div>
+      {dollars > 0 && (dollars < min
+        ? <p className="s4-muted">Минимум {fmt(min)} $.</p>
+        : dollars > max
+          ? <p className="s4-muted">От {fmt(max + 1)} $ цена по договорённости, напишите в поддержку.</p>
+          : <p className="dollars__total">
+              {percent > 0 && <><s>{rub(full)}</s> <em className="dollars__discount">скидка {percent}%</em> </>}
+              {next && <span className="s4-muted">от {fmt(next.from)} $ скидка {next.percent}%</span>}
+            </p>)}
+      {dollars === 0 && tiers.length > 0 && (
+        <p className="s4-muted">Скидки: {tiers.map(t => `от ${fmt(t.from)} $ ${t.percent}%`).join(', ')}. От {fmt(max + 1)} $ по договорённости через поддержку.</p>
+      )}
+    </form>
   )
 }

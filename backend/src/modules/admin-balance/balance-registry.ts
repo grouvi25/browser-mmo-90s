@@ -504,6 +504,8 @@ export function balanceRegistry(): BalanceGroup[] {
           params: [
             p('payments.dollarPriceKopecks', B.payments.dollarPriceKopecks, 'цена 1 $ в копейках (650 = 6,5 ₽)'),
             p('payments.discounts', B.payments.discounts, 'скидки: [от скольки $, процент]'),
+            p('payments.minDollars', B.payments.minDollars, 'меньше этого за раз купить нельзя'),
+            p('payments.maxDollars', B.payments.maxDollars, 'больше этого за раз — через поддержку'),
           ],
           source: 'modules/payments/payments.service.ts',
         },

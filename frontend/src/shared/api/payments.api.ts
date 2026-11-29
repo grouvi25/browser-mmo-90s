@@ -2,7 +2,10 @@ import { api } from './client'
 
 /** Покупка долларов картой или СБП (эквайринг Т-Банка). */
 export type PaymentStatus = 'NEW' | 'PENDING' | 'CONFIRMED' | 'REJECTED' | 'CANCELED' | 'REFUNDED'
-export interface PaymentOffer { enabled: boolean; priceKopecks: number; packs: { dollars: number; amountKopecks: number; fullKopecks?: number; discountPercent?: number }[] }
+export interface PaymentOffer {
+  enabled: boolean; priceKopecks: number
+  minDollars?: number; maxDollars?: number; discounts?: { from: number; percent: number }[]
+  packs: { dollars: number; amountKopecks: number; fullKopecks?: number; discountPercent?: number }[] }
 export interface MyPayment { id: string; dollars: number; amountKopecks: number; status: PaymentStatus; createdAt: string; confirmedAt: string | null }
 
 export const paymentsApi = {

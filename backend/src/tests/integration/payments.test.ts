@@ -67,6 +67,17 @@ describe('покупка долларов', () => {
     expect(pack(3_000)).toMatchObject({ amountKopecks: 1_872_000, discountPercent: 4 })
     expect(pack(10_000)).toMatchObject({ amountKopecks: 6_045_000, discountPercent: 7 })
     expect(pack(25_000)).toMatchObject({ amountKopecks: 14_625_000, discountPercent: 10 })
+    expect(offer).toMatchObject({ minDollars: 100, maxDollars: 49_999 })
+  })
+
+  it('игрок вводит своё количество, скидка по порогам (Дима 29.11)', async () => {
+    const a = await player()
+    const res = await app.inject({ method: 'POST', url: '/api/payments', headers: a.headers, payload: { dollars: 3_333 } })
+    expect(res.statusCode).toBe(200)
+    expect(initCalls.at(-1)).toMatchObject({ Amount: Math.round(3_333 * 650 * 0.96) })
+    for (const dollars of [99, 50_000, 150.5]) {
+      expect([400, 422]).toContain((await app.inject({ method: 'POST', url: '/api/payments', headers: a.headers, payload: { dollars } })).statusCode)
+    }
   })
 
   it('покупка ведёт на страницу банка: подписанный Init с чеком и почтой игрока', async () => {

@@ -19,9 +19,9 @@ import { tbankConfigured, tbankInit, tbankNotificationValid } from './tbank'
 
 const P = BalanceConfig.payments
 /** Скидка за объём (Дима 29.11): берём самую большую, до которой пакет дорос. */
-export const discountOf = (dollars: number) => ((P as { discounts?: [number, number][] }).discounts ?? [])
+export const discountOf = (dollars: number) => P.discounts
   .filter(([from]) => dollars >= from).reduce((best, [, pct]) => Math.max(best, pct), 0)
-const priceOf = (dollars: number) => Math.round(dollars * P.dollarPriceKopecks * (100 - discountOf(dollars)) / 100)
+export const priceOf = (dollars: number) => Math.round(dollars * P.dollarPriceKopecks * (100 - discountOf(dollars)) / 100)
 
 // Статусы Т-Банка → наш итог. Остальные (NEW, FORM_SHOWED, AUTHORIZING, AUTHORIZED…) — платёж ещё идёт.
 const FINAL: Record<string, 'CONFIRMED' | 'REJECTED' | 'CANCELED' | 'REFUNDED'> = {
@@ -37,6 +37,9 @@ export const PaymentsService = {
     return {
       enabled: tbankConfigured(),
       priceKopecks: P.dollarPriceKopecks,
+      minDollars: P.minDollars,
+      maxDollars: P.maxDollars,
+      discounts: P.discounts.map(([from, percent]) => ({ from, percent })).sort((a, b) => a.from - b.from),
       packs: P.packs.map(dollars => ({ dollars, amountKopecks: priceOf(dollars), fullKopecks: dollars * P.dollarPriceKopecks, discountPercent: discountOf(dollars) })),
     }
   },
@@ -44,7 +47,9 @@ export const PaymentsService = {
   /** Начать покупку: ссылка на страницу оплаты банка. */
   async start(characterId: string, dollars: number) {
     if (!tbankConfigured()) throw new AppError(ErrorCode.CONFLICT, 'Оплата на сайте пока не подключена', 409)
-    if (!(P.packs as readonly number[]).includes(dollars)) throw AppError.validation('Такого пакета нет')
+    if (!Number.isInteger(dollars) || dollars < P.minDollars || dollars > P.maxDollars) {
+      throw AppError.validation(`Можно от ${P.minDollars.toLocaleString('ru')} до ${P.maxDollars.toLocaleString('ru')} $ за раз`)
+    }
     const character = await prisma.character.findUniqueOrThrow({ where: { id: characterId }, select: { nickname: true, user: { select: { email: true } } } })
     const payment = await prisma.payment.create({ data: { characterId, dollars, amountKopecks: priceOf(dollars) } })
     const site = env.APP_URL.replace(/\/$/, '')
