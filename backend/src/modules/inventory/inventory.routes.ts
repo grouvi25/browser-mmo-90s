@@ -17,7 +17,7 @@ import { applyUpgradeModifiers, type UpgradeKind } from '../upgrades/upgrades.fo
 import { socketAllocation } from '../upgrades/upgrades.stones'
 import { CHARM_KEYS, GEAR_STAT_KEYS, MASTERY_KEYS, healAmount, syncHpWithGear } from '../items/gear-bonuses'
 import { decayedAlcohol } from '../bars/bars.formulas'
-import { effectText, extraShiftsNow, parseActiveEffects, parseUseEffect, withAppliedEffect } from '../items/item-effects'
+import { MAX_CONTRACTS_PER_DAY, effectText, extraShiftsNow, parseActiveEffects, parseUseEffect, withAppliedEffect } from '../items/item-effects'
 import { isTwoHanded, otherHand } from '../items/hands'
 import { moneyLog } from '../economy/money-log'
 import { governmentBuyPrice } from '../government-shop/government-shop.service'
@@ -424,9 +424,9 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
       if (restore <= 0 && sober <= 0 && !effect) throw new AppError(ErrorCode.CONFLICT, 'Этот предмет пока нельзя применить', 409)
       // Раундовый эффект и прямой урон имеют смысл только в бою.
       if (effect && !effect.minutes && !effect.extraShifts) throw new AppError(ErrorCode.CONFLICT, 'Это применяют в бою: положите в карман', 409)
-      // Договор подряда — один на рабочие сутки: второй сгорел бы впустую.
-      if (effect?.extraShifts && extraShiftsNow(parseActiveEffects(char.activeEffects), new Date()) > 0) {
-        throw new AppError(ErrorCode.CONFLICT, 'Договор подряда уже действует. Новый можно применить после 3:00 по Москве', 409)
+      // Договоры подряда складываются, но не больше трёх за рабочие сутки (Дима, №193).
+      if (effect?.extraShifts && extraShiftsNow(parseActiveEffects(char.activeEffects), new Date()) + effect.extraShifts > MAX_CONTRACTS_PER_DAY) {
+        throw new AppError(ErrorCode.CONFLICT, `За рабочие сутки можно применить не больше ${MAX_CONTRACTS_PER_DAY} договоров подряда. Следующий — после 3:00 по Москве`, 409)
       }
       if (restore > 0 && sober <= 0 && !effect && hpFull) throw new AppError(ErrorCode.CONFLICT, 'HP уже полное — расходник не нужен', 400)
       const alcohol = decayedAlcohol(char.alcoholLevel, char.alcoholUpdatedAt)

@@ -90,9 +90,14 @@ export function withAppliedEffect(
   now: Date,
   battle?: BattleMoment,
 ): ActiveEffect[] {
-  const kept = liveEffects(effects, now, battle).filter(active => active.code !== item.code)
+  const live = liveEffects(effects, now, battle)
+  const kept = live.filter(active => active.code !== item.code)
   // Договор подряда действует до конца рабочих суток: новые смены начинаются в 3:00 по Москве (00:00 UTC).
-  if (effect.extraShifts) return [...kept, { code: item.code, name: item.name, buffs: [], extraShifts: effect.extraShifts, expiresAt: nextShiftDay(now).toISOString() }]
+  // С 29.11 договоры складываются (Дима, №193): до MAX_CONTRACTS_PER_DAY в сутки.
+  if (effect.extraShifts) {
+    const already = live.find(active => active.code === item.code)?.extraShifts ?? 0
+    return [...kept, { code: item.code, name: item.name, buffs: [], extraShifts: already + effect.extraShifts, expiresAt: nextShiftDay(now).toISOString() }]
+  }
   if (!effect.buffs?.length && !effect.regenPercent) return kept
   const base = { code: item.code, name: item.name, buffs: effect.buffs ?? [], ...(effect.regenPercent ? { regenPercent: effect.regenPercent } : {}) }
   if (effect.minutes) return [...kept, { ...base, expiresAt: new Date(now.getTime() + effect.minutes * 60_000).toISOString() }]
@@ -102,6 +107,10 @@ export function withAppliedEffect(
   }
   return kept
 }
+
+/** Дима, №193 (28.11): «3 договора можно использовать максимум на персонажа,
+ *  если больше — программно запретить». Считается за рабочие сутки (до 3:00 МСК). */
+export const MAX_CONTRACTS_PER_DAY = 3
 
 /** Начало следующих рабочих суток: 3:00 по Москве, то есть полночь UTC. */
 export function nextShiftDay(now: Date): Date {

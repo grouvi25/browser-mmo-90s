@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { effectText, extraShiftsNow, nextShiftDay, parseUseEffect, withAppliedEffect } from '../../modules/items/item-effects'
+import { MAX_CONTRACTS_PER_DAY, effectText, extraShiftsNow, nextShiftDay, parseUseEffect, withAppliedEffect } from '../../modules/items/item-effects'
 
 // Юрист 18.11: договор подряда даёт смену сверх суточного потолка до 3:00 по Москве.
 describe('договор подряда', () => {
@@ -23,6 +23,19 @@ describe('договор подряда', () => {
   it('ночью после полуночи по Москве договор живёт до ближайших 3:00', () => {
     const now = new Date('2026-11-18T22:30:00Z') // 1:30 МСК 19.11
     expect(nextShiftDay(now).toISOString()).toBe('2026-11-19T00:00:00.000Z')
+  })
+
+  it('договоры складываются за сутки, до трёх (Дима, №193)', () => {
+    const now = new Date('2026-11-29T15:00:00Z')
+    let effects = withAppliedEffect([], contract, { extraShifts: 1 }, now)
+    effects = withAppliedEffect(effects, contract, { extraShifts: 1 }, new Date('2026-11-29T16:00:00Z'))
+    effects = withAppliedEffect(effects, contract, { extraShifts: 1 }, new Date('2026-11-29T17:00:00Z'))
+    expect(effects).toHaveLength(1)
+    expect(extraShiftsNow(effects, new Date('2026-11-29T18:00:00Z'))).toBe(3)
+    expect(MAX_CONTRACTS_PER_DAY).toBe(3)
+    // Вчерашние договоры к сегодняшним не прибавляются.
+    const tomorrow = withAppliedEffect(effects, contract, { extraShifts: 1 }, new Date('2026-11-30T01:00:00Z'))
+    expect(extraShiftsNow(tomorrow, new Date('2026-11-30T02:00:00Z'))).toBe(1)
   })
 
   it('пустой эффект договором не считается', () => {
