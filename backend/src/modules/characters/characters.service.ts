@@ -1,3 +1,4 @@
+import { spouseOf } from '../items/wedding'
 import { characterRating } from '../battles/exp-rating'
 import { productionLevelBounds } from '../professions/production-level'
 import { dogSummary } from '../city/city.config'
@@ -134,6 +135,8 @@ export const CharactersService = {
       ...char,
       clan,
       dog: dogSummary(char.pets),
+      // Обручальные кольца (30.11): кто носит кольцо с моим именем, а я — с его.
+      spouse: await spouseOf(char.id),
       rating: char.stats ? await characterRating(char.id) : 0,
       gear,
       nextLevelExp: Number.isFinite(getExpForNextLevel(char.battleLevel)) ? getExpForNextLevel(char.battleLevel) : null,

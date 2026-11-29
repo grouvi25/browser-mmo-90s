@@ -48,6 +48,8 @@ function weaponSprite(t?: string | null): string {
     «профиль другого персонажа должен выглядеть как свой»). */
 interface DossierView {
   id?: string
+  /** Вторая половина по обручальным кольцам (30.11). */
+  spouse?: { nickname: string } | null
   nickname: string
   archetype?: string
   gender?: 'MALE' | 'FEMALE'
@@ -132,7 +134,7 @@ export function DossierPage({ nickname }: { nickname?: string } = {}) {
         hpCurrent: o.hpCurrent ?? 0, hpMax: o.hpMax ?? 0,
         battlesTotal: o.battlesTotal ?? 0, battlesWon: o.battlesWon ?? 0,
         location: o.location, clan: o.clan, createdAt: o.createdAt,
-        professions: o.professions ?? [], skills: o.weaponSkills ?? [], dog: o.dog ?? null,
+        professions: o.professions ?? [], skills: o.weaponSkills ?? [], dog: o.dog ?? null, spouse: o.spouse ?? null,
         weapon: w && { weaponType: w.weaponType, title: w.name, image: foreignImage(w) },
         offhand: off && { weaponType: off.weaponType, title: off.name, image: foreignImage(off) },
       }
@@ -156,6 +158,7 @@ export function DossierPage({ nickname }: { nickname?: string } = {}) {
       professions: (char.economy?.professions ?? []).map(p => ({ name: p.name ?? p.professionCode, level: p.level, exp: p.exp })),
       skills: (char.weaponSkills ?? []).filter(s => s.skillLevel > 1).sort((a, b) => b.skillLevel - a.skillLevel).slice(0, 3),
       dog: char.dog ?? null,
+      spouse: char.spouse ?? null,
       weapon: myWeapon && { weaponType: myWeapon.template.weaponType ?? null, image: instanceImage(myWeapon),
         title: `${myWeapon.template.name} · ${myWeapon.durabilityCurrent}/${myWeapon.durabilityMax}` },
       offhand: myOffhand && { weaponType: myOffhand.template.weaponType ?? null, image: instanceImage(myOffhand),
@@ -239,7 +242,8 @@ export function DossierPage({ nickname }: { nickname?: string } = {}) {
   const fieldValues: Record<string, string> = {
     name: view?.nickname ?? nickname ?? '—',
     sex: view?.archetype ? (ARCHETYPE_LABELS[view.archetype] ?? view.archetype) : '—',
-    spouse: view?.gender === 'FEMALE' ? 'не замужем' : 'не женат',
+    // Обручальные кольца (30.11): пара носит кольца с именами друг друга.
+    spouse: view?.spouse?.nickname ?? (view?.gender === 'FEMALE' ? 'не замужем' : 'не женат'),
     account: foreign ? (other.data?.isPremium ? 'премиум' : 'обычный') : ownAccount(premium.data),
   }
   const own = !foreign

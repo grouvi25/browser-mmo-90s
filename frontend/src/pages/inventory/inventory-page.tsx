@@ -37,6 +37,7 @@ import { formatArmor, itemDamageRange, itemHp } from '../../shared/lib/combat-hp
 import { SPRITES } from '../../shared/ui/sprite'
 import { rangeLabel } from '../../shared/lib/weapon-range'
 import { useBattleLoadout } from '../../shared/lib/battle-loadout'
+import { askText } from '../../widgets/ask-text/ask-text'
 import '../shop/shop.css'
 import './inventory.css'
 
@@ -202,6 +203,11 @@ export function InventoryPage() {
     onError: err => { refresh(); fail(err, 'Ошибка сервера') },
   })
   const undressing = unequipMut.isPending || unequipAllMut.isPending
+  const engraveMut = useMutation({
+    mutationFn: ({ id, nickname }: { id: string; nickname: string }) => inventoryApi.engrave(id, nickname),
+    onSuccess: data => { refresh(); showMsg('success', `Выгравировано: ${data.engravedFor}`) },
+    onError: err => fail(err, 'Не получилось выгравировать'),
+  })
   const useItemMut = useMutation({
     mutationFn: (id: string) => inventoryApi.useItem(id),
     onSuccess: data => { refresh(); showMsg('success', data.effectText ? `${data.itemName}: ${data.effectText}` : data.alcoholLeft !== null
@@ -351,6 +357,14 @@ export function InventoryPage() {
                           {!!t.useEffect && <div><dt>Эффект</dt><dd>{effectLabel(t.useEffect)}</dd></div>}
                           {/* №192: у договора подряда игрок не видел, что он даёт. */}
                           {t.description && <div><dt>Описание</dt><dd>{t.description}</dd></div>}
+                          {/* Обручальное кольцо (30.11): имя второй половины гравируется один раз. */}
+                          {item.wedding && <div><dt>Гравировка</dt><dd>{item.wedding.engravedFor
+                            ? item.wedding.engravedFor
+                            : <button type="button" className="inv-engrave" disabled={engraveMut.isPending} onClick={() => {
+                                void askText('Чьё имя выгравировать? Изменить потом нельзя: для другого имени понадобится новое кольцо.', '', { maxLength: 64 }).then(nick => {
+                                  if (nick && nick.trim()) engraveMut.mutate({ id: item.id, nickname: nick.trim() })
+                                })
+                              }}>Выгравировать имя</button>}</dd></div>}
                           {!!t.soberAmount && <div><dt>Опьянение</dt><dd>{t.soberAmount >= 100 ? 'снимает полностью' : `−${t.soberAmount}`}</dd></div>}
                           {/* Заказчик 30.10: «обереги не все в карточке шмота». Теперь здесь всё:
                               статы, мастерства и обереги, и базовые, и вписанные игроком. */}

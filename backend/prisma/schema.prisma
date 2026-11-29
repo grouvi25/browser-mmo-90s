@@ -963,6 +963,8 @@ model ItemInstance {
   namedLevel           Int         @default(0) @map("named_level")
   /// Очки от улучшений крафтовой вещи в Кузнице (+20 за уровень, Дима 17.11).
   extraPoints          Int         @default(0) @map("extra_points")
+  /// Обручальное кольцо (30.11): кому выгравировано имя. Пара — когда оба носят кольца с именами друг друга.
+  engravedForId        String?     @map("engraved_for_id")
   /// Растёт при замене своей картинки — адрес меняется, кэш браузера не мешает.
   iconVersion          Int         @default(0) @map("icon_version")
   usesLeft             Int?        @map("uses_left")

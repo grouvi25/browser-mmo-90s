@@ -1,3 +1,4 @@
+import { weddingExpBonus } from '../items/wedding'
 import { prisma } from '../../shared/db/prisma'
 import { homeExpBonus, insideTunnelArea } from '../housing/housing.config'
 import { withIdempotency } from '../../shared/db/idempotency'
@@ -262,6 +263,7 @@ export const CityService = {
       select: { template: { select: { battleExpBonus: true } } } })
     // Дом из Жилого сектора добавляет свою долю (правка заказчика 21.10).
     const home = await prisma.playerHome.findUnique({ where: { characterId }, select: { kind: true, durability: true } })
-    return artifactBonus(items.map(i => i.template.battleExpBonus)) + (home ? homeExpBonus(home.kind, home.durability) : 0)
+    // Обручальные кольца (30.11): пара носит кольца с именами друг друга.
+    return artifactBonus(items.map(i => i.template.battleExpBonus)) + (home ? homeExpBonus(home.kind, home.durability) : 0) + await weddingExpBonus(characterId)
   },
 }

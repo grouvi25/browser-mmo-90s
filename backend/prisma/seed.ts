@@ -6,6 +6,7 @@ import bcrypt from 'bcrypt'
 import { RESOURCES, PREMIUM_TOOLS, PRODUCTION_OBJECTS, PRODUCTION_RECIPES, OBJECT_PROFESSIONS, OBJECT_DISTRICTS, TERRITORIES, PREMIUM_PRODUCTS, PREMIUM_PRODUCTS_DEFERRED, PRIVATE_SHOP_RESOURCES } from './economy-data'
 import { BAR_OFFERS, BAR_RECIPES, BAR_RESOURCES } from './bar-data'
 import { seedEconomyTable } from './seed-economy-table'
+import { seedJewelry } from './jewelry-table'
 
 const prisma = new PrismaClient()
 
@@ -470,6 +471,8 @@ async function main() {
   }
   console.log(`  Production objects: ${productionObjects.length}; equipment: ${Object.keys(equipmentByObject).length}`)
   await seedEconomyTable(prisma)
+  // Ювелир и драгметаллы (30.11): своя таблица поверх книги.
+  await seedJewelry(prisma)
 
   // ── Территории Этапа 4 ───────────────────────────────────────
   // Сеются ПОСЛЕ объектов: связь идёт от объекта к району через
@@ -590,7 +593,8 @@ async function seedCraftPoints() {
       AND t.code IN (SELECT output_item_template_code FROM production_recipes WHERE output_item_template_code IS NOT NULL)
       AND NOT EXISTS (SELECT 1 FROM shop_items_government g WHERE g.template_id = t.id)
       AND NOT EXISTS (SELECT 1 FROM shop_items_dollar d WHERE d.template_id = t.id)
-      AND NOT EXISTS (SELECT 1 FROM private_shop_items p WHERE p.item_template_id = t.id)`
+      AND NOT EXISTS (SELECT 1 FROM private_shop_items p WHERE p.item_template_id = t.id)
+      AND t.code NOT LIKE 'tb_jwl_%'`
   await prisma.$executeRaw`
     UPDATE item_instances i SET free_points = t.stat_budget + i.extra_points
     FROM item_templates t

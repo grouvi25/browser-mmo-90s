@@ -1,3 +1,4 @@
+import { spouseOf } from '../items/wedding'
 import { characterRating } from '../battles/exp-rating'
 import type { FastifyInstance } from 'fastify'
 import { authenticate } from '../../shared/security/auth-middleware'
@@ -286,6 +287,7 @@ export async function charactersRoutes(fastify: FastifyInstance): Promise<void> 
         battleLevel: char.battleLevel,
         economicLevel: char.economicLevel,
         rating: char.stats ? await characterRating(char.id) : 0,
+        spouse: await spouseOf(char.id),
         hpCurrent: char.hpCurrent,
         hpMax: char.hpMax,
         battlesTotal: char.battlesTotal,

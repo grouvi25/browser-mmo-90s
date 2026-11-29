@@ -2,6 +2,9 @@ import amulet from './amulet.svg';import fists from'./weapon_fists.webp';import 
 // Иконки брони и одежды от дизайнера (06.11): файл называется кодом вещи и подключается сам.
 const DESIGN = import.meta.glob('./{armor,tb_item}_*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const BY_CODE: Record<string, string> = Object.fromEntries(Object.entries(DESIGN).map(([path, url]) => [path.slice(2, -'.webp'.length), url]))
+// Украшения ювелира (30.11): свои картинки, пока Дима не загрузит другие в админке.
+const JEWELRY = import.meta.glob('./tb_jwl_*.svg', { eager: true, import: 'default' }) as Record<string, string>
+Object.assign(BY_CODE, Object.fromEntries(Object.entries(JEWELRY).map(([path, url]) => [path.slice(2, -'.svg'.length), url])))
 
 export const SHOP_IMAGES:Record<string,string>={...BY_CODE,berezka_experience_amulet:amulet,weapon_fists:fists,weapon_knife_basic:knife,weapon_pipe_basic:pipe,weapon_pistol_pm:pm,weapon_shotgun_basic:shotgun,armor_jacket_basic:jacket,armor_cap_basic:cap,armor_jeans_basic:jeans,armor_boots_basic:boots,armor_vest_basic:vest,consumable_bandage:bandage,consumable_first_aid_kit:aid,consumable_energy_drink:energy}
 /** Картинки вещей, загруженные в админке (Дима 09.11): код → версия. Важнее зашитых. */

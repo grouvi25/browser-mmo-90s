@@ -317,3 +317,10 @@
   .inv-setup { width: 100%; max-height: 100dvh; height: 100dvh; }
   .inv-setup__groups { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* Обручальное кольцо: кнопка гравировки в карточке (30.11). */
+.inv-engrave { padding: 2px 10px; border: 1px solid #8a7a6a; border-radius: 4px; background: #fbf3e8; font: inherit; color: #7a2c12; cursor: pointer; transition: background 120ms, color 120ms; }
+.inv-engrave:hover:not(:disabled) { background: #f0e2cf; }
+.inv-engrave:active:not(:disabled) { background: #e6d2b8; }
+.inv-engrave:disabled { color: #a8978a; cursor: default; }
+.inv-engrave:focus-visible { outline: 2px solid #7a1010; outline-offset: 1px; }

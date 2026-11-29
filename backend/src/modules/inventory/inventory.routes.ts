@@ -22,6 +22,7 @@ import { isTwoHanded, otherHand } from '../items/hands'
 import { moneyLog } from '../economy/money-log'
 import { governmentBuyPrice } from '../government-shop/government-shop.service'
 import { runMarketExpire } from '../../workers/market-expire.worker'
+import { engraveRing, engravedNames, WEDDING_RING_CODE } from '../items/wedding'
 
 const RING_SLOTS = ['RING', 'RING_2', 'RING_3', 'RING_4', 'RING_5', 'RING_6', 'RING_7', 'RING_8'] as const
 const EquipSchema = z.object({ itemInstanceId: z.string().uuid(), hand: z.enum(['LEFT_HAND', 'RIGHT_HAND']).optional() })
@@ -85,8 +86,11 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
     const items = await ItemsRepository.findByOwner(char.id)
     const tsum = new Set((await prisma.dollarShopItem.findMany({ where: { shop: 'TSUM' }, select: { templateId: true } })).map(row => row.templateId))
     const named = BalanceConfig.economy.namedItems
+    const engraved = await engravedNames(items.map(item => item.engravedForId))
     return reply.send(items.map(item => ({
       ...item,
+      // Обручальное кольцо: чьё имя выгравировано, или null, если ещё нет.
+      ...(item.template.code === WEDDING_RING_CODE ? { wedding: { engravedFor: item.engravedForId ? engraved.get(item.engravedForId) ?? null : null } } : {}),
       budget: itemBudget(item.template, item.namedLevel, item.extraPoints),
       canSetIcon: tsum.has(item.templateId),
       // №132 (Monnarhh 16.11): за сколько вещь купит государство — видно до продажи.
@@ -123,6 +127,15 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
     const char = await CharactersRepository.findByUserId(req.authUser.userId)
     if (!char) throw new AppError(ErrorCode.CHARACTER_NOT_FOUND, 'Персонаж не найден', 404)
     return reply.send(await ItemStatsService.configure(char.id, parsed.data.itemInstanceId, parsed.data.own, parsed.data.bonuses))
+  })
+
+  // Обручальное кольцо (30.11): один раз выгравировать имя второй половины.
+  fastify.post<{ Params: { id: string } }>('/items/:id/engrave', { preHandler: authenticate }, async (req, reply) => {
+    const parsed = z.object({ nickname: z.string().trim().min(1).max(64) }).safeParse(req.body)
+    if (!parsed.success || !z.string().uuid().safeParse(req.params.id).success) return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
+    const char = await CharactersRepository.findByUserId(req.authUser.userId)
+    if (!char) throw new AppError(ErrorCode.CHARACTER_NOT_FOUND, 'Персонаж не найден', 404)
+    return reply.send(await engraveRing(char.id, req.params.id, parsed.data.nickname))
   })
 
   fastify.post<{ Params: { id: string } }>('/items/:id/level-up', { preHandler: authenticate }, async (req, reply) => {

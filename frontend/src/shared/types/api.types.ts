@@ -68,6 +68,8 @@ export interface Character {
   gender?: 'MALE' | 'FEMALE'
   /** Собака из Зоомагазина: бонус к характеристикам, пока сыта. */
   dog?: { id: string; code: string; name: string; role: string; fedUntil: string | null; fed: boolean; bonus: Record<string, number> } | null
+  /** Вторая половина по обручальным кольцам (30.11). */
+  spouse?: { id: string; nickname: string } | null
   alcoholLevel?: number
   hangoverUntil?: string | null
   stats: CharacterStats | null
@@ -196,6 +198,8 @@ export interface ItemInstance {
   sourceType?: string
   /** Сколько заплатит государство при продаже со склада, null — не продаётся. */
   sellPrice?: number | null
+  /** Обручальное кольцо: чьё имя выгравировано (null — ещё нет). */
+  wedding?: { engravedFor: string | null }
   percentPerPoint?: number
   damagePerPoint?: number
   /** Очки урона из шаблона, улучшений и камней, которые здесь не редактируются. */

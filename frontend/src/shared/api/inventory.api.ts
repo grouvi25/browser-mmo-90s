@@ -28,6 +28,9 @@ export const inventoryApi = {
   configure: (itemInstanceId: string, own: Partial<Record<ItemStatKey, number>>, bonuses: ItemBonuses) =>
     api.post<{ itemId: string; freePoints: number; budget: number }>('/api/inventory/configure', { itemInstanceId, own, bonuses }),
 
+  /** Обручальное кольцо (30.11): один раз выгравировать имя второй половины. */
+  engrave: (id: string, nickname: string) => api.post<{ itemId: string; engravedFor: string }>(`/api/inventory/items/${id}/engrave`, { nickname }),
+
   levelUp: (id: string) =>
     api.post<{ namedLevel: number; freePoints: number; dollars: number }>(`/api/inventory/items/${id}/level-up`, {}, { headers: { 'Idempotency-Key': crypto.randomUUID() } }),
 
