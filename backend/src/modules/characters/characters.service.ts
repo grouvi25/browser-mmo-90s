@@ -1,4 +1,4 @@
-import { combatRating } from '../battles/exp-rating'
+import { characterRating } from '../battles/exp-rating'
 import { productionLevelBounds } from '../professions/production-level'
 import { dogSummary } from '../city/city.config'
 import { CharactersRepository } from './characters.repository'
@@ -134,7 +134,7 @@ export const CharactersService = {
       ...char,
       clan,
       dog: dogSummary(char.pets),
-      rating: char.stats ? combatRating(char.stats, equipped) : 0,
+      rating: char.stats ? await characterRating(char.id) : 0,
       gear,
       nextLevelExp: Number.isFinite(getExpForNextLevel(char.battleLevel)) ? getExpForNextLevel(char.battleLevel) : null,
       economy: {

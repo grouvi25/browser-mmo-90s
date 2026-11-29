@@ -255,7 +255,7 @@ describe('CharactersService.getProfile', () => {
 
     await ItemsRepository.equip(item.id, null)
     const equipped = await CharactersService.getProfile(userId)
-    expect(equipped.rating).toBe(before.rating + 20)
+    expect(equipped.rating).toBeCloseTo(before.rating + 20 * 0.3, 5) // Дима 29.11: 1 стат = 0,3
     expect(equipped.stats?.agr).toBe(before.stats?.agr)
 
     await ItemsRepository.unequip(item.id)
@@ -276,7 +276,7 @@ describe('CharactersService.getProfile', () => {
     })
     const before = await CharactersService.getProfile(userId)
     await ItemsRepository.equip(item.id, null)
-    expect((await CharactersService.getProfile(userId)).rating).toBe(before.rating + 60)
+    expect((await CharactersService.getProfile(userId)).rating).toBeCloseTo(before.rating + 60 * 0.3, 5)
   })
 
   it('throws 404 if character not found', async () => {

@@ -1,4 +1,4 @@
-import { combatRating } from '../battles/exp-rating'
+import { characterRating } from '../battles/exp-rating'
 import type { FastifyInstance } from 'fastify'
 import { authenticate } from '../../shared/security/auth-middleware'
 import { BalanceConfig } from '../../config/balance.config'
@@ -285,7 +285,7 @@ export async function charactersRoutes(fastify: FastifyInstance): Promise<void> 
         avatar: char.avatar,
         battleLevel: char.battleLevel,
         economicLevel: char.economicLevel,
-        rating: char.stats ? combatRating(char.stats, equipped) : 0,
+        rating: char.stats ? await characterRating(char.id) : 0,
         hpCurrent: char.hpCurrent,
         hpMax: char.hpMax,
         battlesTotal: char.battlesTotal,

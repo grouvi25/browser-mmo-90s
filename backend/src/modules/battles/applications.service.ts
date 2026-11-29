@@ -10,7 +10,7 @@
 // покупать. Занят боем он становится только при старте — тогда же
 // отсеиваются те, кто к этому моменту ушёл на смену или в другой бой.
 // =============================================================
-import { combatRating } from './exp-rating'
+import { characterRating } from './exp-rating'
 import { prisma } from '../../shared/db/prisma'
 import { withTransaction } from '../../shared/db/transaction'
 import { AppError } from '../../shared/errors/app-error'
@@ -321,12 +321,8 @@ export const ApplicationsService = {
       if (kind === 'CHAOTIC') {
         // Стороны по рейтингу — тому же, что в досье и в бою, с надетыми вещами.
         const rated = await Promise.all(ready.map(async part => {
-          const [stats, worn] = await Promise.all([
-            tx.characterStats.findUnique({ where: { characterId: part.characterId! } }),
-            tx.itemInstance.findMany({ where: { ownerId: part.characterId!, isEquipped: true, status: { not: 'DELETED' } }, include: { template: true } }),
-          ])
           // №189: единый рейтинг игры, как в досье и в опыте за бой.
-          return { part, rating: stats ? combatRating(stats, worn) : 0 }
+          return { part, rating: await characterRating(part.characterId!, tx) }
         }))
         const [one, two] = splitByRating(rated)
         for (const [side, list] of [[1, one], [2, two]] as const) {

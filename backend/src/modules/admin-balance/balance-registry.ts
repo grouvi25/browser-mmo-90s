@@ -365,6 +365,18 @@ export function balanceRegistry(): BalanceGroup[] {
       intro: 'Независимые ветки: боевая, экономическая, производственная и владение оружием. Ни одна не заменяет другую — вкладываться приходится отдельно.',
       formulas: [
         {
+          id: 'rating.points',
+          title: 'Рейтинг персонажа',
+          formula: 'рейтинг = очки × цена очка',
+          what: 'Одно число силы бойца: в профиле, в досье боя, при делении хаотичного боя на стороны и в опыте за бой.',
+          affects: 'Очко = 1 стат (кроме меткости), 5% оберега или мастерства, очко урона оружия или брони, бафы собаки, еды и выпивки.',
+          inputs: ['статы', 'надетое с улучшениями и камнями', 'собака', 'действующие эффекты'],
+          params: [
+            p('rating.perPoint', B.rating.perPoint, 'рейтинг за одно очко'),
+          ],
+          source: 'modules/battles/exp-rating.ts',
+        },
+        {
           id: 'exp.battle',
           title: 'Опыт за бой',
           formula: 'опыт × коэффициент_результата × коэффициент_разницы_уровней × антифарм_ботов',
@@ -485,12 +497,13 @@ export function balanceRegistry(): BalanceGroup[] {
         {
           id: 'payments.price',
           title: 'Цена доллара на сайте',
-          formula: 'к оплате = доллары × цена в копейках',
+          formula: 'к оплате = доллары × цена в копейках × (1 − скидка)',
           what: 'Сколько рублей игрок платит картой или СБП за пакет долларов.',
           affects: 'Меняется сразу для новых покупок; оплаченные по старой цене не пересчитываются.',
           inputs: ['пакет долларов'],
           params: [
-            p('payments.dollarPriceKopecks', B.payments.dollarPriceKopecks, 'цена 1 $ в копейках (1200 = 12 ₽)'),
+            p('payments.dollarPriceKopecks', B.payments.dollarPriceKopecks, 'цена 1 $ в копейках (650 = 6,5 ₽)'),
+            p('payments.discounts', B.payments.discounts, 'скидки: [от скольки $, процент]'),
           ],
           source: 'modules/payments/payments.service.ts',
         },

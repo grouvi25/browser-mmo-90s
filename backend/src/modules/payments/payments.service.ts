@@ -18,7 +18,10 @@ import { pushLater } from '../push/push.service'
 import { tbankConfigured, tbankInit, tbankNotificationValid } from './tbank'
 
 const P = BalanceConfig.payments
-const priceOf = (dollars: number) => dollars * P.dollarPriceKopecks
+/** Скидка за объём (Дима 29.11): берём самую большую, до которой пакет дорос. */
+export const discountOf = (dollars: number) => ((P as { discounts?: [number, number][] }).discounts ?? [])
+  .filter(([from]) => dollars >= from).reduce((best, [, pct]) => Math.max(best, pct), 0)
+const priceOf = (dollars: number) => Math.round(dollars * P.dollarPriceKopecks * (100 - discountOf(dollars)) / 100)
 
 // Статусы Т-Банка → наш итог. Остальные (NEW, FORM_SHOWED, AUTHORIZING, AUTHORIZED…) — платёж ещё идёт.
 const FINAL: Record<string, 'CONFIRMED' | 'REJECTED' | 'CANCELED' | 'REFUNDED'> = {
@@ -34,7 +37,7 @@ export const PaymentsService = {
     return {
       enabled: tbankConfigured(),
       priceKopecks: P.dollarPriceKopecks,
-      packs: P.packs.map(dollars => ({ dollars, amountKopecks: priceOf(dollars) })),
+      packs: P.packs.map(dollars => ({ dollars, amountKopecks: priceOf(dollars), fullKopecks: dollars * P.dollarPriceKopecks, discountPercent: discountOf(dollars) })),
     }
   },
 

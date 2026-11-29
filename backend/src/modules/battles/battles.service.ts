@@ -1,5 +1,5 @@
 import type { BattleAction, Prisma, WeaponType as PrismaWeaponType } from '@prisma/client'
-import { combatRating, typicalRatingForLevel } from './exp-rating'
+import { characterRating, typicalRatingForLevel } from './exp-rating'
 import { DAMAGE_STEP, companionDamageHp, roundDamage, roundHp } from './combat-hp'
 import { buffTotals, effectText, liveEffects, parseActiveEffects, parseUseEffect, regenPercentAt, withAppliedEffect, withEffectStats } from '../items/item-effects'
 import { loadCombatDog, type LiveDog } from './combat-dog'
@@ -806,7 +806,7 @@ function loadParticipantProfiles(participants: { id: string; characterId: string
         participantId: participant.id,
         name: character?.nickname ?? 'Боец',
         level: character?.battleLevel ?? 0,
-        rating: ratingStats ? combatRating(ratingStats, worn) : null,
+        rating: ratingStats ? await characterRating(participant.characterId) : null,
         avatar: character?.avatar ?? null,
         gender: character?.gender ?? null,
         primaryHand: primary?.template.name ?? null,
@@ -2272,9 +2272,8 @@ export const BattleService = {
     const battleExpBonus = ((await TerritoriesService.bonusesForCharacter(char.id)).BATTLE_EXP ?? 0)
       + await CityService.expBonus(char.id)
     // №114: одет сильнее среднего игрока своего уровня — опыта меньше, слабее — больше.
-    const ownGear = await prisma.itemInstance.findMany({ where: { ownerId: char.id, isEquipped: true, status: { not: 'DELETED' } }, include: { template: true } })
     const typical = await typicalRatingForLevel(char.battleLevel)
-    const ratingCoeff = typical ? ratingExpCoeff(combatRating(char.stats!, ownGear), typical) : 1
+    const ratingCoeff = typical ? ratingExpCoeff(await characterRating(char.id), typical) : 1
     const expGain = Math.round(calcBattleExp({
       ratingCoeff,
       // Опыт идёт хозяину и за урон его помощника и собаки (Дима 4.11, обращения 13, 17).
@@ -3024,7 +3023,7 @@ export const BattleService = {
       weaponSkillLevel: skill2Level, baseRating: calcCharacterRating(char2.stats!, gear2),
     })
     // №114: опыт от того, насколько ты сильнее противника (со всем надетым).
-    const rating1 = combatRating(char1.stats!, gear1), rating2 = combatRating(char2.stats!, gear2)
+    const [rating1, rating2] = await Promise.all([characterRating(char1.id), characterRating(char2.id)])
     const exp1 = calcBattleExp({
       ratingCoeff: ratingExpCoeff(rating1, rating2),
       damageDealt: part1.damageDealt, targetPower: power2, targetMaxHp: char2.hpMax,

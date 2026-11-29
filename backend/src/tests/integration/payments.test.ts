@@ -60,8 +60,13 @@ describe('покупка долларов', () => {
     expect((await app.inject({ method: 'POST', url: '/api/payments', headers: a.headers, payload: { dollars: 100 } })).statusCode).toBe(409)
     env.TBANK_TERMINAL_KEY = TERMINAL
     const offer = (await app.inject({ method: 'GET', url: '/api/payments/offer', headers: a.headers })).json()
-    expect(offer).toMatchObject({ enabled: true, priceKopecks: 1200 })
-    expect(offer.packs[0]).toEqual({ dollars: 100, amountKopecks: 120_000 })
+    expect(offer).toMatchObject({ enabled: true, priceKopecks: 650 })
+    expect(offer.packs[0]).toEqual({ dollars: 100, amountKopecks: 65_000, fullKopecks: 65_000, discountPercent: 0 })
+    // Дима 29.11: от 3000 $ скидка 4%, от 10 000 — 7%, от 25 000 — 10%.
+    const pack = (d: number) => offer.packs.find((x: { dollars: number }) => x.dollars === d)
+    expect(pack(3_000)).toMatchObject({ amountKopecks: 1_872_000, discountPercent: 4 })
+    expect(pack(10_000)).toMatchObject({ amountKopecks: 6_045_000, discountPercent: 7 })
+    expect(pack(25_000)).toMatchObject({ amountKopecks: 14_625_000, discountPercent: 10 })
   })
 
   it('покупка ведёт на страницу банка: подписанный Init с чеком и почтой игрока', async () => {
@@ -75,7 +80,7 @@ describe('покупка долларов', () => {
     // Дима 29.11: после банка игрок возвращается на вкладку «Пополнить» Чёрного рынка.
     expect(sent.SuccessURL).toMatch(/\/premium\/topup\?payment=[0-9a-f-]{36}$/)
     expect(sent.FailURL).toMatch(/\/premium\/topup\?payment=[0-9a-f-]{36}&failed=1$/)
-    expect(sent.Receipt).toMatchObject({ Email: a.user.email, Items: [{ Quantity: 1, Amount: 600_000, PaymentObject: 'service' }] })
+    expect(sent.Receipt).toMatchObject({ Email: a.user.email, Items: [{ Quantity: 1, Amount: 325_000, PaymentObject: 'service' }] })
     expect(await testPrisma.payment.findUniqueOrThrow({ where: { id: String(sent.OrderId) } })).toMatchObject({ status: 'PENDING', providerPaymentId: '3093639567' })
     expect((await app.inject({ method: 'POST', url: '/api/payments', headers: a.headers, payload: { dollars: 7 } })).statusCode).toBe(422)
   })
@@ -83,7 +88,7 @@ describe('покупка долларов', () => {
   it('CONFIRMED начисляет доллары один раз и даёт пригласившему процент', async () => {
     const host = await player(); const a = await player(host.character.id)
     await app.inject({ method: 'POST', url: '/api/payments', headers: a.headers, payload: { dollars: 1_000 } })
-    const orderId = String(initCalls[0].OrderId); const amount = 1_000 * 1200
+    const orderId = String(initCalls[0].OrderId); const amount = 1_000 * 650
     expect((await notify(bankNotice(orderId, amount, 'AUTHORIZED'))).body).toBe('OK')
     expect((await testPrisma.character.findUniqueOrThrow({ where: { id: a.character.id } })).dollars).toBe(0)
     const ok = await notify(bankNotice(orderId, amount, 'CONFIRMED'))
@@ -99,7 +104,7 @@ describe('покупка долларов', () => {
     const a = await player()
     await app.inject({ method: 'POST', url: '/api/payments', headers: a.headers, payload: { dollars: 100 } })
     const orderId = String(initCalls[0].OrderId)
-    const fake = { ...bankNotice(orderId, 120_000, 'CONFIRMED'), Token: 'deadbeef' }
+    const fake = { ...bankNotice(orderId, 65_000, 'CONFIRMED'), Token: 'deadbeef' }
     const res = await notify(fake)
     expect([res.statusCode, res.body]).toEqual([400, 'ERROR'])
     await notify(bankNotice(orderId, 1, 'CONFIRMED'))
@@ -110,7 +115,7 @@ describe('покупка долларов', () => {
     const a = await player()
     await app.inject({ method: 'POST', url: '/api/payments', headers: a.headers, payload: { dollars: 100 } })
     const orderId = String(initCalls[0].OrderId)
-    await notify(bankNotice(orderId, 120_000, 'REJECTED', { Success: false, ErrorCode: '1051' }))
+    await notify(bankNotice(orderId, 65_000, 'REJECTED', { Success: false, ErrorCode: '1051' }))
     expect((await testPrisma.payment.findUniqueOrThrow({ where: { id: orderId } })).status).toBe('REJECTED')
     const mine = (await app.inject({ method: 'GET', url: '/api/payments/mine', headers: a.headers })).json()
     expect(mine.items).toHaveLength(1)

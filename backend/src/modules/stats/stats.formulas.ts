@@ -288,19 +288,20 @@ export function calcCharacterRating(stats: RatingStats, equipped: EquippedForRat
 }
 
 /**
- * №121 (Amadeus 16.11): рейтинг бота в бою — той же формулой, что у игрока.
- * У бота статы, оружие и броня лежат цифрами в базе; пустые поля берём теми
- * же значениями, с которыми бот дерётся (buildBot*Snapshot).
+ * №121 (Amadeus 16.11): рейтинг бота в бою — тем же правилом, что у игрока.
+ * С 29.11 рейтинг в очках (Дима: «1 стат это 0.3 рейта»): статы без меткости,
+ * урон оружия по damagePerPoint, броня по armorPerPoint. Пустые поля берём
+ * теми же значениями, с которыми бот дерётся (buildBot*Snapshot).
  */
 export function calcBotRating(stats: Record<string, unknown>, equipment: Record<string, unknown>): number {
   const num = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
-  const base = calcBaseRating({
-    str: num(stats.str, 3), agi: num(stats.agi, 3), rea: num(stats.rea, 2), acc: num(stats.acc, 3),
-    end: num(stats.end, 3), luck: num(stats.luck, 1), agr: num(stats.agr, 1), aluck: num(stats.aluck, 0),
-  })
+  const statPoints = num(stats.str, 3) + num(stats.agi, 3) + num(stats.rea, 2) + num(stats.end, 3)
+    + num(stats.luck, 1) + num(stats.agr, 1) + num(stats.aluck, 0)
   const weapon = equipment.weapon && typeof equipment.weapon === 'object' ? equipment.weapon as Record<string, unknown> : {}
-  const gear = 2 * ((num(weapon.minDamage, 3) + num(weapon.maxDamage, 8)) / 2) + 1.5 * num(stats.armor, 2)
-  return Math.round((base + gear) * 10) / 10
+  const gear = (num(weapon.minDamage, 3) + num(weapon.maxDamage, 8)) / (B.economy.namedItems.damagePerPoint || 5)
+    + num(stats.armor, 2) / (B.strike.armorPerPoint || 5)
+  const perPoint = (B as { rating?: { perPoint?: number } }).rating?.perPoint ?? 0.3
+  return Math.round((statPoints + gear) * perPoint * 10) / 10
 }
 
 /**

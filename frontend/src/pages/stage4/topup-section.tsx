@@ -68,9 +68,11 @@ export function TopupSection() {
                   <button key={pack.dollars} type="button" className="btn dollars__pack" disabled={start.isPending} onClick={() => start.mutate(pack.dollars)}>
                     <b>{fmt(pack.dollars)} $</b>
                     <span>{rub(pack.amountKopecks)}</span>
+                    {!!pack.discountPercent && <em className="dollars__discount">скидка {pack.discountPercent}%</em>}
                   </button>
                 ))}
               </div>
+              <p className="s4-muted">От 50 000 $ цена по договорённости, напишите в поддержку.</p>
               {start.isPending && <p className="s4-muted" role="status">Переходим на страницу оплаты банка…</p>}
               {start.isError && <p className="alert alert-error" role="alert">{start.error instanceof ApiError ? start.error.message : 'Не получилось начать оплату'}</p>}
             </>}
