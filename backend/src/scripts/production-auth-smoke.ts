@@ -95,7 +95,8 @@ async function main(): Promise<void> {
   // У объектов книги экономики и у госцехов без оборудования (Токарный цех,
   // №98) инструмент требует сам рецепт: признак такого цеха — список госкрафта.
   const govCraftCodes = new Set((work.items ?? []).filter(item => Array.isArray(item.craft) && !item.equipment).map(item => item.code))
-  const fromBook = (item: { code?: string }) => item.code?.startsWith('obj_tb_') || govCraftCodes.has(item.code)
+  // Ювелирка (30.11, prisma/jewelry-table.ts) устроена как книга: прииски по лицензии в рецепте.
+  const fromBook = (item: { code?: string }) => item.code?.startsWith('obj_tb_') || item.code?.startsWith('obj_jwl_') || govCraftCodes.has(item.code)
   assert(work.items.every(item => (fromBook(item) || typeof item.equipment?.requiredToolTier === 'number') && typeof item.toolAvailable === 'boolean'), 'Production equipment/tool contract is invalid')
   assert(Array.isArray(work.professions), 'Character professions contract is invalid')
   // Сверяем с конфигом, а не с числом: суточный потолок — балансовая
