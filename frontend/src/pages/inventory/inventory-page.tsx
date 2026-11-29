@@ -383,16 +383,17 @@ export function InventoryPage() {
                               </button>
                             ) : t.type === 'CONSUMABLE' ? (
                               <>
-                                {(!!t.hpBonus || !!t.healPercent || !!t.soberAmount || !!t.useEffect?.minutes) && <button type="button" className="inv-btn" disabled={useItemMut.isPending}
+                                {/* Дима 30.11: договор подряда применяют со склада, это не боевой свиток. */}
+                                {(!!t.hpBonus || !!t.healPercent || !!t.soberAmount || !!t.useEffect?.minutes || !!t.useEffect?.extraShifts) && <button type="button" className="inv-btn" disabled={useItemMut.isPending}
                                   onClick={() => useItemMut.mutate(item.id)}>
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                   <span>Использовать</span>
                                 </button>}
-                                <button type="button" className="inv-btn"
+                                {!t.useEffect?.extraShifts && <button type="button" className="inv-btn"
                                   onClick={() => toggleLoadout(item.id)}>
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                   <span>{loadoutIds.includes(item.id) ? 'Из кармана' : 'В карман'}</span>
-                                </button>
+                                </button>}
                               </>
                             ) : !t.isEquippable ? (
                               // Обращение №44: «Надеть» у рабочего набора давало «Товара нет в продаже».

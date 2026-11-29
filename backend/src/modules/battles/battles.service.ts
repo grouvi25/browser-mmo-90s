@@ -327,7 +327,9 @@ async function applyBattleEffect(
   item: { code: string; name: string; useEffect: unknown },
 ): Promise<string | null> {
   const effect = parseUseEffect(item.useEffect)
-  if (!effect) return null
+  // Договор подряда не боевой (Дима 30.11): применяется со склада, там же
+  // считается предел три в сутки. В бою он ничего не делает и не тратится.
+  if (!effect || effect.extraShifts) return null
   const now = new Date()
   const moment = { battleId: state.battleId, round: state.roundNumber, hitsLanded: part.hitsLanded }
   const effects = withAppliedEffect(parseActiveEffects(char.activeEffects), item, effect, now, moment)
@@ -436,7 +438,9 @@ async function loadBattlePocket(char: CharacterWithStats): Promise<string[]> {
     include: { template: true },
   })
   const valid = new Set(items
-    .filter(item => item.template.type === 'CONSUMABLE' && !['CONSUMED', 'DELETED'].includes(item.status))
+    .filter(item => item.template.type === 'CONSUMABLE' && !['CONSUMED', 'DELETED'].includes(item.status)
+      // Договор подряда в бой не берётся: его применяют со склада.
+      && !parseUseEffect(item.template.useEffect)?.extraShifts)
     .map(item => item.id))
   return ids.filter(id => valid.has(id))
 }
