@@ -21,6 +21,12 @@ const RENAMED_ITEMS: readonly (readonly [string, string, string])[] = [
 // Рецепты гасятся, а не удаляются: по ним остались циклы и журналы. Свитки у игроков остаются.
 const RETIRED_RECIPES = ['rcp_tb_w01', 'rcp_tb_w02', 'rcp_tb_w03', 'rcp_tb_w04', 'rcp_tb_w05', 'rcp_tb_w06']
 
+/** Прежние тексты описаний, которые писали мы сами: их выкат меняет на новые.
+ *  Договор подряда: «один в день» → до трёх в сутки (Дима, №193, 29.11). */
+const OUR_OLD_DESCRIPTIONS: Record<string, string[]> = {
+  tb_item_d01: ['+1 смена сверх суточной нормы до 3:00 МСК. Один договор в день.'],
+}
+
 export async function seedEconomyTable(prisma: PrismaClient) {
   for (const [code, name, tier, units] of TABLE_RESOURCES) {
     const data = { name, tier, basePrice: tablePrice(units), category: tier === 1 ? 'PRIMARY' as const : 'COMPONENT' as const, isActive: true }
@@ -47,9 +53,10 @@ export async function seedEconomyTable(prisma: PrismaClient) {
         isEquippable: worn, healPercent: item.healPercent ?? 0, soberAmount: item.soberAmount ?? 0, armor: item.armor ?? 0, levelReq: item.level ?? 0, durabilityMax: item.durability ?? 100, itemTier: item.tier, priceBase: tablePrice(item.units), sourceType: 'CRAFTED',
       },
     })
-    // Описание — только пустое: текст, поправленный в админке, выкат не стирает.
+    // Описание — только пустое или прежнее наше: текст, поправленный в админке, выкат не стирает.
     if (item.description) {
-      await prisma.itemTemplate.updateMany({ where: { code: item.code, OR: [{ description: null }, { description: '' }] }, data: { description: item.description } })
+      const ours = ['', ...(OUR_OLD_DESCRIPTIONS[item.code] ?? [])]
+      await prisma.itemTemplate.updateMany({ where: { code: item.code, OR: [{ description: null }, { description: { in: ours } }] }, data: { description: item.description } })
     }
     // Шаблон уже есть, поэтому лечение ставим отдельно и только там, где его ещё не правили.
     if (item.soberAmount) {
