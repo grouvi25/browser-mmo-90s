@@ -262,6 +262,23 @@ describe('CharactersService.getProfile', () => {
     expect((await CharactersService.getProfile(userId)).rating).toBe(before.rating)
   })
 
+  // №189 (Mayday 21.11): очки вещи в оберегах и мастерствах тоже поднимают рейтинг —
+  // тот же расчёт, что у опыта за бой: очко вещи = очко рейтинга.
+  it('очки вещи в минус-оберегах и мастерствах входят в рейтинг досье', async () => {
+    const { userId } = await createTestUser()
+    const character = await CharactersService.create(userId, { nickname: uid('Charms'), archetype: 'ATHLETE' })
+    const template = await testPrisma.itemTemplate.create({
+      data: { code: uid('rating_cap'), name: 'Кепка', type: 'ACCESSORY', statBudget: 60 },
+    })
+    const item = await testPrisma.itemInstance.create({
+      data: { ownerId: character.id, templateId: template.id, durabilityCurrent: 100, durabilityMax: 100,
+        weight: 1, sourceType: 'GOVERNMENT', bonuses: { minusCharms: { antiLuck: 40 }, minusMastery: { accuracy: 20 } } },
+    })
+    const before = await CharactersService.getProfile(userId)
+    await ItemsRepository.equip(item.id, null)
+    expect((await CharactersService.getProfile(userId)).rating).toBe(before.rating + 60)
+  })
+
   it('throws 404 if character not found', async () => {
     const { userId } = await createTestUser()
 

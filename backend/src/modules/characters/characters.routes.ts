@@ -1,3 +1,4 @@
+import { combatRating } from '../battles/exp-rating'
 import type { FastifyInstance } from 'fastify'
 import { authenticate } from '../../shared/security/auth-middleware'
 import { BalanceConfig } from '../../config/balance.config'
@@ -10,10 +11,9 @@ import { prisma } from '../../shared/db/prisma'
 import { EconomyService } from '../economy/economy.service'
 import { z } from 'zod'
 import type { Prisma } from '@prisma/client'
-import { calcCharacterRating } from '../stats/stats.formulas'
 import { dogSummary } from '../city/city.config'
 import { PROFESSION_NAMES, type ProfessionCode } from '../professions/professions'
-import { gearOf, syncHpWithGear, withGearStats } from '../items/gear-bonuses'
+import { syncHpWithGear } from '../items/gear-bonuses'
 import { isPremiumActive } from '../premium/premium.service'
 import { finishTutorialAction, getTutorial } from './tutorial.service'
 
@@ -285,7 +285,7 @@ export async function charactersRoutes(fastify: FastifyInstance): Promise<void> 
         avatar: char.avatar,
         battleLevel: char.battleLevel,
         economicLevel: char.economicLevel,
-        rating: char.stats ? calcCharacterRating(withGearStats(char.stats, gearOf(equipped)), equipped) : 0,
+        rating: char.stats ? combatRating(char.stats, equipped) : 0,
         hpCurrent: char.hpCurrent,
         hpMax: char.hpMax,
         battlesTotal: char.battlesTotal,

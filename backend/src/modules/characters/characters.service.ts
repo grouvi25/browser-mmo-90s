@@ -1,8 +1,9 @@
+import { combatRating } from '../battles/exp-rating'
 import { productionLevelBounds } from '../professions/production-level'
 import { dogSummary } from '../city/city.config'
 import { CharactersRepository } from './characters.repository'
-import { calcCharacterRating, calcHpMax, getExpForNextLevel } from '../stats/stats.formulas'
-import { gearOf, withGearStats } from '../items/gear-bonuses'
+import { calcHpMax, getExpForNextLevel } from '../stats/stats.formulas'
+import { gearOf } from '../items/gear-bonuses'
 import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
 import { BalanceConfig } from '../../config/balance.config'
@@ -133,7 +134,7 @@ export const CharactersService = {
       ...char,
       clan,
       dog: dogSummary(char.pets),
-      rating: char.stats ? calcCharacterRating(withGearStats(char.stats, gear), equipped) : 0,
+      rating: char.stats ? combatRating(char.stats, equipped) : 0,
       gear,
       nextLevelExp: Number.isFinite(getExpForNextLevel(char.battleLevel)) ? getExpForNextLevel(char.battleLevel) : null,
       economy: {

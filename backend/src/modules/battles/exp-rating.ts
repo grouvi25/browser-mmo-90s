@@ -9,12 +9,15 @@ import { CHARM_KEYS, MASTERY_KEYS, gearOf, withGearStats } from '../items/gear-b
 type Stats = { str: number; agi: number; rea: number; acc: number; end: number; luck: number; agr: number; aluck?: number }
 type Equipped = Parameters<typeof gearOf>[0][number] & Parameters<typeof calcEquippedItemRating>[0]
 
+/** Один рейтинг на всю игру (№189, 29.11): профиль, досье в бою, стороны
+ *  хаотичного боя и опыт. Раньше профиль не видел очки вещи в оберегах и
+ *  мастерствах, а хаотичный бой ещё и статы с вещей. */
 export function combatRating(stats: Stats, equipped: Equipped[]): number {
   const gear = gearOf(equipped)
   const per = BalanceConfig.economy.namedItems.percentPerPoint / 100
   const charms = CHARM_KEYS.reduce((sum, key) => sum + gear[key] + gear.minus[key], 0)
   const mastery = MASTERY_KEYS.reduce((sum, key) => sum + (gear.mastery[key] ?? 0) + (gear.minusMastery[key] ?? 0), 0)
-  return calcCharacterRating(withGearStats(stats, gear), equipped) + (charms + mastery) / per
+  return Math.round((calcCharacterRating(withGearStats(stats, gear), equipped) + (charms + mastery) / per) * 10) / 10
 }
 
 const CACHE_MS = 10 * 60_000
