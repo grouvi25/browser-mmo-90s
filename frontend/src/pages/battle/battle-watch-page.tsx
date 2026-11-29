@@ -99,7 +99,7 @@ export function BattleWatchPage() {
           <BattleGrid readOnly playerName="" enemyName="" playerDefeated={false} enemyDefeated={false}
             playerHit={false} enemyHit={false} playerAttack={false} enemyAttack={false} lastEvent={null}
             playerSide={1} participants={[...parts, ...companionFigures(parts)]}
-            arena={live.arena} obstacles={live.obstacles} names={names} />
+            arena={live.arena} obstacles={live.obstacles} names={names} scene={battle.scene} />
         </div>
       )}
 

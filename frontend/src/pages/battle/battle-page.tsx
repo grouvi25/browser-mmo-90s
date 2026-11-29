@@ -8,7 +8,7 @@ import {
   Sword, Heart, ChevronDown, Skull,
   CircleDot, Trophy, AlertTriangle, Backpack, Flag,
 } from 'lucide-react'
-import { battlesApi, type AttackHand, type BodyZone, type Stance, type SubmitActionOpts } from '../../shared/api/battles.api'
+import { battlesApi, type AttackHand, type BodyZone, type Stance, type SubmitActionOpts, type BattleScene } from '../../shared/api/battles.api'
 import { inventoryApi } from '../../shared/api/inventory.api'
 import { type BattleAction, type ItemInstance, type LiveParticipant } from '../../shared/types/api.types'
 import { ApiError } from '../../shared/api/client'
@@ -17,6 +17,8 @@ import { hexDistance, isNeighbour, GRID_COLS, GRID_ROWS } from '../../shared/lib
 import { DESIGNER_BATTLE_CELLS } from '../../shared/lib/designer-battle-grid'
 import battleField from '../../shared/assets/battle/battle-field.webp'
 import battleField2x from '../../shared/assets/battle/battle-field@2x.webp'
+import siegeField from '../../shared/assets/battle/siege-field.webp'
+import siegeField2x from '../../shared/assets/battle/siege-field@2x.webp'
 import fighterBlue from '../../shared/assets/battle/fighter-blue.webp'
 import fighterBlue2x from '../../shared/assets/battle/fighter-blue@2x.webp'
 import fighterRed from '../../shared/assets/battle/fighter-red.webp'
@@ -89,7 +91,7 @@ export function BattleGrid({
   playerHit, enemyHit, playerAttack, enemyAttack, lastEvent,
   playerPosition, selectedMove, onSelectMove,
   participants, playerParticipantId, playerSide, selectedTargetId, onSelectTarget, range, arena, obstacles,
-  playerHp, enemyHp, names, readOnly,
+  playerHp, enemyHp, names, readOnly, scene,
 }: {
   /** Зритель: клетки и фигуры не нажимаются. */
   readOnly?: boolean
@@ -120,14 +122,17 @@ export function BattleGrid({
   enemyHp?: number
   /** Имена бойцов по участнику — для подсказки при наведении на фигуру. */
   names?: Record<string, string>
+  /** Осада Дома бригад идёт на своём поле «ПБ 3»; сетка та же. */
+  scene?: BattleScene
 }) {
+  const field = scene === 'HOUSE_SIEGE' ? [siegeField, siegeField2x] : [battleField, battleField2x]
   const midRow = Math.floor(GRID_ROWS / 2)
   return (
     <div className="grid-arena">
 
       {/* Поле: соты «остриём вверх», нечётные ряды смещены вправо */}
       <div className="hex-board">
-        <div className="hex-field designer-battle-field" style={{ backgroundImage: `image-set(url("${battleField2x}") 2x, url("${battleField}") 1x)` }}>
+        <div className="hex-field designer-battle-field" style={{ backgroundImage: `image-set(url("${field[1]}") 2x, url("${field[0]}") 1x)` }}>
         {DESIGNER_BATTLE_CELLS.map(designerCell => {
             const col = designerCell.x
             const row = designerCell.y
@@ -686,7 +691,7 @@ export function BattlePage() {
     playerAttack={playerAttack} enemyAttack={enemyAttack} lastEvent={lastEvent}
     distance={currentDistance} playerPosition={pPart?.position}
     enemyPosition={ePart?.position} selectedMove={selectedMove} onSelectMove={selectMove}
-    participants={boardParts} playerParticipantId={pPart?.participantId} arena={live?.arena} obstacles={live?.obstacles}
+    participants={boardParts} playerParticipantId={pPart?.participantId} arena={live?.arena} obstacles={live?.obstacles} scene={battleData?.scene}
     playerSide={pPart?.side} selectedTargetId={ePart?.participantId}
     onSelectTarget={setSelectedTargetId} range={playerRange ?? undefined}
     playerHp={pHp} enemyHp={ePart ? eHp : undefined}

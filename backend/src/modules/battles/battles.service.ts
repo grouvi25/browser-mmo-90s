@@ -453,6 +453,12 @@ async function loadBotData(botId: string) {
 // ---------------------------------------------------------------
 // Build attacker snapshot from character + equipped armor weight
 // ---------------------------------------------------------------
+/** Где идёт бой: осада Дома бригад — на своём поле «ПБ 3» (Дима 29.11), остальные на общем. */
+export type BattleScene = 'HOUSE_SIEGE' | null
+async function battleScene(battleId: string): Promise<BattleScene> {
+  return (await prisma.houseSiege.count({ where: { battleId } })) > 0 ? 'HOUSE_SIEGE' : null
+}
+
 export async function buildAttackerSnapshotAsync(
   char: CharacterWithStats,
   weapon: ItemWithTemplate | null,
@@ -1457,7 +1463,7 @@ export const BattleService = {
     // Полоса дуэли и бочки видны с первого раунда, а не после первого хода.
     if (liveState?.participants?.length) ensureGridState(liveState)
     const participantProfiles = await loadParticipantProfiles(battle.participants)
-    return { battle, liveState, participantProfiles }
+    return { battle, liveState, participantProfiles, scene: await battleScene(battleId) }
   },
 
   /**
@@ -1485,6 +1491,7 @@ export const BattleService = {
         id: battle.id, type: battle.type, status: battle.status, roundCount: battle.roundCount, maxRounds: battle.maxRounds,
         startedAt: battle.startedAt, finishedAt: battle.finishedAt,
         winnerSide: battle.participants.find(p => p.id === battle.winnerParticipantId)?.side ?? null,
+        scene: await battleScene(battleId),
       },
       isMine: battle.participants.some(p => p.characterId === char.id),
       live: live && {

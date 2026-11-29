@@ -40,10 +40,14 @@ export interface BattleParticipantProfile {
 }
 
 /** Бой глазами зрителя: только публичные поля, без выбранных ходов. */
+/** Где идёт бой: осада Дома бригад — на поле «ПБ 3» (Дима 29.11), остальные на общем. */
+export type BattleScene = 'HOUSE_SIEGE' | null
+
 export interface BattleWatchView {
   battle: {
     id: string; type: string; status: 'ACTIVE' | 'FINISHED'; roundCount: number; maxRounds: number
     startedAt: string | null; finishedAt: string | null; winnerSide: number | null
+    scene?: BattleScene
   }
   isMine: boolean
   live: {
@@ -215,7 +219,7 @@ export const battlesApi = {
     }),
 
   getBattle: (battleId: string) =>
-    api.get<{ battle: Battle; liveState: LiveBattleState | null; participantProfiles: BattleParticipantProfile[] }>(`/api/battles/${battleId}`),
+    api.get<{ battle: Battle; liveState: LiveBattleState | null; participantProfiles: BattleParticipantProfile[]; scene?: BattleScene }>(`/api/battles/${battleId}`),
 
   watchBattle: (battleId: string) => api.get<BattleWatchView>(`/api/battles/${battleId}/watch`),
 }
