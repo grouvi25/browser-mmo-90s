@@ -49,7 +49,10 @@ export const NOTICE_RULES: Rule[] = [
   { method: 'POST', url: '/api/market/listings/:listingId/buy', text: (_b, r) => `Вы купили на рынке${r.what ? ` «${r.what}»` : ' лот'}${r.finalPrice ? ` за ${num(r.finalPrice)} ${r.currency === 'USD' ? '$' : '₽'}` : ''}.` },
   { method: 'POST', url: '/api/market/listings/:listingId/cancel', text: () => 'Вы сняли лот с рынка.' },
   { method: 'POST', url: '/api/repair/commit', text: () => 'Вы отремонтировали вещь.' },
-  { method: 'POST', url: '/api/upgrades/commit', text: () => 'Вы улучшили вещь.' },
+  // №189: неудача не «улучшила» вещь; новые очки работают, только когда разложены.
+  { method: 'POST', url: '/api/upgrades/commit', text: (_b, r) => r.success === false
+    ? 'Улучшение не удалось, ресурсы потрачены.'
+    : typeof r.pointsGain === 'number' && r.pointsGain > 0 ? `Вы улучшили вещь: +${r.pointsGain} очков, разложите их на Складе.` : 'Вы улучшили вещь.' },
   { method: 'POST', url: '/api/premium/buy', text: () => 'Вы купили подписку за доллары.' },
   { method: 'POST', url: '/api/dollars/transfer', text: (b, r) => `Вы зачислили ${num(b.amount)} $ игроку ${String(r.to ?? '')}.` },
   { method: 'POST', url: '/api/clans/house/repair', text: (_b, r) => `Вы починили дом бригады${r.cost ? ` за ${num(r.cost)} ₽` : ''}.` },

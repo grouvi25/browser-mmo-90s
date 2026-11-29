@@ -10,6 +10,8 @@
 // покупать. Занят боем он становится только при старте — тогда же
 // отсеиваются те, кто к этому моменту ушёл на смену или в другой бой.
 // =============================================================
+import { calcCharacterRating } from '../stats/stats.formulas'
+import { gearOf, withGearStats } from '../items/gear-bonuses'
 import { prisma } from '../../shared/db/prisma'
 import { withTransaction } from '../../shared/db/transaction'
 import { AppError } from '../../shared/errors/app-error'
@@ -20,7 +22,6 @@ import { CharactersRepository } from '../characters/characters.repository'
 import { BattleService, assertIntoxicationAllowsBattle } from './battles.service'
 import { TEAM_MAX_PER_SIDE } from './team-battle'
 import { combatReady } from './injuries.formulas'
-import { calcCharacterRating } from '../stats/stats.formulas'
 
 export type ApplicationKind = 'DUEL' | 'GROUP' | 'CHAOTIC'
 
@@ -325,7 +326,8 @@ export const ApplicationsService = {
             tx.characterStats.findUnique({ where: { characterId: part.characterId! } }),
             tx.itemInstance.findMany({ where: { ownerId: part.characterId!, isEquipped: true, status: { not: 'DELETED' } }, include: { template: true } }),
           ])
-          return { part, rating: stats ? calcCharacterRating(stats, worn) : 0 }
+          // №189: тот же расчёт, что в досье, — со статами с вещей (раньше их тут не было).
+          return { part, rating: stats ? calcCharacterRating(withGearStats(stats, gearOf(worn)), worn) : 0 }
         }))
         const [one, two] = splitByRating(rated)
         for (const [side, list] of [[1, one], [2, two]] as const) {
