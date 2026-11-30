@@ -234,13 +234,14 @@ export function InventoryPage() {
 
   const equipped = useMemo(() => items.filter(i => i.isEquipped), [items])
   const consumables = useMemo(
-    () => items.filter(i => i.template.type === 'CONSUMABLE' && !i.isEquipped && i.status !== 'DELETED'),
+    () => items.filter(i => i.template.type === 'CONSUMABLE' && !i.isEquipped && i.status !== 'DELETED' && i.status !== 'ON_MARKET'),
     [items],
   )
   const tab = TABS.find(t => t.key === tabKey) ?? TABS[0]
   // Обращение №88: надетое уходит из сумки, оно и так на фигуре слева (снять — нажать на ячейку).
   // Остаётся только надетая вещь с нераспределёнными очками, иначе её не настроить.
-  const visible = items.filter(i => i.status !== 'DELETED' && (tab.match?.(i) ?? false)
+  // №208 (Mayday 30.11): выставленное на рынок на складе не показываем — оно в «Моих лотах» рынка.
+  const visible = items.filter(i => i.status !== 'DELETED' && i.status !== 'ON_MARKET' && (tab.match?.(i) ?? false)
     && (!i.isEquipped || (i.template.allocationMode === 'PLAYER' && ((i.freePoints ?? 0) > 0
       || (tutorial?.lesson === 'allocate' && i.id === tutorialItem)))))
   // №112 (Mayday 14.11): одинаковые вещи одной карточкой с количеством. Только показ —

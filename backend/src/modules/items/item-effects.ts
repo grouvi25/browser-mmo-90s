@@ -27,6 +27,8 @@ export interface UseEffect {
   directDamage?: number
   /** Договор подряда (юрист, 18.11): смен сверх суточного потолка до 3:00 по Москве. */
   extraShifts?: number
+  /** Охранная грамота (Дима 30.11): пока действует, на игрока нельзя напасть. */
+  ambushShield?: boolean
 }
 
 export interface ActiveEffect {
@@ -42,6 +44,8 @@ export interface ActiveEffect {
   hitsAtStart?: number
   /** Договор подряда: столько смен сверх потолка, пока не истёк. */
   extraShifts?: number
+  /** Охранная грамота: защита от нападений до expiresAt. */
+  ambushShield?: boolean
 }
 
 export type BattleMoment = { battleId: string; round: number; hitsLanded?: number }
@@ -63,8 +67,9 @@ export function parseUseEffect(raw: unknown): UseEffect | null {
     ...(positive(raw.regenPercent) ? { regenPercent: positive(raw.regenPercent) } : {}),
     ...(positive(raw.directDamage) ? { directDamage: positive(raw.directDamage) } : {}),
     ...(positive(raw.extraShifts) ? { extraShifts: Math.floor(positive(raw.extraShifts)!) } : {}),
+    ...(raw.ambushShield === true ? { ambushShield: true } : {}),
   }
-  const lasting = !!(effect.buffs || effect.regenPercent) && !!(effect.minutes || effect.rounds)
+  const lasting = !!(effect.buffs || effect.regenPercent || effect.ambushShield) && !!(effect.minutes || effect.rounds)
   return lasting || effect.directDamage || effect.extraShifts ? effect : null
 }
 
@@ -98,8 +103,8 @@ export function withAppliedEffect(
     const already = live.find(active => active.code === item.code)?.extraShifts ?? 0
     return [...kept, { code: item.code, name: item.name, buffs: [], extraShifts: already + effect.extraShifts, expiresAt: nextShiftDay(now).toISOString() }]
   }
-  if (!effect.buffs?.length && !effect.regenPercent) return kept
-  const base = { code: item.code, name: item.name, buffs: effect.buffs ?? [], ...(effect.regenPercent ? { regenPercent: effect.regenPercent } : {}) }
+  if (!effect.buffs?.length && !effect.regenPercent && !effect.ambushShield) return kept
+  const base = { code: item.code, name: item.name, buffs: effect.buffs ?? [], ...(effect.regenPercent ? { regenPercent: effect.regenPercent } : {}), ...(effect.ambushShield ? { ambushShield: true } : {}) }
   if (effect.minutes) return [...kept, { ...base, expiresAt: new Date(now.getTime() + effect.minutes * 60_000).toISOString() }]
   if (effect.rounds && battle) {
     const once = base.buffs.some(buff => buff.stat === 'nextHit') ? { hitsAtStart: battle.hitsLanded ?? 0 } : {}
@@ -111,6 +116,13 @@ export function withAppliedEffect(
 /** Дима, №193 (28.11): «3 договора можно использовать максимум на персонажа,
  *  если больше — программно запретить». Считается за рабочие сутки (до 3:00 МСК). */
 export const MAX_CONTRACTS_PER_DAY = 3
+
+/** Охранная грамота: до какого времени на игрока нельзя напасть, или null. */
+export function ambushShieldUntil(effects: readonly ActiveEffect[], now: Date): Date | null {
+  const live = liveEffects(effects, now).filter(effect => effect.ambushShield && effect.expiresAt)
+  if (!live.length) return null
+  return new Date(Math.max(...live.map(effect => new Date(effect.expiresAt!).getTime())))
+}
 
 /** Начало следующих рабочих суток: 3:00 по Москве, то есть полночь UTC. */
 export function nextShiftDay(now: Date): Date {
@@ -169,6 +181,7 @@ export function effectText(effect: UseEffect): string {
     ...(effect.regenPercent ? [`здоровье +${effect.regenPercent}% за раунд`] : []),
     ...(effect.directDamage ? [`${effect.directDamage} урона врагу мимо брони`] : []),
     ...(effect.extraShifts ? [`+${effect.extraShifts} смена сегодня, до 3:00 по Москве`] : []),
+    ...(effect.ambushShield ? ['на вас нельзя напасть'] : []),
   ]
   const time = effect.minutes ? `на ${effect.minutes} мин` : effect.rounds ? `на ${roundsWord(effect.rounds)}` : ''
   return [parts.join(', '), time].filter(Boolean).join(' ')

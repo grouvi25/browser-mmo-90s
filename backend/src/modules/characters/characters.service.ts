@@ -22,7 +22,7 @@ import { applyUpgradeModifiers, type UpgradeKind } from '../upgrades/upgrades.fo
 async function liveLoadout(characterId: string, ids: string[]): Promise<string[]> {
   if (ids.length === 0) return []
   const items = await prisma.itemInstance.findMany({
-    where: { id: { in: ids }, ownerId: characterId, status: { notIn: ['CONSUMED', 'DELETED'] }, template: { type: 'CONSUMABLE' } },
+    where: { id: { in: ids }, ownerId: characterId, status: { notIn: ['CONSUMED', 'DELETED', 'ON_MARKET'] }, template: { type: 'CONSUMABLE' } },
     select: { id: true },
   })
   const alive = new Set(items.map(item => item.id))
@@ -174,7 +174,7 @@ export const CharactersService = {
     // не свои) молча выпадают; отказ — только на попытку положить не расходник.
     const requested = [...new Set(itemInstanceIds)]
     const items = await prisma.itemInstance.findMany({
-      where: { id: { in: requested }, ownerId: char.id, status: { notIn: ['CONSUMED', 'DELETED'] } },
+      where: { id: { in: requested }, ownerId: char.id, status: { notIn: ['CONSUMED', 'DELETED', 'ON_MARKET'] } },
       include: { template: true },
     })
     if (items.some(item => item.template.type !== 'CONSUMABLE')) {

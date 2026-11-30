@@ -24,6 +24,8 @@ import { BalanceConfig } from '../../config/balance.config'
 import { EconomyService } from '../economy/economy.service'
 import { ambushChance, blocksCombat, combatReady } from './injuries.formulas'
 import { BattleService } from './battles.service'
+import { ambushShieldUntil, parseActiveEffects } from '../items/item-effects'
+import type { Prisma } from '@prisma/client'
 
 const I = () => BalanceConfig.injuries
 
@@ -32,7 +34,12 @@ const fighterFields = {
   hpCurrent: true, hpMax: true,
   injuryTier: true, injuryUntil: true, injuryTreatedAt: true, injuryCriticalAt: true,
   stats: { select: { agi: true } },
+  activeEffects: true,
 } as const
+
+/** Своя квартира: у всех игроков одно и то же место, поэтому «в одной локации» тут не значит рядом. */
+const HOME_LOCATION = '/housing/home'
+const moscowTime = (date: Date) => date.toLocaleTimeString('ru-RU', { timeZone: 'Europe/Moscow', hour: '2-digit', minute: '2-digit' })
 
 function refuse(message: string): never {
   throw new AppError(ErrorCode.CONFLICT, message, 409)
@@ -73,6 +80,11 @@ export const AmbushService = {
     if (attacker.battleLevel < I().ambushMinLevel) refuse(`Засады — с ${I().ambushMinLevel} боевого уровня`)
     if (target.battleLevel < I().ambushMinLevel) refuse('Новичков не трогают')
     if (blocksCombat(target, now)) refuse('На беспомощного не бьют')
+    // Дима 30.11: дома на игрока не нападают.
+    if (target.location === HOME_LOCATION) refuse('Игрок у себя дома: дома не нападают, предмет не потрачен')
+    // Дима 30.11: охранная грамота из госмагазина — 3 часа без нападений.
+    const shield = ambushShieldUntil(parseActiveEffects(target.activeEffects), now)
+    if (shield) refuse(`У игрока охранная грамота до ${moscowTime(shield)} МСК, предмет не потрачен`)
     const seen = await ChatRedis.presenceAt(target.id)
     const here = !!attacker.location && attacker.location === target.location
       && target.status === 'ACTIVE' && seen !== null && now.getTime() - seen <= I().ambushOnlineMinutes * 60_000
@@ -88,6 +100,11 @@ export const AmbushService = {
         data: { pocketBinoculars: { decrement: 1 } },
       })
       if (!used.count) refuse('В карманах нет бинокля')
+      // Напал сам — своя охранная грамота сгорает: под защитой нападать нельзя безнаказанно.
+      const mine = parseActiveEffects(attacker.activeEffects)
+      if (mine.some(effect => effect.ambushShield)) {
+        await tx.character.update({ where: { id: attacker.id }, data: { activeEffects: mine.filter(effect => !effect.ambushShield) as unknown as Prisma.InputJsonValue } })
+      }
       // Обоих в бой одним махом: цель могла за это время уйти на смену или в другой бой.
       const claimedAttacker = await tx.character.updateMany({
         where: { id: attacker.id, status: 'ACTIVE', ...combatReady(now) },

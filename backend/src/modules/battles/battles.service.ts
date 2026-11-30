@@ -398,7 +398,7 @@ async function applyPendingUtility(state: LiveBattleState, part: LiveParticipant
       const itemId = pending.slice('use_item:'.length)
       if (!part.pocketItemIds?.includes(itemId)) return true
       const item = await ItemsRepository.findInstanceById(itemId)
-      if (item && item.ownerId === char.id && item.template.type === 'CONSUMABLE' && !['CONSUMED', 'DELETED'].includes(item.status)) {
+      if (item && item.ownerId === char.id && item.template.type === 'CONSUMABLE' && !['CONSUMED', 'DELETED', 'ON_MARKET'].includes(item.status)) {
         const restore = healAmount(item.template, part.hpMax)
         const applied = await applyBattleEffect(state, part, char, item.template)
         if (restore <= 0 && !applied) return true
@@ -438,7 +438,7 @@ async function loadBattlePocket(char: CharacterWithStats): Promise<string[]> {
     include: { template: true },
   })
   const valid = new Set(items
-    .filter(item => item.template.type === 'CONSUMABLE' && !['CONSUMED', 'DELETED'].includes(item.status)
+    .filter(item => item.template.type === 'CONSUMABLE' && !['CONSUMED', 'DELETED', 'ON_MARKET'].includes(item.status)
       // Договор подряда в бой не берётся: его применяют со склада.
       && !parseUseEffect(item.template.useEffect)?.extraShifts)
     .map(item => item.id))
@@ -1805,6 +1805,8 @@ export const BattleService = {
     if (item.status === 'CONSUMED' || item.status === 'DELETED') {
       throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Item already used', 400)
     }
+    // №208: выставленное на рынок в бою не применяется.
+    if (item.status === 'ON_MARKET') throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Вещь выставлена на рынок', 400)
     // Заказчик 05.11 (обращение №32): предмет не тратит ход. Применяется сразу,
     // удар этого раунда остаётся за игроком; предел прежний, один предмет за раунд.
     if (playerPart.itemRound === state.roundNumber) {

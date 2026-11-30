@@ -50,6 +50,8 @@ type ItemWithTemplate = Prisma.ItemInstanceGetPayload<{ include: { template: tru
 export async function assertEquippable(tx: Tx, char: CharWithStats, item: ItemWithTemplate): Promise<void> {
   if (item.ownerId !== char.id) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
   if (item.status === 'BROKEN') throw new AppError(ErrorCode.ITEM_BROKEN, 'Item is broken, repair first', 400)
+  // №208: вещь на рынке надеть нельзя — сначала снять с продажи.
+  if (item.status === 'ON_MARKET') throw new AppError(ErrorCode.CONFLICT, 'Вещь выставлена на рынок: сначала снимите её с продажи', 409)
   if (item.status === 'DELETED' || item.status === 'CONSUMED') {
     throw new AppError(ErrorCode.ITEM_NOT_AVAILABLE, 'Этой вещи больше нет', 409)
   }
@@ -426,6 +428,8 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
       })
       if (!item) throw AppError.notFound('Item', parsed.data.itemInstanceId)
       if (item.ownerId !== char.id) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
+      // №208 (Mayday 30.11): выставленный на рынок договор применялся, оставаясь в продаже.
+      if (item.status === 'ON_MARKET') throw new AppError(ErrorCode.CONFLICT, 'Вещь выставлена на рынок: сначала снимите её с продажи', 409)
       if (item.template.type !== 'CONSUMABLE') {
         throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Это не расходник', 400)
       }
@@ -446,7 +450,7 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
       if (sober > 0 && restore <= 0 && alcohol <= 0) throw new AppError(ErrorCode.CONFLICT, 'Вы и так трезвы', 409)
 
       const consumed = await tx.itemInstance.updateMany({
-        where: { id: item.id, ownerId: char.id, status: { notIn: ['CONSUMED', 'DELETED'] } },
+        where: { id: item.id, ownerId: char.id, status: { notIn: ['CONSUMED', 'DELETED', 'ON_MARKET'] } },
         data: { status: 'DELETED', isEquipped: false },
       })
       if (consumed.count !== 1) throw new AppError(ErrorCode.CONFLICT, 'Предмет уже использован', 409)

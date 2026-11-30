@@ -428,6 +428,8 @@ export interface UseEffect {
   directDamage?: number
   /** Договор подряда: смен сверх суточной нормы до 3:00 МСК (№192). */
   extraShifts?: number
+  /** Охранная грамота (30.11): защита от нападений. */
+  ambushShield?: boolean
 }
 const BUFF_LABEL: Record<NonNullable<UseEffect['buffs']>[number]['stat'], (v: number) => string> = {
   armor: v => `Броня +${Math.round(v * 100)}%`,
@@ -447,6 +449,7 @@ export function effectLabel(effect: UseEffect | null | undefined): string {
     ...(effect.regenPercent ? [`Здоровье +${effect.regenPercent}% за раунд`] : []),
     ...(effect.directDamage ? [`${effect.directDamage} урона врагу мимо брони`] : []),
     ...(effect.extraShifts ? [`+${effect.extraShifts} смена сверх суточной нормы до 3:00 МСК`] : []),
+    ...(effect.ambushShield ? ['На вас нельзя напасть'] : []),
   ].filter(Boolean)
   const rounds = effect.rounds ?? 0
   const word = rounds === 1 ? 'раунд' : rounds >= 2 && rounds <= 4 ? 'раунда' : 'раундов'

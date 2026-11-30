@@ -7,6 +7,7 @@ import { RESOURCES, PREMIUM_TOOLS, PRODUCTION_OBJECTS, PRODUCTION_RECIPES, OBJEC
 import { BAR_OFFERS, BAR_RECIPES, BAR_RESOURCES } from './bar-data'
 import { seedEconomyTable } from './seed-economy-table'
 import { seedJewelry } from './jewelry-table'
+import { seedAmbushShield } from './ambush-shield'
 
 const prisma = new PrismaClient()
 
@@ -473,6 +474,8 @@ async function main() {
   await seedEconomyTable(prisma)
   // Ювелир и драгметаллы (30.11): своя таблица поверх книги.
   await seedJewelry(prisma)
+  // Охранная грамота (Дима 30.11): 3 часа без нападений, госмагазин 300 ₽.
+  await seedAmbushShield(prisma)
 
   // ── Территории Этапа 4 ───────────────────────────────────────
   // Сеются ПОСЛЕ объектов: связь идёт от объекта к району через
