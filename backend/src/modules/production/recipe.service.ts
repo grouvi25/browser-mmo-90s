@@ -31,9 +31,12 @@ export const RecipeService = {
     for (const crop of Object.values(CROPS)) codes.add(crop.resourceCode)
     const [resources, items] = await Promise.all([
       prisma.resourceTemplate.findMany({ where: { code: { in: [...codes] } }, select: { code: true, name: true } }),
-      prisma.itemTemplate.findMany({ where: { code: { in: [...codes] } }, select: { code: true, name: true } }),
+      prisma.itemTemplate.findMany({ where: { code: { in: [...codes] } }, select: { code: true, name: true, type: true, usesMax: true, isTradeable: true } }),
     ])
     const nameOf = new Map([...resources, ...items].map(row => [row.code, row.name]))
+    // №206: у инструмента видно, на сколько применений, и что его продают игроки, а не только госмагазин.
+    const usesOf = new Map(items.filter(row => row.type === 'TOOL' && (row.usesMax ?? 0) > 0).map(row => [row.code, row.usesMax as number]))
+    const tradeable = new Set(items.filter(row => row.isTradeable).map(row => row.code))
     const kindOf = new Set(items.map(row => row.code))
     const inShop = new Set(shop.map(row => row.template.code))
     const known = new Set(professions.map(row => row.professionCode))
@@ -112,6 +115,7 @@ export const RecipeService = {
     const products = [...ways.entries()].map(([code, list]) => ({
       effect: effectOf.get(code) ?? null,
       code, name: nameOf.get(code) ?? code, kind: kindOf.has(code) ? 'item' as const : 'resource' as const, inShop: inShop.has(code),
+      uses: usesOf.get(code) ?? null, fromPlayers: tradeable.has(code),
       // Сначала то, что доступно сразу: добыча и госцех, в конце — только свой завод.
       ways: list.sort((a, b) => Number(b.gather) - Number(a.gather) || Number(a.ownedOnly) - Number(b.ownedOnly) || a.objectName.localeCompare(b.objectName, 'ru')),
       usedIn: [...(usedIn.get(code) ?? [])].map(next => ({ code: next, name: nameOf.get(next) ?? next })).sort((a, b) => a.name.localeCompare(b.name, 'ru')),

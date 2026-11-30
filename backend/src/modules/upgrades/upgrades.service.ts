@@ -12,7 +12,7 @@ import type { Prisma } from '@prisma/client'
 
 /**
  * Крафт (Дима 17.11): вещь из крафта улучшается не процентами, а очками на раскладку:
- * +20 за уровень. Платится ресурсами из рецепта этой же вещи, на уровне N — ×N.
+ * +10 за уровень (Дима 30.11, было +20). Платится ресурсами из рецепта этой же вещи, на уровне N — ×N.
  */
 const MAX_LEVEL = 5
 type Db = Prisma.TransactionClient | typeof prisma
@@ -90,7 +90,7 @@ export const UpgradesService = {
     }
   },
 
-  /** Предпросмотр улучшения крафтовой вещи: +20 очков за ресурсы её рецепта. */
+  /** Предпросмотр улучшения крафтовой вещи: +upgradePoints очков за ресурсы её рецепта. */
   async previewPoints(
     character: { id: string; money: number },
     item: { id: string; upgradeLevel: number; extraPoints: number; status: string; template: { code: string; type: string; priceBase: number; statBudget: number; upgradeAllowed: boolean; craftProfessionCode: string | null } },

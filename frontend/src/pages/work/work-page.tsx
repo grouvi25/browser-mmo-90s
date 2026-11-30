@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { workApi, type GovCraftRecipe, type ProductionObjectView } from '../../shared/api/work.api'
+import { plural } from '../../shared/lib/plural'
 
 /** Госкрафт: что выйдет, из чего, сколько своего сырья есть. */
 /**
@@ -13,7 +14,7 @@ function CraftRecipes({recipes,blocked,pending,onMake}:{recipes:GovCraftRecipe[]
   const[picked,setPicked]=useState<Record<string,number>>({})
   if(!recipes.length)return <div className="text-dim">Рецептов в этом цехе пока нет.</div>
   return <ul className="gov-craft">{recipes.map(recipe=>{const reason=blocked||recipe.reason;const options=recipe.quantities?.length?recipe.quantities:[1];const max=recipe.maxQuantity??(reason?0:1);const qty=Math.min(picked[recipe.id]??1,Math.max(1,max));return <li key={recipe.id} className={reason?'is-muted':''}>
-    <div className="gov-craft__what"><b>{recipe.output.name}{recipe.output.amount*qty>1?` ×${recipe.output.amount*qty}`:''}</b><small>{recipe.minutes} мин{recipe.requiredLevel>0?` · с ${recipe.requiredLevel} уровня профессии`:''}{recipe.tool?` · инструмент: ${recipe.tool.name}${qty>1?` (износ ×${qty})`:''}`:''}</small></div>
+    <div className="gov-craft__what"><b>{recipe.output.name}{recipe.output.amount*qty>1?` ×${recipe.output.amount*qty}`:''}</b><small>{recipe.output.uses?`на ${recipe.output.uses} ${plural(recipe.output.uses,['применение','применения','применений'])} · `:''}{recipe.minutes} мин{recipe.requiredLevel>0?` · с ${recipe.requiredLevel} уровня профессии`:''}{recipe.tool?` · инструмент: ${recipe.tool.name}${qty>1?` (износ ×${qty})`:''}`:''}</small></div>
     <div className="gov-craft__from">{recipe.inputs.length?recipe.inputs.map(input=><span key={input.code} className={input.have<input.need*qty?'text-danger':''}>{input.name} ×{input.need*qty} <small>(есть {input.have})</small></span>):<span className="text-dim">без сырья</span>}</div>
     <div className="gov-craft__act">
       {options.length>1&&<div className="gov-craft__qty" role="group" aria-label="Сколько сделать">{options.map(n=><button key={n} type="button" aria-pressed={qty===n} className={qty===n?'is-active':''} disabled={!!reason||n>max} title={n>max&&!reason?`Хватит на ${max} шт.`:undefined} onClick={()=>setPicked(prev=>({...prev,[recipe.id]:n}))}>{n}</button>)}</div>}

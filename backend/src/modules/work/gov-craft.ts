@@ -58,12 +58,14 @@ export async function govCraftView(db: Tx, params: {
   const [resources, stacks, items, tools] = await Promise.all([
     db.resourceTemplate.findMany({ where: { code: { in: codes } }, select: { id: true, code: true, name: true } }),
     db.resourceStack.findMany({ where: { characterId: params.characterId, template: { code: { in: codes } } }, include: { template: { select: { code: true } } } }),
-    db.itemTemplate.findMany({ where: { code: { in: recipes.map(recipe => recipe.outputItemTemplateCode).filter((code): code is string => !!code) } }, select: { code: true, name: true } }),
+    db.itemTemplate.findMany({ where: { code: { in: recipes.map(recipe => recipe.outputItemTemplateCode).filter((code): code is string => !!code) } }, select: { code: true, name: true, type: true, usesMax: true } }),
     db.itemTemplate.findMany({ where: { code: { in: recipes.map(recipe => recipe.requiredToolCode).filter((code): code is string => !!code) } }, select: { code: true, name: true } }),
   ])
   const nameOf = new Map(resources.map(row => [row.code, row.name]))
   const haveOf = new Map(stacks.map(stack => [stack.template.code, stack.amount - stack.reservedAmount]))
   const itemName = new Map(items.map(row => [row.code, row.name]))
+  // Инструмент на N применений (лицензия, набор): №206 — без этого числа его считали одноразовым.
+  const itemUses = new Map(items.filter(row => row.type === 'TOOL' && (row.usesMax ?? 0) > 0).map(row => [row.code, row.usesMax as number]))
   const toolName = new Map(tools.map(row => [row.code, row.name]))
   return recipes.map(recipe => {
     const inputs = recipe.inputs.map(input => ({
@@ -87,6 +89,7 @@ export async function govCraftView(db: Tx, params: {
         name: recipe.outputResourceCode ? nameOf.get(recipe.outputResourceCode) ?? recipe.outputResourceCode
           : recipe.outputItemTemplateCode ? itemName.get(recipe.outputItemTemplateCode) ?? recipe.outputItemTemplateCode : '',
         amount: recipe.outputAmount,
+        uses: recipe.outputItemTemplateCode ? itemUses.get(recipe.outputItemTemplateCode) ?? null : null,
       },
       inputs, tool, requiredLevel: recipe.requiredProfessionLevel, reason,
       quantities: [...CRAFT_QUANTITIES], maxQuantity,

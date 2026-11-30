@@ -194,8 +194,9 @@ export const BalanceConfig = {
     // Предела на поле нет: хоть все очки в один стат, считается только бюджет вещи.
     namedItems: { pointsPerLevel: 50, levelPriceUsd: 1000, maxLevel: 10, percentPerPoint: 5, damagePerPoint: 4 },
     // Крафт (Дима 17.11): вещь из крафта даёт 40 очков на раскладку (в 2 раза больше госовской),
-    // улучшение в Кузнице +20 очков за ресурсы из рецепта этой же вещи, ресурсов нужно ×уровень.
-    crafting: { itemPoints: 40, upgradePoints: 20 },
+    // улучшение в Кузнице +10 очков (Дима 30.11, было +20) за ресурсы из рецепта этой же вещи, ресурсов нужно ×уровень.
+    // Дима 30.11: улучшение крафта +10 очков за уровень (было +20).
+    crafting: { itemPoints: 40, upgradePoints: 10 },
     upgrades: { costRate: 0.15, costPower: 1.4, baseChance: 0.9, chanceLossPerLevel: 0.12, professionBonusPerLevel: 0.01, minChance: 0.15, maxChance: 0.95 },
     simulation: {
       profiles: {

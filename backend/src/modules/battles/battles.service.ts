@@ -1,3 +1,4 @@
+import { isTwoHanded } from '../items/hands'
 import type { BattleAction, Prisma, WeaponType as PrismaWeaponType } from '@prisma/client'
 import { characterRating, typicalRatingForLevel } from './exp-rating'
 import { DAMAGE_STEP, companionDamageHp, roundDamage, roundHp } from './combat-hp'
@@ -491,6 +492,7 @@ export async function buildAttackerSnapshotAsync(
   return {
     str: s.str, acc: s.acc, agi: s.agi, rea: s.rea, luck: s.luck, agr: s.agr, end: s.end,
     weaponSkillLevel,
+    twoHanded: isTwoHanded(t),
     minDamage: effectiveWeapon?.minDamage ?? 2,
     maxDamage: effectiveWeapon?.maxDamage ?? 6,
     weaponAccuracy: (effectiveWeapon?.weaponAccuracy ?? 0.7) + intox.accuracy + (buffActive ? char.barBuffAccuracy : 0) + masteryBalance(gear, opponentGear, 'accuracy') + buffs.accuracy,
@@ -604,10 +606,13 @@ export function executeStrikes(params: {
   let hpLeft = params.defenderHp
   // Свиток прорыва действует один раз: вторая рука того же хода его уже не получает.
   let nextHitLeft = true
+  // Двуручное держат обеими руками (Дима 30.11): за ход один удар — из него, без кулака второй рукой.
+  const twoHandedHand = (['LEFT_HAND', 'RIGHT_HAND'] as const).find(hand => params.attackerSnaps?.[hand]?.twoHanded)
   for (let index = 0; index < params.attackZones.length; index++) {
     if (hpLeft <= 0) break
+    if (twoHandedHand && index > 0) break
     const zone = params.attackZones[index]
-    const sourceHand = params.attackHands?.[index] ?? (index === 1 ? 'RIGHT_HAND' : 'LEFT_HAND')
+    const sourceHand = twoHandedHand ?? params.attackHands?.[index] ?? (index === 1 ? 'RIGHT_HAND' : 'LEFT_HAND')
     const handSnap = params.attackerSnaps?.[sourceHand] ?? params.attackerSnap
     const attackerSnap = nextHitLeft && handSnap.nextHitBonus
       ? { ...handSnap, outgoingDamageMultiplier: (handSnap.outgoingDamageMultiplier ?? 1) + handSnap.nextHitBonus }

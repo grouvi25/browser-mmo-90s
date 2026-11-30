@@ -68,6 +68,10 @@ export interface CatalogWay {
 }
 export interface CatalogProduct {
   code: string; name: string; kind: 'item' | 'resource'; inShop: boolean
+  /** Инструмент: на сколько применений. */
+  uses?: number | null
+  /** Вещь продают и игроки — на Рынке и в своих магазинах. */
+  fromPlayers?: boolean
   ways: CatalogWay[]; usedIn: { code: string; name: string }[]
   /** Что даёт в баре: «в баре: +25 HP». */
   effect?: string | null

@@ -9,6 +9,8 @@ import { DAMAGE_STEP, attackDamageHp, roundDamage } from './combat-hp'
 export interface AttackerSnapshot {
   str: number; acc: number; agi: number; rea: number; luck: number; agr: number; end: number
   weaponSkillLevel: number       // Raw skill level
+  /** Двуручное в руках (автомат, винтовка, снайперка, пулемёт): за ход один удар — им. */
+  twoHanded?: boolean
   effectiveSkillLevel?: number   // After anti-mastery reduction (calculated if not provided)
   minDamage: number; maxDamage: number
   weaponAccuracy: number

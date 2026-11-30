@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { productionApi, type CatalogProduct } from '../../shared/api/production.api'
 import { Skeleton, Fault, Empty } from './stage3-ui'
+import { plural } from '../../shared/lib/plural'
 
 const QUALITY: Record<string, string> = { POOR: 'плохое', NORMAL: 'обычное', FINE: 'отличное' }
 
@@ -21,7 +22,10 @@ function ProductCard({ product, linkOf }: { product: CatalogProduct; linkOf: (co
   return (
     <article className="s3-howto" aria-label={`Как получить: ${product.name}`}>
       <h3>{product.name}</h3>
-      {product.inShop && <p className="s3-howto__note">Продаётся в <Link to="/shop">Госмагазине</Link>.</p>}
+      {product.uses ? <p className="s3-howto__note">На {product.uses} {plural(product.uses, ['применение', 'применения', 'применений'])}.</p> : null}
+      {product.inShop && product.kind === 'item' && product.fromPlayers
+        ? <p className="s3-howto__note">Продаётся в <Link to="/shop">Госмагазине</Link> и у игроков на <Link to="/market">Рынке</Link>.</p>
+        : product.inShop && <p className="s3-howto__note">Продаётся в <Link to="/shop">Госмагазине</Link>.</p>}
       {product.ways.map(way => (
         <div key={way.objectCode} className="s3-howto__way">
           <p className="s3-howto__place">

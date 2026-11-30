@@ -2,7 +2,7 @@ import { request } from './client'
 
 export interface ProfessionView { code:string; name:string; level:number; exp:number }
 /** Госкрафт: рецепт некупленного цеха, делается из своего сырья. */
-export interface GovCraftRecipe { id:string; name:string; minutes:number; output:{name:string;amount:number}; inputs:{code:string;name:string;need:number;have:number}[]; tool:{code:string;name:string}|null; requiredLevel:number; reason:string|null; quantities?:number[]; maxQuantity?:number }
+export interface GovCraftRecipe { id:string; name:string; minutes:number; output:{name:string;amount:number;uses?:number|null}; inputs:{code:string;name:string;need:number;have:number}[]; tool:{code:string;name:string}|null; requiredLevel:number; reason:string|null; quantities?:number[]; maxQuantity?:number }
 export interface ProductionObjectView {
   id:string; code:string; name:string; requiredProfessionCode:string; requiredProfessionLevel:number
   shiftDurationMinutes:number; baseSalary:number; baseProductionExp:number; producesResourceCode:string|null
