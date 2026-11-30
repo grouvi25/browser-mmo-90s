@@ -3397,4 +3397,10 @@ html { touch-action: manipulation; }
 /* №83: шрифт не раздувается при повороте планшета. overscroll-behavior: none на html/body
    убран (№84): на телефоне увеличенную страницу нельзя было сдвинуть одним пальцем. */
 html, body { -webkit-text-size-adjust: 100%; }
-.res-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.res-actions { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+/* Продажа сырья количеством (Дима 01.12): поле, «Всё», кнопка с суммой.
+   Сумма меняется при наборе — у кнопки цифры одной ширины, соседи не прыгают. */
+.res-sell { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.res-sell__qty { width: 72px; min-height: 32px; padding: 2px 6px; font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
+.res-sell__qty:focus-visible { outline: 2px solid var(--gold, #c9a227); outline-offset: 1px; }
+.res-sell__go { font-variant-numeric: tabular-nums; white-space: nowrap; }

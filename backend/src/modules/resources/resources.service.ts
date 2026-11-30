@@ -4,6 +4,7 @@ import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
 import { EconomyService } from '../economy/economy.service'
 import { withIdempotency } from '../../shared/db/idempotency'
+import { BalanceConfig } from '../../config/balance.config'
 import { assertResourceStackInvariant, availableResourceAmount, calcGovernmentResourceEcoExp, calcGovernmentResourcePayout, calcResourceWeight, canReserveResource } from './resources.formulas'
 
 async function logResource(tx: Prisma.TransactionClient, params: {
@@ -13,6 +14,9 @@ async function logResource(tx: Prisma.TransactionClient, params: {
   await tx.resourceLog.create({ data: params })
 }
 
+/** Больше за один раз не продать (и проверка маршрута, и поле на складе). */
+export const SELL_MAX = 10_000
+
 export const ResourcesService = {
   async list(characterId: string) {
     const stacks = await prisma.resourceStack.findMany({
@@ -20,7 +24,8 @@ export const ResourcesService = {
       where: { characterId, amount: { gt: 0 } }, include: { template: true }, orderBy: { template: { tier: 'asc' } },
     })
     const totalWeight = stacks.reduce((sum, stack) => sum + calcResourceWeight(stack.amount, stack.template.weight), 0)
-    return { items: stacks.map(stack => ({ ...stack, availableAmount: availableResourceAmount(stack.amount, stack.reservedAmount) })), totalWeight }
+    // Дима 01.12: продажа со склада количеством — экран считает выручку той же ставкой, что сервер.
+    return { items: stacks.map(stack => ({ ...stack, availableAmount: availableResourceAmount(stack.amount, stack.reservedAmount) })), totalWeight, sellRate: BalanceConfig.economy.resources.governmentPayoutRate, sellMax: SELL_MAX }
   },
 
   async add(tx: Prisma.TransactionClient, params: {

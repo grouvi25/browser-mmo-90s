@@ -4,10 +4,10 @@ import { authenticate } from '../../shared/security/auth-middleware'
 import { CharactersRepository } from '../characters/characters.repository'
 import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
-import { ResourcesService } from './resources.service'
+import { ResourcesService, SELL_MAX } from './resources.service'
 import { runMarketExpire } from '../../workers/market-expire.worker'
 
-const SellSchema = z.object({ resourceCode: z.string().min(1).max(64), amount: z.number().int().min(1).max(10000) })
+const SellSchema = z.object({ resourceCode: z.string().min(1).max(64), amount: z.number().int().min(1).max(SELL_MAX) })
 
 export async function resourcesRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get('/', { preHandler: authenticate }, async (req, reply) => {
