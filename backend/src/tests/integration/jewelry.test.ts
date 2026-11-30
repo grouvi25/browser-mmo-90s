@@ -100,6 +100,8 @@ describe('Ювелир и драгметаллы', () => {
       shiftDurationMinutes: 30, baseSalary: 100, baseProductionExp: 10, workerSlots: 5,
     } })
     await testPrisma.productionEquipment.create({ data: { productionObjectId: generic.id, code: uid('eq'), name: 'Пресс', tier: 1, requiredToolTier: 1 } })
+    // Экран не обещает того, чего не даст сервер: «Выйти» с одной лицензией недоступно.
+    expect((await WorkService.listObjects(worker.id)).items.find(item => item.id === generic.id)).toMatchObject({ toolAvailable: false })
     await expect(WorkService.start(worker.id, generic.id)).rejects.toMatchObject({ code: 'WORK_011' })
     expect((await testPrisma.itemInstance.findUniqueOrThrow({ where: { id: license.id } })).status).toBe('NORMAL')
     const items = await GovernmentShopService.listItems()

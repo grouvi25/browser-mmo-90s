@@ -1,4 +1,4 @@
-import { mainToolOf, substituteCodes, toolFamily } from './tool-substitutes'
+import { mainToolOf, specialToolCodes, substituteCodes, toolFamily } from './tool-substitutes'
 import { grantProductionExp } from '../professions/production-level'
 import { prisma } from '../../shared/db/prisma'
 import { getRedis } from '../../shared/db/redis'
@@ -88,6 +88,7 @@ export const WorkService = {
     const resourceNames = new Map(templates.map(item => [item.code, item.name]))
     const premiumRecipes = await prisma.productionRecipe.findMany({ where: { requiredToolCode: { not: null } }, select: { id: true, requiredToolCode: true } })
     const toolOf = (recipeId: string | null) => premiumRecipes.find(recipe => recipe.id === recipeId)?.requiredToolCode ?? null
+    const special = new Set([...premiumRecipes.map(recipe => recipe.requiredToolCode as string), ...substituteCodes()])
     const toolNames = new Map((await prisma.itemTemplate.findMany({
       where: { code: { in: premiumRecipes.map(recipe => recipe.requiredToolCode as string) } }, select: { code: true, name: true },
     })).map(item => [item.code, item.name]))
@@ -162,7 +163,8 @@ export const WorkService = {
           equipment: object.equipment,
           toolAvailable: toolOf(object.activeRecipeId)
             ? tools.some(tool => toolFamily(toolOf(object.activeRecipeId)!).includes(tool.template.code))
-            : !object.equipment || tools.some(tool => (tool.template.toolTier ?? 0) >= object.equipment!.requiredToolTier),
+            // Как при выходе на смену: особые инструменты рецептов на общее оборудование не идут.
+            : !object.equipment || tools.some(tool => !special.has(tool.template.code) && (tool.template.toolTier ?? 0) >= object.equipment!.requiredToolTier),
           requiredToolName: toolOf(object.activeRecipeId)
             ? toolNames.get(toolOf(object.activeRecipeId)!) ?? null
             : object.equipment ? toolForTier(soldTools, object.equipment.requiredToolTier) : null,
@@ -318,8 +320,7 @@ export const WorkService = {
       if (object.equipment?.isActive || toolCode) {
         // На общее оборудование особые инструменты рецептов (лицензия, ювелирный набор,
         // молот и клещи) не берём: иначе смена тратила бы дорогую лицензию на свалке.
-        const special = toolCode ? [] : [...(await tx.productionRecipe.findMany({ where: { requiredToolCode: { not: null } }, select: { requiredToolCode: true }, distinct: ['requiredToolCode'] }))
-          .map(row => row.requiredToolCode as string), ...substituteCodes()]
+        const special = toolCode ? [] : await specialToolCodes(tx)
         const candidates = await tx.itemInstance.findMany({
           where: { ownerId: characterId, status: 'NORMAL', usesLeft: { gte: quantity }, template: toolCode ? { type: 'TOOL', code: { in: toolFamily(toolCode) } } : { type: 'TOOL', toolTier: { gte: object.equipment?.requiredToolTier ?? 1 }, code: { notIn: special } } },
           include: { template: true }, orderBy: { createdAt: 'asc' },

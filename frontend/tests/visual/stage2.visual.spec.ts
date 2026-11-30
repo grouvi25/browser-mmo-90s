@@ -442,7 +442,9 @@ test.describe('Stage 2 visual and browser flow', () => {
 
     const shop = await apiContext.get('/api/shops/government/items', { headers: { Authorization: `Bearer ${worker.token}` } })
     expect(shop.status()).toBe(200)
-    const tool = (await shop.json() as Array<{ templateId: string; template: { type: string; toolTier: number | null } }>).find(item => item.template.type === 'TOOL' && item.template.toolTier === 1)
+    // Особые инструменты рецептов (лицензия, набор) на общее оборудование не идут: берём подписанный этой профессии.
+    const tool = (await shop.json() as Array<{ templateId: string; fits?: Array<{ code: string }>; template: { type: string; toolTier: number | null } }>)
+      .find(item => item.template.type === 'TOOL' && item.template.toolTier === 1 && !!item.fits?.some(fit => fit.code === vacancy!.requiredProfessionCode))
     expect(tool).toBeTruthy()
     const purchase = await apiContext.post('/api/shops/government/buy', {
       headers: { Authorization: `Bearer ${worker.token}`, 'Idempotency-Key': `visual-gov-buy-${worker.login}` },

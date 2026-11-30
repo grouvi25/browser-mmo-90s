@@ -16,6 +16,7 @@
 //
 // ТЗ: docs/specs/stage-4/MASTER_TZ_STAGE_4_STRATEGY_PREMIUM_WAR.md, раздел 19.
 // =============================================================
+import { specialToolCodes, toolFamily } from '../work/tool-substitutes'
 import { prisma } from '../../shared/db/prisma'
 import type { HelperTactic, Prisma } from '@prisma/client'
 import { expToNextLevel, helperHpMax } from '../battles/combat-helper'
@@ -70,7 +71,8 @@ async function spendOwnerTool(
   const candidates = await tx.itemInstance.findMany({
     where: {
       ownerId: params.characterId, status: 'NORMAL', usesLeft: { gt: 0 },
-      template: params.toolCode ? { type: 'TOOL', code: params.toolCode } : { type: 'TOOL', toolTier: { gte: params.tier } },
+      // Особые инструменты рецептов (лицензия, набор) на общее оборудование не тратим — как у игрока.
+      template: params.toolCode ? { type: 'TOOL', code: { in: toolFamily(params.toolCode) } } : { type: 'TOOL', toolTier: { gte: params.tier }, code: { notIn: await specialToolCodes(tx) } },
     },
     include: { template: { select: { toolTier: true } } },
     orderBy: { createdAt: 'asc' },
