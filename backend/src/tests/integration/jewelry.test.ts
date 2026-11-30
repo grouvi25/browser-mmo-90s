@@ -14,7 +14,8 @@ import { HelpersService } from '../../modules/premium/helpers.service'
 import { PremiumService } from '../../modules/premium/premium.service'
 import { engraveRing, spouseOf, WEDDING_EXP_BONUS, WEDDING_RING_CODE } from '../../modules/items/wedding'
 import { seedEconomyTable } from '../../../prisma/seed-economy-table'
-import { JEWELRY_ITEMS, WEDDING_EXP_BONUS as SEED_BONUS, WEDDING_RING_CODE as SEED_RING, seedJewelry } from '../../../prisma/jewelry-table'
+import { JEWELRY_ITEMS, JEWELRY_TOOLS, SMALL_LICENSE_CODE, SMALL_LICENSE_USES, LICENSE_USES, WEDDING_EXP_BONUS as SEED_BONUS, WEDDING_RING_CODE as SEED_RING, seedJewelry } from '../../../prisma/jewelry-table'
+import { GovernmentShopService } from '../../modules/government-shop/government-shop.service'
 
 async function player(professions: string[]) {
   const login = uid('jw')
@@ -69,8 +70,47 @@ describe('Ювелир и драгметаллы', () => {
     expect((await testPrisma.itemInstance.findUniqueOrThrow({ where: { id: license.id } })).usesLeft).toBe(9)
   })
 
+  it('малая лицензия на бумаге пускает на прииск, смена у неё почти той же цены', async () => {
+    const miner = await player(['metallurgist'])
+    const small = await tool(miner.id, SMALL_LICENSE_CODE, SMALL_LICENSE_USES)
+    const silver = await object('obj_jwl_silver')
+    const list = await WorkService.listObjects(miner.id)
+    expect(list.items.find(item => item.id === silver.id)).toMatchObject({ toolAvailable: true })
+    const { shift } = await WorkService.start(miner.id, silver.id)
+    expect(shift.toolInstanceId).toBe(small.id)
+    await finish(shift.id)
+    await WorkService.claim(miner.id, shift.id, uid('key'))
+    expect(await amountOf(miner.id, 'tb_silver_ore')).toBe(1)
+    expect((await testPrisma.itemInstance.findUniqueOrThrow({ where: { id: small.id } })).usesLeft).toBe(SMALL_LICENSE_USES - 1)
+    const perShift = (code: string, uses: number) => JEWELRY_TOOLS.find(row => row[0] === code)![2] / uses
+    const ratio = perShift(SMALL_LICENSE_CODE, SMALL_LICENSE_USES) / perShift('tool_tb_u10', LICENSE_USES)
+    expect(ratio).toBeGreaterThan(0.8)
+    expect(ratio).toBeLessThan(1.2)
+    const recipe = await testPrisma.productionRecipe.findUniqueOrThrow({ where: { code: 'rcp_tb_u10m' }, include: { inputs: true } })
+    expect(recipe).toMatchObject({ outputItemTemplateCode: SMALL_LICENSE_CODE, requiredProfessionCode: 'rune_scribe' })
+    expect(recipe.inputs.map(input => [input.resourceCode, input.amount])).toEqual([['tb_rune_base', 1]])
+  })
+
+  it('на общем оборудовании лицензия не тратится; в госмагазине подписана только металлургу', async () => {
+    const worker = await player(['metallurgist'])
+    const license = await tool(worker.id, 'tool_tb_u10', 10)
+    // Свалка со старым общим оборудованием 1 уровня: раньше смена брала любой инструмент, лицензию тоже.
+    const generic = await testPrisma.productionObject.create({ data: {
+      code: uid('obj'), name: 'Свалка', type: 'SCRAPYARD', locationId: 'industrial', requiredProfessionCode: 'metallurgist',
+      shiftDurationMinutes: 30, baseSalary: 100, baseProductionExp: 10, workerSlots: 5,
+    } })
+    await testPrisma.productionEquipment.create({ data: { productionObjectId: generic.id, code: uid('eq'), name: 'Пресс', tier: 1, requiredToolTier: 1 } })
+    await expect(WorkService.start(worker.id, generic.id)).rejects.toMatchObject({ code: 'WORK_011' })
+    expect((await testPrisma.itemInstance.findUniqueOrThrow({ where: { id: license.id } })).status).toBe('NORMAL')
+    const items = await GovernmentShopService.listItems()
+    for (const code of ['tool_tb_u10', SMALL_LICENSE_CODE]) {
+      const row = items.find((item: { template: { code: string } }) => item.template.code === code) as { fits?: { code: string }[] } | undefined
+      expect(row?.fits?.map(fit => fit.code)).toEqual(['metallurgist'])
+    }
+  })
+
   it('лицензию и ювелирный набор продаёт государство: цепочка не встаёт без Юриста', async () => {
-    for (const code of ['tool_tb_u09', 'tool_tb_u10']) {
+    for (const code of ['tool_tb_u09', 'tool_tb_u10', SMALL_LICENSE_CODE]) {
       const template = await testPrisma.itemTemplate.findUniqueOrThrow({ where: { code } })
       expect(await testPrisma.governmentShopItem.count({ where: { templateId: template.id } })).toBe(1)
     }

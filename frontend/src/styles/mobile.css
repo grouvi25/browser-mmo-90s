@@ -241,12 +241,20 @@
   .m-view .s3-table td > button { flex: 1 1 110px; min-height: 44px; justify-content: center; }
   /* Характеристики — одной строкой: название, значение, «+». Подписи
      колонок здесь лишние, описание спрятано (global.css). */
-  .data-table.stats-table tr { display: flex; align-items: center; gap: 10px; }
+  .data-table.stats-table tr { display: flex; align-items: center; gap: 6px; }
   .data-table.stats-table td { width: auto; padding: 0; }
   .data-table.stats-table td::before { content: none; }
   .data-table.stats-table td:first-child { flex: 1; justify-content: flex-start; text-align: left; }
+  /* №209: «Выносливость» выталкивала «−» и «+» за край карточки. Промежутки
+     уже — слово помещается целиком; число и кнопки ширину не отдают, а на
+     совсем узком экране название переносится, но кнопки остаются в карточке. */
+  .data-table.stats-table td:first-child { min-width: 0; gap: 6px; overflow-wrap: anywhere; }
+  .data-table.stats-table tr { padding-inline: 8px; }
+  .data-table.stats-table td:first-child b { font-size: min(1em, 3.8vw); }
+  .data-table.stats-table .stats-table__value,
+  .data-table.stats-table .stats-table__action { flex: none; }
   /* «−» и «+» были 26 px шириной — пальцем мимо. */
-  .data-table.stats-table .stats-table__action { gap: 6px; }
+  .data-table.stats-table .stats-table__action { gap: 4px; }
   .data-table.stats-table .stats-table__action .btn { min-width: 44px; justify-content: center; font-size: 18px; }
 
   /* формы и кнопки внутри разделов: пальцем, а не мышью */

@@ -2,6 +2,7 @@
 // Берём из того, что реально лежит в госмагазине: «Нужен T2» игроку ни о чём
 // не говорит, он покупает не то (Glorious, 05.11: молот и клещи для Столяра).
 import type { Prisma, PrismaClient } from '@prisma/client'
+import { substituteCodes } from './tool-substitutes'
 
 export type SoldTool = { name: string; tier: number; price: number }
 
@@ -16,7 +17,7 @@ export async function soldGeneralTools(db: Prisma.TransactionClient | PrismaClie
     // любую работу незачем, хотя по уровню он и подходит.
     db.productionRecipe.findMany({ where: { requiredToolCode: { not: null } }, select: { requiredToolCode: true }, distinct: ['requiredToolCode'] }),
   ])
-  const namedCodes = new Set(named.map(row => row.requiredToolCode))
+  const namedCodes = new Set<string | null>([...named.map(row => row.requiredToolCode), ...substituteCodes()])
   return rows
     .filter(row => !namedCodes.has(row.template.code))
     .map(row => ({ name: row.template.name, tier: row.template.toolTier ?? 0, price: row.overridePrice ?? row.template.priceBase }))

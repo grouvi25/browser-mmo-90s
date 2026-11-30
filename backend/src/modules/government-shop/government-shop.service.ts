@@ -1,3 +1,4 @@
+import { mainToolOf } from '../work/tool-substitutes'
 import { prisma } from '../../shared/db/prisma'
 import type { ItemTemplate, GovernmentShopItem } from '@prisma/client'
 import { AppError } from '../../shared/errors/app-error'
@@ -39,16 +40,18 @@ export const GovernmentShopService = {
         select: { requiredProfessionCode: true, equipment: { select: { requiredToolTier: true } } },
       }),
       prisma.productionRecipe.findMany({
-        where: { requiredToolCode: { in: tools.map(item => item.template.code) } },
+        where: { requiredToolCode: { in: tools.map(item => mainToolOf(item.template.code)) } },
         select: { requiredToolCode: true, requiredProfessionCode: true },
       }),
     ])
     return items.map(item => {
       if (item.template.type !== 'TOOL') return item
       const tier = item.template.toolTier ?? 0
-      const codes = new Set<string>([
+      const main = mainToolOf(item.template.code)
+      const own = recipes.filter(recipe => recipe.requiredToolCode === main).map(recipe => recipe.requiredProfessionCode)
+      // Инструмент под свои рецепты (лицензия, набор) на общее оборудование не берётся — и не подписывается им.
+      const codes = new Set<string>(own.length || main !== item.template.code ? own : [
         ...objects.filter(object => (object.equipment?.requiredToolTier ?? 1) <= tier).map(object => object.requiredProfessionCode),
-        ...recipes.filter(recipe => recipe.requiredToolCode === item.template.code).map(recipe => recipe.requiredProfessionCode),
       ])
       const fits = [...codes]
         .map(code => ({ code, name: PROFESSION_NAMES[code as ProfessionCode] ?? code }))

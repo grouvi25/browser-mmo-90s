@@ -9,6 +9,7 @@
  *
  * Цепочка без тупиков:
  *   Юрист (или госмагазин) → Лицензия на драгметаллы из бланка (50 смен)
+ *                             или Малая лицензия из офисной бумаги (10 смен)
  *   Металлург с лицензией → серебряная / золотая руда → слитки в Плавильне
  *   Инструментальщик (или госмагазин) → Ювелирный набор
  *   Ювелир (Училище) → кольца и медальоны в Ювелирной мастерской
@@ -24,6 +25,10 @@ const bookUnits = new Map(TABLE_RESOURCES.map(([code, , , units]) => [code, unit
  *  лицензия из бланка, а не из офисной бумаги; бланк в 7 раз дороже, поэтому и смен
  *  в 5 раз больше — цена одной смены добычи почти та же (+7%). */
 export const LICENSE_USES = 50
+/** Малая лицензия (Metallica №206, вечер 30.11): бланк — это ~100 часов цепочки
+ *  разом. Малая из офисной бумаги на 10 смен — быстрый вход, цена смены та же. */
+export const SMALL_LICENSE_CODE = 'tool_tb_u10m'
+export const SMALL_LICENSE_USES = 10
 /** Помощники не выходят на смены с этим уровнем инструмента (как на премиальные рецепты). */
 export const PERSONAL_TOOL_TIER = 5
 /** Обручальное кольцо: шаблон и бонус к опыту за бой, когда двое носят кольца с именами друг друга. */
@@ -40,11 +45,13 @@ export const JEWELRY_PROFESSION = 'jeweler'
 // ── Инструменты: [код, имя, цена в единицах, применений] ──
 const LICENSE_RECIPE: Inputs = [['tb_blank', 1]]
 const LICENSE_MINUTES = 400
+const SMALL_LICENSE_RECIPE: Inputs = [['tb_rune_base', 1]]
 const KIT_RECIPE: Inputs = [['tb_scrap', 2], ['tb_wood', 1]]
 const KIT_MINUTES = 200
 export const JEWELRY_TOOLS: readonly [string, string, number, number][] = [
   ['tool_tb_u09', 'Ювелирный набор', priced(KIT_RECIPE, KIT_MINUTES), 100],
   ['tool_tb_u10', 'Лицензия на драгметаллы', priced(LICENSE_RECIPE, LICENSE_MINUTES), LICENSE_USES],
+  [SMALL_LICENSE_CODE, 'Малая лицензия на драгметаллы', priced(SMALL_LICENSE_RECIPE, LICENSE_MINUTES), SMALL_LICENSE_USES],
 ]
 units.set('tool_tb_u10', JEWELRY_TOOLS[1][2])
 /** Доля лицензии в каждой смене добычи. */
@@ -101,6 +108,7 @@ export const JEWELRY_RECIPES: readonly JewelryRecipe[] = [
   { code: 'rcp_tb_gold_blank', name: 'Золотой слиток', object: 'obj_tb_smelter_iron', resource: 'tb_gold_blank', item: null, minutes: 250, profession: 'metallurgist', tool: 'tool_tb_u01', inputs: GOLD_BLANK },
   { code: 'rcp_tb_u09', name: 'Ювелирный набор', object: 'obj_tb_tools_1', resource: null, item: 'tool_tb_u09', minutes: KIT_MINUTES, profession: 'toolmaker', tool: null, inputs: KIT_RECIPE },
   { code: 'rcp_tb_u10', name: 'Лицензия на драгметаллы', object: 'obj_tb_rune_base', resource: null, item: 'tool_tb_u10', minutes: LICENSE_MINUTES, profession: 'rune_scribe', tool: 'tool_tb_u08', inputs: LICENSE_RECIPE },
+  { code: 'rcp_tb_u10m', name: 'Малая лицензия на драгметаллы', object: 'obj_tb_rune_base', resource: null, item: SMALL_LICENSE_CODE, minutes: LICENSE_MINUTES, profession: 'rune_scribe', tool: 'tool_tb_u08', inputs: SMALL_LICENSE_RECIPE },
   ...JEWELRY_ITEMS.map(item => ({ code: `rcp_${item.code}`, name: item.name, object: 'obj_jwl_workshop', resource: null, item: item.code, minutes: item.minutes, profession: JEWELRY_PROFESSION, tool: 'tool_tb_u09', inputs: item.inputs })),
 ]
 
@@ -111,7 +119,8 @@ export async function seedJewelry(prisma: PrismaClient) {
   }
   // Набор и лицензию продаёт и государство: цепочка не встаёт без Инструментальщика или Юриста.
   for (const [code, name, value, uses] of JEWELRY_TOOLS) {
-    const description = code === 'tool_tb_u10' ? `Допуск на серебряную штольню и золотой прииск: ${LICENSE_USES} смен добычи. Документ личный: помощники по нему не работают.` : 'Инструмент ювелира для колец и медальонов.'
+    const description = code === 'tool_tb_u09' ? 'Инструмент ювелира для колец и медальонов.'
+      : `Допуск на серебряную штольню и золотой прииск: ${uses} смен добычи. Документ личный: помощники по нему не работают.`
     // Описание инструментов наше: число смен в лицензии меняется вместе с ним (№206).
     const saved = await prisma.itemTemplate.upsert({
       where: { code },

@@ -1,3 +1,4 @@
+import { mainToolOf, substituteCodes, toolFamily } from './tool-substitutes'
 import { grantProductionExp } from '../professions/production-level'
 import { prisma } from '../../shared/db/prisma'
 import { getRedis } from '../../shared/db/redis'
@@ -101,6 +102,11 @@ export const WorkService = {
     })
     const toolUses: Record<string, number> = {}
     for (const tool of tools) toolUses[tool.template.code] = Math.max(toolUses[tool.template.code] ?? 0, tool.usesLeft ?? 0)
+    // Заменитель засчитывается и за основной инструмент (малая лицензия, №206).
+    for (const tool of tools) {
+      const main = mainToolOf(tool.template.code)
+      if (main !== tool.template.code) toolUses[main] = Math.max(toolUses[main] ?? 0, tool.usesLeft ?? 0)
+    }
     const minutesLeft = Math.round(MAX_DAILY_MINUTES * (dailyCap / MAX_DAILY_SHIFTS)) - shiftMinutes(used)
     const craftByCode = new Map(await Promise.all(vacancies.filter(govCraftable).map(async object => [object.code, await govCraftView(prisma, {
       characterId, objectCode: object.code, toolUses, minutesLeft,
@@ -155,7 +161,7 @@ export const WorkService = {
           locked: admission ? gateLevel < admission.level : false,
           equipment: object.equipment,
           toolAvailable: toolOf(object.activeRecipeId)
-            ? tools.some(tool => tool.template.code === toolOf(object.activeRecipeId))
+            ? tools.some(tool => toolFamily(toolOf(object.activeRecipeId)!).includes(tool.template.code))
             : !object.equipment || tools.some(tool => (tool.template.toolTier ?? 0) >= object.equipment!.requiredToolTier),
           requiredToolName: toolOf(object.activeRecipeId)
             ? toolNames.get(toolOf(object.activeRecipeId)!) ?? null
@@ -310,8 +316,12 @@ export const WorkService = {
         : null)
       const toolCode = recipe?.requiredToolCode ?? null
       if (object.equipment?.isActive || toolCode) {
+        // На общее оборудование особые инструменты рецептов (лицензия, ювелирный набор,
+        // молот и клещи) не берём: иначе смена тратила бы дорогую лицензию на свалке.
+        const special = toolCode ? [] : [...(await tx.productionRecipe.findMany({ where: { requiredToolCode: { not: null } }, select: { requiredToolCode: true }, distinct: ['requiredToolCode'] }))
+          .map(row => row.requiredToolCode as string), ...substituteCodes()]
         const candidates = await tx.itemInstance.findMany({
-          where: { ownerId: characterId, status: 'NORMAL', usesLeft: { gte: quantity }, template: toolCode ? { type: 'TOOL', code: toolCode } : { type: 'TOOL', toolTier: { gte: object.equipment?.requiredToolTier ?? 1 } } },
+          where: { ownerId: characterId, status: 'NORMAL', usesLeft: { gte: quantity }, template: toolCode ? { type: 'TOOL', code: { in: toolFamily(toolCode) } } : { type: 'TOOL', toolTier: { gte: object.equipment?.requiredToolTier ?? 1 }, code: { notIn: special } } },
           include: { template: true }, orderBy: { createdAt: 'asc' },
         })
         candidates.sort((a, b) => (a.template.toolTier ?? 0) - (b.template.toolTier ?? 0))
