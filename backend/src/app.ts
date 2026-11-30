@@ -17,7 +17,7 @@ import { AppError } from './shared/errors/app-error'
 import { logger } from './shared/logger/logger'
 import { checkReadiness } from './shared/health/readiness'
 import { setRealtimeServer } from './shared/realtime/io'
-import { ChatService } from './modules/chat/chat.service'
+import { ChatService, PRESENCE_HEARTBEAT_MS } from './modules/chat/chat.service'
 import { registerNoticeHook } from './modules/chat/notices.hook'
 import { chatRoom, privateRoom, DISTRICTS } from './modules/chat/chat.formulas'
 
@@ -317,6 +317,20 @@ export async function setupSocketIO(app: FastifyInstance) {
         const who = await ChatService.speaker(socket.data.userId as string)
         socket.data.characterId = who.characterId
         await ChatService.touch(who.characterId)
+        // Пока вкладка открыта, игрок в сети, даже если ничего не нажимает.
+        const beat = setInterval(() => { void ChatService.touch(who.characterId).catch(() => undefined) }, PRESENCE_HEARTBEAT_MS)
+        beat.unref?.()
+        socket.once('disconnect', () => {
+          clearInterval(beat)
+          const closedAt = Date.now()
+          // Последняя вкладка игрока закрылась — убрать из онлайна после короткого запаса.
+          void (async () => {
+            const left = await io.in(privateRoom(who.characterId)).fetchSockets()
+            if (!left.length) await ChatService.fade(who.characterId, closedAt)
+          })().catch(err => logger.debug({ err }, 'presence fade skipped'))
+        })
+        // Сокет мог закрыться, пока мы ждали базу: тогда пульс не нужен.
+        if (socket.disconnected) { clearInterval(beat); return }
         await socket.join(chatRoom('GLOBAL', ''))
         await socket.join(privateRoom(who.characterId))
         if (who.clanId) await socket.join(chatRoom('CLAN', who.clanId))
@@ -344,9 +358,9 @@ export async function setupSocketIO(app: FastifyInstance) {
       acknowledge?.({ ok: true })
     })
 
-    // Отключение сокета ник из онлайна не снимает: он держится час после
-    // последнего действия (PRESENCE_TTL_SEC, правка заказчика 22.10) —
-    // иначе перезагрузка страницы или переход на телефоне мигали списком.
+    // Отключение сокета снимает ник не сразу, а через PRESENCE_GRACE_MS:
+    // перезагрузка страницы или переход на телефоне не мигают списком (правка 22.10),
+    // а закрывший игру пропадает из онлайна почти сразу (30.11, раньше висел час).
   })
 
   setRealtimeServer(io)

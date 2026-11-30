@@ -236,15 +236,28 @@ export const ChatRedis = {
   },
 
   /**
-   * Кто в эфире. Заодно подчищает протухшие записи — отдельная
-   * уборка не нужна, а список читают часто.
+   * Последняя вкладка закрылась: отметку сдвигаем назад так, чтобы игрок
+   * выпал из списка через graceMs, если не вернётся (перезагрузка страницы
+   * успевает). Только назад, и только если после закрытия (closedAt) игрок
+   * не отметился снова: быстрое переподключение отметку не старит.
+   */
+  async presenceFade(charId: string, at: number, closedAt: number): Promise<void> {
+    const redis = getRedis()
+    const score = await redis.zscore(CHAT_PRESENCE_KEY, charId)
+    if (score !== null && Number(score) > at && Number(score) <= closedAt) await redis.zadd(CHAT_PRESENCE_KEY, 'XX', at, charId)
+  },
+
+  /**
+   * Кто в эфире: коснулся не раньше ttlSeconds назад. Заодно подчищает
+   * старые записи. Чистим по часу, а не по окну списка: время последнего
+   * присутствия ещё нужно засаде (presenceAt).
    */
   async presenceList(ttlSeconds: number, limit: number): Promise<string[]> {
     const redis = getRedis()
-    const edge = Date.now() - ttlSeconds * 1000
-    await redis.zremrangebyscore(CHAT_PRESENCE_KEY, '-inf', edge)
+    const now = Date.now()
+    await redis.zremrangebyscore(CHAT_PRESENCE_KEY, '-inf', now - Math.max(ttlSeconds, 3600) * 1000)
     // Свежие сверху: кто коснулся позже, тот и первый в списке.
-    return redis.zrevrange(CHAT_PRESENCE_KEY, 0, Math.max(0, limit - 1))
+    return redis.zrevrangebyscore(CHAT_PRESENCE_KEY, '+inf', now - ttlSeconds * 1000, 'LIMIT', 0, Math.max(1, limit))
   },
 
   /** Когда игрок писал в прошлый раз, мс эпохи, или null. */
