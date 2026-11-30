@@ -8,7 +8,7 @@
  * 0,82 × (входы + минуты труда) в единицах книги, рубли = единицы × 3.
  *
  * Цепочка без тупиков:
- *   Юрист (или госмагазин) → Лицензия на драгметаллы (10 смен)
+ *   Юрист (или госмагазин) → Лицензия на драгметаллы из бланка (50 смен)
  *   Металлург с лицензией → серебряная / золотая руда → слитки в Плавильне
  *   Инструментальщик (или госмагазин) → Ювелирный набор
  *   Ювелир (Училище) → кольца и медальоны в Ювелирной мастерской
@@ -20,8 +20,10 @@ import { TABLE_RESOURCES, tablePrice } from './economy-table'
 const BOOK_PRICE_SHARE = 0.82
 const bookUnits = new Map(TABLE_RESOURCES.map(([code, , , units]) => [code, units]))
 
-/** Лицензия на драгметаллы: смен добычи в одном документе. */
-export const LICENSE_USES = 10
+/** Лицензия на драгметаллы: смен добычи в одном документе. Metallica №206 (30.11):
+ *  лицензия из бланка, а не из офисной бумаги; бланк в 7 раз дороже, поэтому и смен
+ *  в 5 раз больше — цена одной смены добычи почти та же (+7%). */
+export const LICENSE_USES = 50
 /** Помощники не выходят на смены с этим уровнем инструмента (как на премиальные рецепты). */
 export const PERSONAL_TOOL_TIER = 5
 /** Обручальное кольцо: шаблон и бонус к опыту за бой, когда двое носят кольца с именами друг друга. */
@@ -36,7 +38,7 @@ const priced = (inputs: Inputs, minutes: number) =>
 export const JEWELRY_PROFESSION = 'jeweler'
 
 // ── Инструменты: [код, имя, цена в единицах, применений] ──
-const LICENSE_RECIPE: Inputs = [['tb_rune_base', 1]]
+const LICENSE_RECIPE: Inputs = [['tb_blank', 1]]
 const LICENSE_MINUTES = 400
 const KIT_RECIPE: Inputs = [['tb_scrap', 2], ['tb_wood', 1]]
 const KIT_MINUTES = 200
@@ -109,11 +111,12 @@ export async function seedJewelry(prisma: PrismaClient) {
   }
   // Набор и лицензию продаёт и государство: цепочка не встаёт без Инструментальщика или Юриста.
   for (const [code, name, value, uses] of JEWELRY_TOOLS) {
+    const description = code === 'tool_tb_u10' ? `Допуск на серебряную штольню и золотой прииск: ${LICENSE_USES} смен добычи. Документ личный: помощники по нему не работают.` : 'Инструмент ювелира для колец и медальонов.'
+    // Описание инструментов наше: число смен в лицензии меняется вместе с ним (№206).
     const saved = await prisma.itemTemplate.upsert({
       where: { code },
-      update: { usesMax: uses, priceBase: tablePrice(value) },
-      create: { code, name, type: 'TOOL', toolTier: 1, usesMax: uses, weight: 0.2, durabilityMax: 1, priceBase: tablePrice(value), sourceType: 'GOVERNMENT', isEquippable: false,
-        description: code === 'tool_tb_u10' ? `Допуск на серебряную штольню и золотой прииск: ${LICENSE_USES} смен добычи. Документ личный: помощники по нему не работают.` : 'Инструмент ювелира для колец и медальонов.' },
+      update: { usesMax: uses, priceBase: tablePrice(value), description },
+      create: { code, name, type: 'TOOL', toolTier: 1, usesMax: uses, weight: 0.2, durabilityMax: 1, priceBase: tablePrice(value), sourceType: 'GOVERNMENT', isEquippable: false, description },
     })
     await prisma.governmentShopItem.upsert({ where: { templateId: saved.id }, update: {}, create: { templateId: saved.id } })
   }

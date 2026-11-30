@@ -14,6 +14,7 @@
 // =============================================================
 import type { BodyZone } from '@prisma/client'
 import { canonZone, type AttackHand } from './zones'
+import { isTwoHanded } from '../items/hands'
 
 export const WOUND_STRIP_AT = 3
 
@@ -42,19 +43,27 @@ export function isDisarmed(part: Wounded, hand: AttackHand): boolean {
   return isStripped(part, HAND_ZONE[hand])
 }
 
+/** Чем заняты руки (№205, Amadeus 30.11): двуручное занимает обе. */
+export type ArmsHolding = Partial<Record<'LEFT_ARM' | 'RIGHT_ARM', boolean>>
+const twoHandedHeld = (weapon: unknown) => isTwoHanded((weapon as { template?: { type?: string | null; weaponType?: string | null } } | null)?.template)
+export function armsHolding(left: unknown, right: unknown): ArmsHolding {
+  return { LEFT_ARM: !!left || twoHandedHeld(right), RIGHT_ARM: !!right || twoHandedHeld(left) }
+}
+
 /**
  * Попадание по зоне. Возвращает строку для журнала, когда этим ударом
- * с зоны снята вещь, иначе null.
+ * с зоны снята вещь, иначе null. Рука без оружия (у бота правая, №205)
+ * выводится из строя — писать «оружие выбито» про пустую руку нельзя.
  */
-export function registerWound(part: Wounded, zone: BodyZone, damage: number): string | null {
+export function registerWound(part: Wounded, zone: BodyZone, damage: number, holding?: ArmsHolding): string | null {
   if (damage <= 0) return null
   const key = canon(zone)
   const before = part.wounds?.[key] ?? 0
   if (before >= WOUND_STRIP_AT) return null
   part.wounds = { ...part.wounds, [key]: before + 1 }
   if (before + 1 < WOUND_STRIP_AT) return null
-  if (key === 'LEFT_ARM') return 'оружие выбито из левой руки'
-  if (key === 'RIGHT_ARM') return 'оружие выбито из правой руки'
+  if (key === 'LEFT_ARM') return holding && holding.LEFT_ARM === false ? 'левая рука выведена из строя' : 'оружие выбито из левой руки'
+  if (key === 'RIGHT_ARM') return holding && holding.RIGHT_ARM === false ? 'правая рука выведена из строя' : 'оружие выбито из правой руки'
   return `броня на ${ZONE_NAME[key]} сбита`
 }
 
@@ -63,8 +72,10 @@ export function woundedArmor(part: Wounded, armorFor: (zone: BodyZone) => number
   return zone => isStripped(part, zone) ? 0 : armorFor(zone)
 }
 
-/** Оружие руки с учётом ран: выбитое — как пустая рука. */
+/** Оружие руки с учётом ран: выбитое — как пустая рука. Двуручное держат
+ *  обеими руками: оно выпадает, когда выведена любая из них (№205). */
 export function heldWeapon<T>(part: Wounded, hand: AttackHand, weapon: T | null): T | null {
+  if (weapon && twoHandedHeld(weapon)) return isDisarmed(part, 'LEFT_HAND') || isDisarmed(part, 'RIGHT_HAND') ? null : weapon
   return isDisarmed(part, hand) ? null : weapon
 }
 

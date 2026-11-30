@@ -3,7 +3,7 @@ import { characterRating, typicalRatingForLevel } from './exp-rating'
 import { DAMAGE_STEP, companionDamageHp, roundDamage, roundHp } from './combat-hp'
 import { buffTotals, effectText, liveEffects, parseActiveEffects, parseUseEffect, regenPercentAt, withAppliedEffect, withEffectStats } from '../items/item-effects'
 import { loadCombatDog, type LiveDog } from './combat-dog'
-import { heldWeapon, registerWound, woundedArmor, woundedBotEquip, type Wounds } from './wounds'
+import { armsHolding, heldWeapon, registerWound, woundedArmor, woundedBotEquip, type Wounds } from './wounds'
 import { awardCombatHelper, damageHelper, helperIntercepts, loadCombatHelper, type LiveHelper } from './combat-helper'
 import { INTERCEPT_MARK, companionCells, companionDamage, companionDefenceStats, companionTurn, damageCompanion, parseCompanionId, summonCell, type CompanionEvent, type CompanionKind, type CompanionOwner } from './companions'
 import { prisma } from '../../shared/db/prisma'
@@ -2020,7 +2020,8 @@ export const BattleService = {
       })
       for (const r of res.results) {
         if (r.hit && !r.dodge && !r.block) {
-          const stripped = registerWound(botPart, r.zone, r.finalDamage)
+          // Оружие у бота одно, в левой руке: правая у него пустая (№205).
+          const stripped = registerWound(botPart, r.zone, r.finalDamage, { LEFT_ARM: !!(bot.equipment as Record<string, unknown> | null)?.weapon, RIGHT_ARM: false })
           if (stripped) r.logParts.push(stripped)
           botHp = Math.max(0, botHp - r.finalDamage); playerPart.hitsLanded++; botPart.hitsTaken++
           recordWeaponDamage(playerPart, r.sourceHand === 'RIGHT_HAND' ? rightWeapon : leftWeapon, r.finalDamage)
@@ -2056,7 +2057,7 @@ export const BattleService = {
           continue
         }
         if (r.hit && !r.dodge && !r.block) {
-          const stripped = registerWound(playerPart, r.zone, r.finalDamage)
+          const stripped = registerWound(playerPart, r.zone, r.finalDamage, armsHolding(leftWeapon, rightWeapon))
           if (stripped) r.logParts.push(stripped)
           playerHp = Math.max(0, playerHp - r.finalDamage); botPart.hitsLanded++; playerPart.hitsTaken++
           botHitZonesOnPlayer.push(r.zone)
@@ -2572,7 +2573,7 @@ export const BattleService = {
           continue
         }
         if (r.hit && !r.dodge && !r.block) {
-          const stripped = registerWound(target, r.zone, r.finalDamage)
+          const stripped = registerWound(target, r.zone, r.finalDamage, armsHolding(targetCtx.weaponLeft, targetCtx.weaponRight))
           if (stripped) r.logParts.push(stripped)
           target.hpCurrent = Math.max(0, target.hpCurrent - r.finalDamage)
           actor.hitsLanded++

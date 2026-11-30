@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { heldWeapon, isDisarmed, isStripped, registerWound, woundedArmor, woundedBotEquip, woundsOf, type Wounds } from '../../modules/battles/wounds'
+import { armsHolding, heldWeapon, isDisarmed, isStripped, registerWound, woundedArmor, woundedBotEquip, woundsOf, type Wounds } from '../../modules/battles/wounds'
 
 describe('Раны по зонам', () => {
   it('зелёный → жёлтый → оранжевый → красный: третье попадание снимает вещь', () => {
@@ -46,5 +46,24 @@ describe('Раны по зонам', () => {
     const equip = { weapon: { minDamage: 9 }, armor: { HEAD: 3 } }
     expect(woundedBotEquip({}, equip)).toBe(equip)
     expect(woundedBotEquip({ wounds: { LEFT_ARM: 3 } }, equip)).toEqual({ armor: { HEAD: 3 } })
+  })
+
+  // №205 (Amadeus 30.11): двуручное держат обеими руками, у бота правая рука пустая.
+  it('двуручное выпадает при переломе любой руки, пистолет — только своей', () => {
+    const rifle = { template: { type: 'WEAPON', weaponType: 'RIFLE' } }
+    const pistol = { template: { type: 'WEAPON', weaponType: 'PISTOL' } }
+    const rightBroken = { wounds: { RIGHT_ARM: 3 } as Wounds }
+    expect(heldWeapon(rightBroken, 'LEFT_HAND', rifle)).toBeNull()
+    expect(heldWeapon(rightBroken, 'LEFT_HAND', pistol)).toBe(pistol)
+    expect(heldWeapon({ wounds: { LEFT_ARM: 3 } }, 'LEFT_HAND', rifle)).toBeNull()
+    expect(armsHolding(rifle, null)).toEqual({ LEFT_ARM: true, RIGHT_ARM: true })
+    expect(armsHolding(pistol, null)).toEqual({ LEFT_ARM: true, RIGHT_ARM: false })
+  })
+
+  it('пустую руку журнал называет выведенной, а не «оружие выбито»', () => {
+    const bot: { wounds?: Wounds } = { wounds: { RIGHT_ARM: 2 } }
+    expect(registerWound(bot, 'RIGHT_ARM', 5, { LEFT_ARM: true, RIGHT_ARM: false })).toBe('правая рука выведена из строя')
+    const player: { wounds?: Wounds } = { wounds: { RIGHT_ARM: 2 } }
+    expect(registerWound(player, 'RIGHT_ARM', 5, armsHolding({ template: { type: 'WEAPON', weaponType: 'RIFLE' } }, null))).toBe('оружие выбито из правой руки')
   })
 })
