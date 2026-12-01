@@ -8,7 +8,7 @@
 // =============================================================
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type FormEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Link } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { useIsFetching, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { chatApi, type ChatBlockEntry, type ChatLine } from '../../shared/api/chat.api'
@@ -222,7 +222,7 @@ export function BlockListButton() {
               : <ul className="ether-blocklist__list">
                   {blocks.items.map(item => (
                     <li key={item.characterId}>
-                      <Link to={`/u/${encodeURIComponent(item.nickname)}`} onClick={() => setOpen(false)}>{item.nickname}</Link>
+                      <ProfileLink nickname={item.nickname} onClick={() => setOpen(false)} />
                       <button type="button" disabled={blocks.remove.isPending} onClick={() => blocks.remove.mutate(item.characterId)}>Убрать</button>
                     </li>
                   ))}
@@ -675,7 +675,7 @@ export function EtherComposer({ ether, composer, className = '', style, channels
         <span className="ether-target">
           {channels === 'tabs' ? 'Кому:' : '→'}{recipientsOf(target).map(nick => (
             <span key={nick} className="ether-target__nick">
-              <Link to={`/u/${encodeURIComponent(nick)}`} title="Профиль">{nick}</Link>
+              <ProfileLink nickname={nick} title="Профиль" />
               <button type="button" aria-label={`Убрать адресата ${nick}`} onClick={() => setTarget(t => removeRecipient(t, nick))}>×</button>
             </span>
           ))}

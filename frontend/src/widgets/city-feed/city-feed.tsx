@@ -7,6 +7,7 @@
 import { AmbushButton } from '../ambush/ambush-button'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { openProfile } from '../../shared/lib/profile-link'
 import { useQuery } from '@tanstack/react-query'
 
 import { charactersApi } from '../../shared/api/characters.api'
@@ -207,7 +208,7 @@ export function OnlineList() {
           <div
             key={p.characterId}
             className={'online-list__row' + (p.self ? ' is-self' : '')}
-            onClick={() => p.resident ? setSelectedPlayer(p) : navigate(p.self ? '/profile' : `/u/${encodeURIComponent(p.nickname)}`)}
+            onClick={() => p.resident ? setSelectedPlayer(p) : openProfile(navigate, p.self ? null : p.nickname)}
             title={p.self ? 'Это вы — открыть личное дело' : `Открыть профиль ${p.nickname}`}
           >
             {p.clan?.iconVersion ? <img className="clan-icon" src={clansApi.iconUrl(p.clan.id, p.clan.iconVersion)} alt="" title={`Бригада «${p.clan.name}»`} width={14} height={14} /> : null}

@@ -6,6 +6,7 @@
 import { AmbushButton } from '../ambush/ambush-button'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { openProfile } from '../../shared/lib/profile-link'
 import { useQuery } from '@tanstack/react-query'
 
 import { charactersApi } from '../../shared/api/characters.api'
@@ -78,7 +79,7 @@ export function MobileChat() {
               <button
                 type="button"
                 className={'m-chat__player' + (p.self ? ' is-self' : '')}
-                onClick={() => p.resident ? setSelectedPlayer(p) : navigate(p.self ? '/profile' : `/u/${encodeURIComponent(p.nickname)}`)}
+                onClick={() => p.resident ? setSelectedPlayer(p) : openProfile(navigate, p.self ? null : p.nickname)}
               >
                 <span>{p.clan?.iconVersion ? <img className="clan-icon" src={clansApi.iconUrl(p.clan.id, p.clan.iconVersion)} alt="" width={16} height={16} /> : null} {p.nickname}</span>
                 <b className={`online-list__lvl online-list__lvl--${p.self ? 'o' : levelTone(p.level)}`}>{p.level}</b>

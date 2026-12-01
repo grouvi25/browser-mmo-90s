@@ -8,6 +8,7 @@
 // =============================================================
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { charactersApi } from '../../shared/api/characters.api'
 import { clansApi, type BrigadeHouse, type SiegeBoard as SiegeBoardData } from '../../shared/api/clans.api'
@@ -173,7 +174,7 @@ function House({ id }: { id: string }) {
     {!h.isMine && <div className="house-members">
       <h3>Состав · {h.members.length}</h3>
       <ul>{h.members.map(m => <li key={m.id}>
-        <Link to={`/u/${encodeURIComponent(m.nickname)}`}>{m.nickname}</Link> <i>{m.battleLevel} ур. · {m.role}</i>
+        <ProfileLink nickname={m.nickname} /> <i>{m.battleLevel} ур. · {m.role}</i>
       </li>)}</ul>
     </div>}
   </section>

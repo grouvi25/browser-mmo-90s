@@ -5,6 +5,7 @@
 // =============================================================
 import { useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { marketApi, type BuyOrderView } from '../../shared/api/market.api'
 import { ApiError } from '../../shared/api/client'
@@ -122,7 +123,7 @@ export function BuyOrdersPage() {
         <table className="data-table"><thead><tr><th>Ресурс</th><th>Покупатель</th><th>Нужно</th><th>За штуку</th><th>До</th><th /></tr></thead>
           <tbody>{orders.map(order => <tr key={order.id}>
             <td><ResourceName order={order} /></td>
-            <td>{order.buyerNickname ? <Link to={`/u/${order.buyerNickname}`}>{order.buyerNickname}</Link> : '—'}</td>
+            <td>{order.buyerNickname ? <ProfileLink nickname={order.buyerNickname} /> : '—'}</td>
             <td>{order.remaining} из {order.amountTotal}</td>
             <td>{rub(order.unitPrice)}</td>
             <td>{new Date(order.expiresAt).toLocaleString('ru')}</td>

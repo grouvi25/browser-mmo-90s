@@ -12,6 +12,7 @@
 import { useMoscowTime } from '../../shared/lib/moscow-time'
 import { useEffect, useRef, useState } from 'react'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { openProfile } from '../../shared/lib/profile-link'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { charactersApi } from '../../shared/api/characters.api'
@@ -72,6 +73,8 @@ export function MobileShell() {
 
   const go = (to: string) => {
     if (to === '/') void qc.invalidateQueries()
+    // Личное дело — новой вкладкой (Дима 01.12).
+    if (to === '/profile') return openProfile(navigate)
     navigate(to)
   }
 
@@ -79,7 +82,7 @@ export function MobileShell() {
   return (
     <div className="m-shell">
       <header className="m-top">
-        <button type="button" className="m-top__who" onClick={() => navigate('/profile')}>
+        <button type="button" className="m-top__who" onClick={() => openProfile(navigate)}>
           <span className="m-top__nick">{char?.nickname ?? '—'}</span>
           <span className="m-top__stats">
             <b className="stat-num--energy" title="Боевой уровень">{char?.battleLevel ?? 0}</b>

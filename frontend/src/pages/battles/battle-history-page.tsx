@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { Swords, Trophy, Skull, Minus } from 'lucide-react'
 import { battlesApi } from '../../shared/api/battles.api'
 import { BattleJournal } from '../../widgets/battle-journal/battle-journal'
@@ -33,7 +34,7 @@ function PlayerSearch({ onPick }: { onPick: (nickname: string) => void }) {
           : <table className="data-table">
               <thead><tr><th>Боец</th><th className="num">Ур.</th><th>Бригада</th><th className="num">Бои / победы</th><th /></tr></thead>
               <tbody>{found.data.items.map(p => <tr key={p.nickname}>
-                <td><Link to={`/u/${encodeURIComponent(p.nickname)}`}><b>{p.nickname}</b></Link></td>
+                <td><ProfileLink nickname={p.nickname}><b>{p.nickname}</b></ProfileLink></td>
                 <td className="num">{p.level}</td>
                 <td>{p.clan ?? '—'}</td>
                 <td className="num">{p.battles} / {p.wins}</td>

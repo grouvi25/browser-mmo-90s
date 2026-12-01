@@ -2,7 +2,7 @@
 // процент с покупок приглашённых копится на отдельном счёте, отсюда его
 // зачисляют на персонажа или выводят на карту по заявке.
 import { useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { referralApi, type PayoutStatus } from '../../shared/api/referral.api'
 import { ApiError } from '../../shared/api/client'
@@ -73,7 +73,7 @@ export function ReferralSection() {
           <ul className="referral__people">
             {me.referrals.map(row => (
               <li key={row.nickname}>
-                <Link to={`/u/${encodeURIComponent(row.nickname)}`}>{row.nickname}</Link>
+                <ProfileLink nickname={row.nickname} />
                 <span className="s4-muted">{row.level} ур.</span>
               </li>
             ))}

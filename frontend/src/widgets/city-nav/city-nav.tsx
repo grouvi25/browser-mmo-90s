@@ -1,6 +1,7 @@
 import { useMoscowTime } from '../../shared/lib/moscow-time'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
+import { openProfile } from '../../shared/lib/profile-link'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { MENU } from '../../shared/lib/layout-map'
@@ -202,6 +203,8 @@ export function TopNav() {
 
   const go = (to: string) => {
     if (to === '/') { void qc.invalidateQueries(); navigate('/') }
+    // Личное дело — новой вкладкой (Дима 01.12).
+    else if (to === '/profile') openProfile(navigate)
     else navigate(to)
   }
 

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Users, ShieldAlert, UserPlus, LogOut } from 'lucide-react'
 import { clansApi, type ClanObject, type ClanTerritory } from '../../shared/api/clans.api'
@@ -263,7 +264,7 @@ function MemberRow({ member, roles, isSelf, canAssign, canKick, onDone, onFail }
     <tr>
       {/* №213 (Mayday 01.12): ник ведёт в личное дело — там видно, где сейчас боец. */}
       <td>{member.character?.nickname
-        ? <Link to={`/u/${encodeURIComponent(member.character.nickname)}`}><b>{member.character.nickname}</b></Link>
+        ? <ProfileLink nickname={member.character.nickname}><b>{member.character.nickname}</b></ProfileLink>
         : <b>{member.characterId}</b>}{isSelf && <span className="muted"> · вы</span>}</td>
       <td>{member.character?.battleLevel ?? '—'}</td>
       <td>

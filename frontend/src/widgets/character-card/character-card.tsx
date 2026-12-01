@@ -12,6 +12,7 @@
 // =============================================================
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { openProfile } from '../../shared/lib/profile-link'
 import { useQuery } from '@tanstack/react-query'
 
 import { charactersApi } from '../../shared/api/characters.api'
@@ -253,7 +254,7 @@ export function CharacterCard({ profile, wounds, liveHp, showRating }: {
         title={own
           ? (char ? `${char.nickname} — открыть личное дело` : 'Личное дело')
           : nickname}
-        onClick={own ? () => navigate('/profile') : undefined}
+        onClick={own ? () => openProfile(navigate) : undefined}
       />
 
       {/* ── показатели поверх портрета ───────────────────── */}
@@ -286,7 +287,7 @@ export function CharacterCard({ profile, wounds, liveHp, showRating }: {
         size={C.nickname.size} className="nick-badge"
         title={own ? 'Открыть личное дело' : nickname}
         as={own ? 'button' : 'div'}
-        onClick={own ? () => navigate('/profile') : undefined}
+        onClick={own ? () => openProfile(navigate) : undefined}
       >
         {nickname}{rating != null && <span className="nick-badge__rating" title="Рейтинг"> · {String(rating).replace('.', ',')}</span>}
       </FitText>
@@ -433,7 +434,7 @@ export function CharacterCard({ profile, wounds, liveHp, showRating }: {
           <EconomicProgress char={char} />
           <ProductionProgress char={char} />
           <div className="card-list__kv"><span>Очки статов</span><b>{char?.stats?.pointsAvailable ?? 0}</b></div>
-          <button type="button" className="card-list__more" onClick={() => navigate('/profile')}>
+          <button type="button" className="card-list__more" onClick={() => openProfile(navigate)}>
             Открыть полностью →
           </button>
         </Layer>

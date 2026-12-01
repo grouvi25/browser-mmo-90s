@@ -8,6 +8,7 @@
 // =============================================================
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Swords, Users, Shuffle, RefreshCw, Bot } from 'lucide-react'
 import {
@@ -47,7 +48,7 @@ function countdown(ms: number) {
 }
 
 function Fighter({ fighter }: { fighter: ApplicationFighter }) {
-  return <li><Link to={`/u/${encodeURIComponent(fighter.nickname)}`}>{fighter.nickname}</Link> <i>{fighter.level} ур.</i></li>
+  return <li><ProfileLink nickname={fighter.nickname} /> <i>{fighter.level} ур.</i></li>
 }
 
 export function BattleApplications() {

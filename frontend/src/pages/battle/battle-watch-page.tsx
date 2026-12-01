@@ -5,6 +5,7 @@
 // =============================================================
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useParams } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { useQuery } from '@tanstack/react-query'
 
 import { battlesApi, type BattleWatchView } from '../../shared/api/battles.api'
@@ -32,7 +33,7 @@ function Fighter({ fighter, live }: {
   return (
     <li className={'bwatch-fighter' + (out ? ' is-out' : '')}>
       <span className="bwatch-fighter__who">
-        <Link to={`/u/${encodeURIComponent(fighter.name)}`}>{fighter.name}</Link> <i>{fighter.level} ур.{fighter.rating != null ? ` · рейт. ${String(fighter.rating).replace('.', ',')}` : ''}</i>
+        <ProfileLink nickname={fighter.name} /> <i>{fighter.level} ур.{fighter.rating != null ? ` · рейт. ${String(fighter.rating).replace('.', ',')}` : ''}</i>
       </span>
       <b className="bwatch-fighter__num">{live?.isSurrendered ? 'сдался' : `${hp} / ${hpMax}`}</b>
       <span className="bwatch-fighter__hp"><i style={{ transform: `scaleX(${hpMax ? Math.max(0, hp / hpMax) : 0})` }} /></span>

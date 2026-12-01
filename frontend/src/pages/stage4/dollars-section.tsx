@@ -7,6 +7,7 @@
 // =============================================================
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
+import { ProfileLink } from '../../shared/lib/profile-link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { dollarsApi, type DollarMove } from '../../shared/api/dollars.api'
 import { ApiError } from '../../shared/api/client'
@@ -68,7 +69,7 @@ export function DollarsSection() {
         <h4>Дилеры</h4>
         {dealers.data?.items.length
           ? <ul>{dealers.data.items.map(d => <li key={d.nickname}>
-              <Link to={`/u/${encodeURIComponent(d.nickname)}`}>{d.nickname}</Link> <i>{d.battleLevel} ур.</i>
+              <ProfileLink nickname={d.nickname} /> <i>{d.battleLevel} ур.</i>
             </li>)}</ul>
           : <p className="s4-muted">{dealers.isLoading ? 'Загружаем…' : 'Дилеров пока нет — обратитесь к администрации.'}</p>}
       </div>
