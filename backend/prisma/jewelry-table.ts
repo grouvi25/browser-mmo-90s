@@ -10,7 +10,7 @@
  * Цепочка без тупиков:
  *   Юрист (или госмагазин) → Лицензия на драгметаллы из бланка (50 смен)
  *                             или Малая лицензия из офисной бумаги (10 смен)
- *   Металлург с лицензией → серебряная / золотая руда → слитки в Плавильне
+ *   Металлург с лицензией → серебряная / золотая руда → заготовки в Плавильне
  *   Инструментальщик (или госмагазин) → Ювелирный набор
  *   Ювелир (Училище) → кольца и медальоны в Ювелирной мастерской
  */
@@ -57,7 +57,8 @@ units.set('tool_tb_u10', JEWELRY_TOOLS[1][2])
 /** Доля лицензии в каждой смене добычи. */
 const licensePerShift = JEWELRY_TOOLS[1][2] / LICENSE_USES
 
-// ── Сырьё и слитки: [код, имя, тир, цена в единицах] ──
+// ── Сырьё и заготовки: [код, имя, тир, цена в единицах] ──
+// №214 (Monnarhh 01.12): «слитки» переименованы в «заготовки», как у бронзы и меди.
 const SILVER_SHIFT = 60
 const GOLD_SHIFT = 100
 const ore = (minutes: number) => Math.round(BOOK_PRICE_SHARE * (minutes + licensePerShift) * 100) / 100
@@ -70,8 +71,8 @@ units.set('tb_gold_blank', priced(GOLD_BLANK, 250))
 export const JEWELRY_RESOURCES: readonly [string, string, number, number][] = [
   ['tb_silver_ore', 'Серебряная руда', 1, units.get('tb_silver_ore')!],
   ['tb_gold_ore', 'Золотая руда', 1, units.get('tb_gold_ore')!],
-  ['tb_silver_blank', 'Серебряный слиток', 2, units.get('tb_silver_blank')!],
-  ['tb_gold_blank', 'Золотой слиток', 2, units.get('tb_gold_blank')!],
+  ['tb_silver_blank', 'Серебряная заготовка', 2, units.get('tb_silver_blank')!],
+  ['tb_gold_blank', 'Золотая заготовка', 2, units.get('tb_gold_blank')!],
 ]
 
 // ── Объекты ──
@@ -104,8 +105,8 @@ export const JEWELRY_RECIPES: readonly JewelryRecipe[] = [
   // Добыча только с лицензией: смена списывает одно её применение.
   { code: 'rcp_tb_silver_ore', name: 'Серебряная руда', object: 'obj_jwl_silver', resource: 'tb_silver_ore', item: null, minutes: SILVER_SHIFT, profession: 'metallurgist', tool: 'tool_tb_u10', inputs: [], personalTool: true },
   { code: 'rcp_tb_gold_ore', name: 'Золотая руда', object: 'obj_jwl_gold', resource: 'tb_gold_ore', item: null, minutes: GOLD_SHIFT, profession: 'metallurgist', tool: 'tool_tb_u10', inputs: [], personalTool: true },
-  { code: 'rcp_tb_silver_blank', name: 'Серебряный слиток', object: 'obj_tb_smelter_iron', resource: 'tb_silver_blank', item: null, minutes: 200, profession: 'metallurgist', tool: 'tool_tb_u01', inputs: SILVER_BLANK },
-  { code: 'rcp_tb_gold_blank', name: 'Золотой слиток', object: 'obj_tb_smelter_iron', resource: 'tb_gold_blank', item: null, minutes: 250, profession: 'metallurgist', tool: 'tool_tb_u01', inputs: GOLD_BLANK },
+  { code: 'rcp_tb_silver_blank', name: 'Серебряная заготовка', object: 'obj_tb_smelter_iron', resource: 'tb_silver_blank', item: null, minutes: 200, profession: 'metallurgist', tool: 'tool_tb_u01', inputs: SILVER_BLANK },
+  { code: 'rcp_tb_gold_blank', name: 'Золотая заготовка', object: 'obj_tb_smelter_iron', resource: 'tb_gold_blank', item: null, minutes: 250, profession: 'metallurgist', tool: 'tool_tb_u01', inputs: GOLD_BLANK },
   { code: 'rcp_tb_u09', name: 'Ювелирный набор', object: 'obj_tb_tools_1', resource: null, item: 'tool_tb_u09', minutes: KIT_MINUTES, profession: 'toolmaker', tool: null, inputs: KIT_RECIPE },
   { code: 'rcp_tb_u10', name: 'Лицензия на драгметаллы', object: 'obj_tb_rune_base', resource: null, item: 'tool_tb_u10', minutes: LICENSE_MINUTES, profession: 'rune_scribe', tool: 'tool_tb_u08', inputs: LICENSE_RECIPE },
   { code: 'rcp_tb_u10m', name: 'Малая лицензия на драгметаллы', object: 'obj_tb_rune_base', resource: null, item: SMALL_LICENSE_CODE, minutes: LICENSE_MINUTES, profession: 'rune_scribe', tool: 'tool_tb_u08', inputs: SMALL_LICENSE_RECIPE },
