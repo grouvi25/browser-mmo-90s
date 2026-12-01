@@ -54,7 +54,7 @@ export function ReferralSection() {
   return (
     <section className="referral">
       <p className="s4-lead">
-        Тебе — {me.sharePercent}% долларами с каждой покупки долларов у дилера тем, кого ты привёл.
+        Тебе — {me.sharePercent}% долларами с каждого пополнения долларов тем, кого ты привёл: картой и у дилера.
         Они копятся здесь: зачисли их на персонажа или выведи на карту.
       </p>
       <div className="referral__link">

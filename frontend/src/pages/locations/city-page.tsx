@@ -105,7 +105,8 @@ function Catalog({ kind }: { kind: 'tsum' | 'berezka' }) {
         <img className="gshop-frame" src={SPRITES['shop-tab-frame']} alt="" draggable={false} />
         <span>Ваш счёт: <b>{dollars.toLocaleString('ru')} $</b></span>
       </span>
-      <Link to="/premium">Пополнить у дилера →</Link>
+      {/* Дима 02.12: пополнение теперь картой — ведём на «Пополнить», а не к дилеру. */}
+      <Link to="/premium/topup">Пополнить →</Link>
     </header>
     {kind === 'tsum' && <nav className="gshop-tabs" aria-label="Отделы ЦУМа">
       {([['items', 'Именные вещи'], ['dogs', 'Для собак']] as const).map(([value, label]) => (
