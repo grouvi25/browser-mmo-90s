@@ -7,7 +7,8 @@ const EnvSchema = z.object({
   API_URL:          z.string().url().default('http://localhost:4000'),
 
   JWT_SECRET:       z.string().min(32),
-  JWT_EXPIRES_IN:   z.string().default('7d'),
+  // 01.12: игроков часто выкидывало — вход живёт 30 дней (было 7).
+  JWT_EXPIRES_IN:   z.string().default('30d'),
 
   DATABASE_URL:     z.string().min(1),
   REDIS_URL:        z.string().default('redis://localhost:6379'),

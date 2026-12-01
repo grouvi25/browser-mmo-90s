@@ -4,6 +4,7 @@ import { RegisterSchema, LoginSchema, ForgotPasswordSchema, ResetPasswordSchema,
 import { PasswordResetService } from './password-reset.service'
 import { RegistrationGuard } from './registration-guard'
 import { env } from '../../config/env'
+import { AuthConfig } from '../../config/auth.config'
 import { authenticate } from '../../shared/security/auth-middleware'
 
 const AUTH_RATE_LIMIT = {
@@ -56,7 +57,7 @@ export async function authRoutes(fastify: FastifyInstance): Promise<void> {
 
     const token = fastify.jwt.sign(
       { sub: userId, jti, login },
-      { expiresIn: process.env.JWT_EXPIRES_IN ?? '7d' },
+      { expiresIn: AuthConfig.jwt.expiresIn },
     )
 
     return reply.send({ token, userId, login })

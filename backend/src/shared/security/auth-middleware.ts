@@ -78,8 +78,22 @@ export async function authenticate(
       reply.code(err.statusCode).send({ code: err.code, message: err.message })
       return
     }
-    reply.code(401).send({ code: ErrorCode.TOKEN_INVALID, message: 'Invalid or expired token' })
+    // 401 — только когда плох сам токен. Раньше сюда же падали сбои Redis
+    // и базы (перезапуск при выкатке, моргнула связь), клиент на 401 стирает
+    // вход — и игрока выкидывало из игры на ровном месте (01.12).
+    if (isJwtError(err)) {
+      reply.code(401).send({ code: ErrorCode.TOKEN_INVALID, message: 'Invalid or expired token' })
+      return
+    }
+    request.log.error({ err }, 'authenticate: сбой проверки входа')
+    reply.code(503).send({ code: 'GEN_503', message: 'Сервер занят, попробуйте ещё раз' })
   }
+}
+
+/** Ошибка разбора токена (@fastify/jwt): нет, просрочен, подделан. */
+function isJwtError(err: unknown): boolean {
+  const code = (err as { code?: unknown } | null)?.code
+  return typeof code === 'string' && code.startsWith('FST_JWT')
 }
 
 /**
