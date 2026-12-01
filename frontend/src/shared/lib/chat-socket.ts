@@ -76,6 +76,24 @@ export function subscribeChat(
   }
 }
 
+/**
+ * Держать соединение, пока игрок в игре, а не только пока открыт чат.
+ * По нему сервер видит, кто в онлайне: на телефоне чат — шторка, и без
+ * этого игрок пропадал из списка через 20 с после того, как её закрыл.
+ */
+export function holdChatConnection(): () => void {
+  const active = connect()
+  if (!active) return () => undefined
+  refCount++
+  return () => {
+    refCount = Math.max(0, refCount - 1)
+    if (refCount === 0) {
+      active.disconnect()
+      socket = null
+    }
+  }
+}
+
 /** Переключить комнату района. Молча ничего не делает без соединения. */
 export function joinDistrict(district: string): void {
   lastDistrict = district

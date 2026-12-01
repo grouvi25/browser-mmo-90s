@@ -12,6 +12,7 @@ import { NewcomerLetterPage } from '../widgets/welcome/newcomer-letter-page'
 import { TutorialPage } from '../pages/character/tutorial-page'
 import { ForumPage } from '../pages/forum/forum-page'
 import { loginDestination, loginUrl } from '../shared/lib/login-redirect'
+import { holdChatConnection } from '../shared/lib/chat-socket'
 import { ResumeLocation } from './location-persistence'
 import { CityPage } from '../pages/locations/city-page'
 import { HospitalPage, ClinicPage } from '../pages/locations/hospital-page'
@@ -127,6 +128,13 @@ function ForeignDossier() {
   return <DossierPage key={nickname} nickname={nickname} />
 }
 
+/** Онлайн = игра открыта: связь с сервером живёт, пока игрок вошёл, на любой странице. */
+function PresenceKeeper() {
+  const { isAuth, userId } = useAuth()
+  useEffect(() => (isAuth ? holdChatConnection() : undefined), [isAuth, userId])
+  return null
+}
+
 function AnalyticsTracker() {
   const location = useLocation()
   const page = location.pathname + location.search
@@ -166,6 +174,7 @@ export function AppRouter() {
   return (
     <>
     <AnalyticsTracker />
+    <PresenceKeeper />
     <Routes>
       {/* ── Публичная часть ───────────────────────────────── */}
       <Route element={<PublicLayout />}>
