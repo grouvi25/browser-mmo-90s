@@ -236,18 +236,6 @@ export const ChatRedis = {
   },
 
   /**
-   * Последняя вкладка закрылась: отметку сдвигаем назад так, чтобы игрок
-   * выпал из списка через graceMs, если не вернётся (перезагрузка страницы
-   * успевает). Только назад, и только если после закрытия (closedAt) игрок
-   * не отметился снова: быстрое переподключение отметку не старит.
-   */
-  async presenceFade(charId: string, at: number, closedAt: number): Promise<void> {
-    const redis = getRedis()
-    const score = await redis.zscore(CHAT_PRESENCE_KEY, charId)
-    if (score !== null && Number(score) > at && Number(score) <= closedAt) await redis.zadd(CHAT_PRESENCE_KEY, 'XX', at, charId)
-  },
-
-  /**
    * Кто в эфире: коснулся не раньше ttlSeconds назад. Заодно подчищает
    * старые записи. Чистим по часу, а не по окну списка: время последнего
    * присутствия ещё нужно засаде (presenceAt).

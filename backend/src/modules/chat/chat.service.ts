@@ -24,14 +24,14 @@ import { onlineResidents } from './online-residents'
  * можно час поставить» — было две минуты, и закрытая вкладка снимала ник сразу.
  */
 /**
- * Онлайн = открыта вкладка игры. Пока сокет жив, сервер раз в
- * PRESENCE_HEARTBEAT_MS подтверждает присутствие; окно списка — с запасом
- * на два пропуска. Закрыл игру — выпадает через PRESENCE_GRACE_MS
- * (жалобы 30.11: вышедший игрок висел в списке час, на него бегали нападать).
+ * В списке онлайна — кто был в игре за последний час (Дима 01.12: «надо,
+ * чтобы час ещё персонаж висел в игре»; 30.11 пробовали убирать через 20 с —
+ * список пустел). Пока игра открыта, сервер раз в PRESENCE_HEARTBEAT_MS
+ * подтверждает присутствие: кто сейчас в игре, тот выше, а час считается
+ * с момента, когда игрок действительно ушёл.
  */
-export const PRESENCE_TTL_SEC = 180
+export const PRESENCE_TTL_SEC = 3600
 export const PRESENCE_HEARTBEAT_MS = 60_000
-export const PRESENCE_GRACE_MS = 20_000
 const ONLINE_LIMIT = 100
 // Metallica 15.11: за 50 сообщений чат не листался дальше пары часов.
 // Обычное обновление — последние 50, «Показать раньше» берёт весь день:
@@ -310,11 +310,6 @@ export const ChatService = {
 
   async leave(characterId: string): Promise<void> {
     await ChatRedis.presenceLeave(characterId)
-  },
-
-  /** Закрылась последняя вкладка: из списка через PRESENCE_GRACE_MS, если не вернулся. */
-  async fade(characterId: string, closedAt = Date.now()): Promise<void> {
-    await ChatRedis.presenceFade(characterId, closedAt - PRESENCE_TTL_SEC * 1000 + PRESENCE_GRACE_MS, closedAt)
   },
 
   /**

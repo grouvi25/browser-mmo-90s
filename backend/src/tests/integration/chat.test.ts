@@ -10,7 +10,7 @@
  * запрос ошибкой. Слишком частая реплика — обычный ход разговора.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { ChatService, PRESENCE_GRACE_MS, PRESENCE_TTL_SEC } from '../../modules/chat/chat.service'
+import { ChatService, PRESENCE_TTL_SEC } from '../../modules/chat/chat.service'
 import { NoticesService } from '../../modules/chat/notices.service'
 import { FLOOD, MAX_BODY, floodKeys } from '../../modules/chat/chat.formulas'
 import { ChatRedis, getRedis, disconnectRedis } from '../../shared/db/redis'
@@ -312,34 +312,19 @@ describe('эфир', () => {
     expect((await ChatService.online()).map(p => p.characterId)).toEqual([two.character.id])
   })
 
-  it('вышедший игрок не висит в списке: окно минуты, а время присутствия для засады хранится', async () => {
+  it('вышедший игрок висит в списке час (Дима 01.12), а дольше — нет; время присутствия для засады хранится', async () => {
+    const recent = await player('chat-recent')
     const gone = await player('chat-gone')
     const here = await player('chat-here')
-    // Последний раз был в эфире чуть дольше окна назад — в списке его нет (раньше висел час).
-    await getRedis().zadd('chat:online', Date.now() - (PRESENCE_TTL_SEC + 5) * 1000, gone.character.id)
+    expect(PRESENCE_TTL_SEC).toBe(3600)
+    // Ушёл 50 минут назад — ещё в списке, ниже того, кто в игре сейчас.
+    await getRedis().zadd('chat:online', Date.now() - 50 * 60_000, recent.character.id)
+    // Ушёл больше часа назад — в списке его нет.
+    await getRedis().zadd('chat:online', Date.now() - (PRESENCE_TTL_SEC + 60) * 1000, gone.character.id)
     await ChatService.touch(here.character.id)
-    expect((await ChatService.online()).map(p => p.characterId)).toEqual([here.character.id])
-    // Но запись не стёрта: засада проверяет «был в сети за 10 минут» по ней.
-    expect(await ChatRedis.presenceAt(gone.character.id)).not.toBeNull()
-  })
-
-  it('закрыл последнюю вкладку — выпадает из онлайна после короткого запаса, перезагрузка не мигает', async () => {
-    const one = await player('chat-fade')
-    await ChatService.touch(one.character.id)
-    const closedAt = Date.now()
-    await ChatService.fade(one.character.id, closedAt)
-    // Сразу после закрытия ещё в списке: перезагрузка страницы успевает.
-    expect((await ChatService.online()).map(p => p.characterId)).toEqual([one.character.id])
-    // По истечении запаса — пропал.
-    await ChatService.fade(one.character.id, closedAt - PRESENCE_GRACE_MS - 1000)
-    expect(await ChatService.online()).toEqual([])
-    // Вернулся — снова в сети.
-    await ChatService.touch(one.character.id)
-    expect((await ChatService.online()).map(p => p.characterId)).toEqual([one.character.id])
-    // Перезагрузка: новая вкладка отметилась раньше, чем сработало закрытие старой — отметку не трогаем.
-    const before = await ChatRedis.presenceAt(one.character.id)
-    await ChatService.fade(one.character.id, before! - 1)
-    expect(await ChatRedis.presenceAt(one.character.id)).toBe(before)
+    expect((await ChatService.online()).map(p => p.characterId)).toEqual([here.character.id, recent.character.id])
+    // Засада проверяет «был в сети за 10 минут» по той же отметке.
+    expect(await ChatRedis.presenceAt(recent.character.id)).not.toBeNull()
   })
 
   it('показывает постоянных персонажей в интерфейсе при пустом онлайне', async () => {

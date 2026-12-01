@@ -320,15 +320,8 @@ export async function setupSocketIO(app: FastifyInstance) {
         // Пока вкладка открыта, игрок в сети, даже если ничего не нажимает.
         const beat = setInterval(() => { void ChatService.touch(who.characterId).catch(() => undefined) }, PRESENCE_HEARTBEAT_MS)
         beat.unref?.()
-        socket.once('disconnect', () => {
-          clearInterval(beat)
-          const closedAt = Date.now()
-          // Последняя вкладка игрока закрылась — убрать из онлайна после короткого запаса.
-          void (async () => {
-            const left = await io.in(privateRoom(who.characterId)).fetchSockets()
-            if (!left.length) await ChatService.fade(who.characterId, closedAt)
-          })().catch(err => logger.debug({ err }, 'presence fade skipped'))
-        })
+        // Ушёл — в списке ещё час от последнего пульса (Дима 01.12).
+        socket.once('disconnect', () => clearInterval(beat))
         // Сокет мог закрыться, пока мы ждали базу: тогда пульс не нужен.
         if (socket.disconnected) { clearInterval(beat); return }
         await socket.join(chatRoom('GLOBAL', ''))
