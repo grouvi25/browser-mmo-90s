@@ -399,7 +399,7 @@ export const HouseSiegeService = {
       return winner
     }
     try {
-      await BattleService.beginTeamState(prepared.battleId)
+      await BattleService.beginTeamState(prepared.battleId, { siege: true })
     } catch (err) {
       logger.error({ err, siegeId }, '[HouseSiege] Battle start failed')
       await BattleRedis.deleteState(prepared.battleId)

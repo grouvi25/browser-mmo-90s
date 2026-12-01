@@ -12,6 +12,7 @@ import { ApplicationsService } from '../../modules/battles/applications.service'
 import { TerritoriesService } from '../../modules/territories/territories.service'
 import { BattleRedis, disconnectRedis, getRedis } from '../../shared/db/redis'
 import { cleanDatabase, testPrisma, uid, paidClan } from './helpers'
+import { SIEGE_WALL } from '../../modules/battles/grid'
 
 const HOUR = 3_600_000
 
@@ -140,7 +141,11 @@ describe('осада дома бригады', () => {
 
     const siege = await testPrisma.houseSiege.findUniqueOrThrow({ where: { id: filed.siegeId } })
     expect(siege.status).toBe('IN_BATTLE')
-    expect(await BattleRedis.getState(siege.battleId!)).not.toBeNull()
+    const live = await BattleRedis.getState(siege.battleId!) as { obstacles?: { x: number; y: number }[]; participants: { side: number; position?: { x: number; y: number } }[] } | null
+    expect(live).not.toBeNull()
+    // Дима 02.12: на поле осады забор — стена, защитник стоит во дворе, а не на заборе.
+    expect(live!.obstacles).toEqual(SIEGE_WALL.map(cell => ({ ...cell })))
+    expect(live!.participants.find(p => p.side === 2)?.position).toEqual({ x: 8, y: 5 })
     const battle = await testPrisma.battle.findUniqueOrThrow({ where: { id: siege.battleId! }, include: { participants: true } })
     expect(battle.status).toBe('ACTIVE')
     expect(battle.participants.map(p => p.side).sort()).toEqual([1, 2])

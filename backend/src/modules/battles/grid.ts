@@ -23,6 +23,16 @@ export type Arena = { x0: number; x1: number; y0: number; y1: number }
  *  от стрелка, чтобы до него можно было добежать. */
 export const DUEL_OBSTACLES: readonly GridPosition[] = [{ x: 4, y: 6 }, { x: 5, y: 4 }]
 
+/** Забор Дома бригад на поле осады (Дима 02.12: «ворота открыты? ломать их
+ *  ещё нечем»). Клетки сняты наложением сетки на рисунок siege-field: сверху
+ *  5:0–5:1, снизу 6:6–7:7–7:8–8:9 — сплошная цепочка соседних сот, обойти её
+ *  нельзя. Ворота открыты: ряды 2–5 у столба свободны, войти во двор можно
+ *  только через них. Сквозь забор не пройти и не прострелить, как сквозь бочку. */
+export const SIEGE_WALL: readonly GridPosition[] = [
+  { x: 5, y: 0 }, { x: 5, y: 1 },
+  { x: 6, y: 6 }, { x: 7, y: 7 }, { x: 7, y: 8 }, { x: 8, y: 9 },
+]
+
 export function insideArena(position: GridPosition, arena: Arena): boolean {
   return position.x >= arena.x0 && position.x <= arena.x1 && position.y >= arena.y0 && position.y <= arena.y1
 }
@@ -77,11 +87,23 @@ const TEAM_SPAWNS: Readonly<Record<1 | 2, readonly GridPosition[]>> = {
   ],
 }
 
-export function teamSpawnPositions(side: number, count: number): GridPosition[] {
+/** Осада: нападающие снаружи слева, защитники во дворе за забором — ни одна
+ *  клетка не на заборе. По десять мест: столько бойцов пускает осада. */
+const SIEGE_SPAWNS: Readonly<Record<1 | 2, readonly GridPosition[]>> = {
+  1: [...TEAM_SPAWNS[1], { x: 3, y: 6 }],
+  2: [
+    { x: 8, y: 5 }, { x: 7, y: 5 }, { x: 9, y: 5 },
+    { x: 7, y: 4 }, { x: 8, y: 4 }, { x: 7, y: 6 },
+    { x: 8, y: 6 }, { x: 9, y: 4 }, { x: 9, y: 6 }, { x: 8, y: 3 },
+  ],
+}
+
+export function teamSpawnPositions(side: number, count: number, siege = false): GridPosition[] {
   if (!Number.isInteger(count) || count < 1 || count > BATTLE_GRID.height) {
     throw new Error(`Team size must be between 1 and ${BATTLE_GRID.height}`)
   }
-  return TEAM_SPAWNS[side === 1 ? 1 : 2].slice(0, count).map(position => ({ ...position }))
+  const spawns = siege ? SIEGE_SPAWNS : TEAM_SPAWNS
+  return spawns[side === 1 ? 1 : 2].slice(0, count).map(position => ({ ...position }))
 }
 
 export function selectEnemyTarget<T extends PositionedParticipant>(

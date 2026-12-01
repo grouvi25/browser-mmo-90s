@@ -151,6 +151,8 @@ export function BattleGrid({
             // Дуэль идёт в полосе 3×8, на поле — бочки (их не пройти).
             const outside = !!arena && (col < arena.x0 || col > arena.x1 || row < arena.y0 || row > arena.y1)
             const barrel = !!obstacles?.some(o => o.x === col && o.y === row)
+            // На осаде занятые клетки — забор, он уже нарисован на поле: бочку не ставим.
+            const drawBarrel = barrel && scene !== 'HOUSE_SIEGE'
             // подсветка хода — по тем же правилам соседства, что у сервера
             const canMove = !readOnly && isNeighbour(playerCell, cell) && !occupant && !outside && !barrel
             const inRange = !!range && range > 1 && !occupant && !outside && !barrel && hexDistance(playerCell, cell) <= range
@@ -203,7 +205,7 @@ export function BattleGrid({
                 }}
               >
                 <span className="designer-cell-hit" style={{ clipPath: designerCell.polygon }} />
-                {barrel && <span className="hex-barrel" style={fighterStyle} title="Бочка: не пройти и не прострелить" role="img" aria-label="Бочка" />}
+                {drawBarrel && <span className="hex-barrel" style={fighterStyle} title="Бочка: не пройти и не прострелить" role="img" aria-label="Бочка" />}
                 {occupant?.companion === 'helper' && (
                   <div style={fighterStyle} className={`fighter-token token-helper ${isEnemy ? 'is-enemy' : 'is-ally'}`}>
                     {/* Картинки помощников от Димы 26.11: свой синий, чужой красный. */}

@@ -52,6 +52,7 @@ import {
   BATTLE_GRID,
   DUEL_ARENA,
   DUEL_OBSTACLES,
+  SIEGE_WALL,
   arenaBlockers,
   insideArena,
   samePosition,
@@ -1137,7 +1138,8 @@ export const BattleService = {
    * считается тем же кодом, что и клановый. Тип TERRITORY в базе нужен
    * воркеру заявок, а не боевому движку.
    */
-  async beginTeamState(battleId: string) {
+  /** Командный бой; siege — осада Дома бригад: забор на поле и двор защитников. */
+  async beginTeamState(battleId: string, opts: { siege?: boolean } = {}) {
     const battle = await prisma.battle.findUnique({
       where: { id: battleId }, include: { participants: true },
     })
@@ -1148,8 +1150,8 @@ export const BattleService = {
       throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Обе стороны должны быть заняты', 409)
     }
 
-    const spawnsOne = teamSpawnPositions(1, sideOne.length)
-    const spawnsTwo = teamSpawnPositions(2, sideTwo.length)
+    const spawnsOne = teamSpawnPositions(1, sideOne.length, opts.siege)
+    const spawnsTwo = teamSpawnPositions(2, sideTwo.length, opts.siege)
 
     const participants: LiveParticipant[] = []
     for (const [side, members, spawns] of [[1, sideOne, spawnsOne], [2, sideTwo, spawnsTwo]] as const) {
@@ -1188,6 +1190,8 @@ export const BattleService = {
       roundDeadline: Date.now() + TURN_TIMEOUT_MS,
       grid: BATTLE_GRID,
       participants,
+      // Осада: забор — неподвижные «занятые» клетки, как бочки дуэли.
+      ...(opts.siege ? { arena: null, obstacles: SIEGE_WALL.map(cell => ({ ...cell })) } : {}),
     }
     syncGridDistance(liveState)
     await BattleRedis.setState(battleId, liveState)
