@@ -17,23 +17,39 @@ function getExpPct(exp: number, level: number): number {
   return Math.min(100, ((exp - curr) / Math.max(next - curr, 1)) * 100)
 }
 
+// Потолок навыка и шаг антимастерства — как на сервере (saveWeaponSkillExp).
+const WSK_MAX = 20
+const ANTI_EXP_PER_LEVEL = 500
+const ANTI_MAX = 20
+
 /** Строка навыка: таблицей, как профессии на странице Работы (правка
- *  заказчика 20.10). Плюсиков нет — навык растёт только в бою. */
+ *  заказчика 20.10). Плюсиков нет — навык растёт только в бою.
+ *  №212 (Monnarhh 01.12): на 20-м строка звала «к 21-му», а опыт уже шёл
+ *  в защиту — казалось, что навык не качается. Теперь на потолке видно
+ *  «макс.» и прогресс защиты до следующего уровня. */
 function SkillRow({ skill }: { skill: WeaponSkill }) {
-  const pct = getExpPct(skill.skillExp, skill.skillLevel)
   const label = WEAPON_TYPE_LABELS[skill.weaponType] ?? skill.weaponType
-  const toNext = Math.max(0, (WSK_THRESHOLDS[skill.skillLevel] ?? 0) - skill.skillExp)
+  const maxed = skill.skillLevel >= WSK_MAX
+  const antiFull = skill.antiSkillLevel >= ANTI_MAX
+  const antiInto = (skill.antiSkillExp ?? 0) - skill.antiSkillLevel * ANTI_EXP_PER_LEVEL
+  const pct = maxed
+    ? (antiFull ? 100 : Math.max(0, Math.min(100, antiInto / ANTI_EXP_PER_LEVEL * 100)))
+    : getExpPct(skill.skillExp, skill.skillLevel)
+  const toNext = maxed
+    ? (antiFull ? 0 : Math.max(0, ANTI_EXP_PER_LEVEL - antiInto))
+    : Math.max(0, (WSK_THRESHOLDS[skill.skillLevel] ?? 0) - skill.skillExp)
   return (
     <tr>
       <td><b>{label}</b></td>
-      <td className="num">{skill.skillLevel}</td>
+      <td className="num">{skill.skillLevel}{maxed && <small className="text-dim"> макс.</small>}</td>
       <td>
         <div className="wskill-bar-row">
           <div className="wskill-bar" style={{ flex: 1 }}><div className="wskill-fill" style={{ width: `${pct}%` }} /></div>
           <span className="wskill-level">{pct.toFixed(0)}%</span>
         </div>
+        {maxed && <small className="text-dim">{antiFull ? 'защита на максимуме' : `защита → ${skill.antiSkillLevel + 1} ур.`}</small>}
       </td>
-      <td className="num text-mono">{toNext.toFixed(0)}</td>
+      <td className="num text-mono">{antiFull ? '—' : toNext.toFixed(0)}</td>
       <td className="num">{skill.antiSkillLevel > 0 ? skill.antiSkillLevel : '—'}</td>
     </tr>
   )
@@ -66,7 +82,8 @@ export function SkillsPage() {
         <div className="panel-body">
           <div className="alert alert-info mb8">
             Навык усиливает урон оружия этого типа.
-            После 20 уровня начинается антимастерство — защита от этого типа оружия.
+            20 уровень — максимум. Дальше половина опыта идёт в защиту от этого типа оружия
+            (антимастерство): каждые {ANTI_EXP_PER_LEVEL} опыта защиты — новый уровень, до {ANTI_MAX}.
           </div>
 
           {skills.length === 0 ? (

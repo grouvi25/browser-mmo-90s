@@ -261,7 +261,10 @@ function MemberRow({ member, roles, isSelf, canAssign, canKick, onDone, onFail }
 
   return (
     <tr>
-      <td><b>{member.character?.nickname ?? member.characterId}</b>{isSelf && <span className="muted"> · вы</span>}</td>
+      {/* №213 (Mayday 01.12): ник ведёт в личное дело — там видно, где сейчас боец. */}
+      <td>{member.character?.nickname
+        ? <Link to={`/u/${encodeURIComponent(member.character.nickname)}`}><b>{member.character.nickname}</b></Link>
+        : <b>{member.characterId}</b>}{isSelf && <span className="muted"> · вы</span>}</td>
       <td>{member.character?.battleLevel ?? '—'}</td>
       <td>
         {canAssign && !isSelf ? (
