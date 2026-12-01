@@ -62,6 +62,8 @@ export const ReferralService = {
       code: character.nickname,
       sharePercent: Math.round(config.topUpShare * 100),
       minPayout: config.minPayoutUsd,
+      // Вывод на карту временно выключен (Дима 02.12): фронт прячет форму по этому флагу.
+      payoutEnabled: config.payoutEnabled,
       invited,
       referrals: referrals.map(row => ({ nickname: row.nickname, level: row.battleLevel })),
       earned: character.referralEarned,
@@ -88,6 +90,8 @@ export const ReferralService = {
   },
 
   async requestPayout(characterId: string, amount: number, details: string, key: string) {
+    // Форма скрыта, но и прямой запрос не принимаем: реквизиты карт не собираем (Дима 02.12).
+    if (!config.payoutEnabled) throw new AppError(ErrorCode.FORBIDDEN, 'Вывод на карту временно недоступен', 403)
     if (!Number.isInteger(amount) || amount < config.minPayoutUsd) {
       throw AppError.validation(`Вывод — от ${config.minPayoutUsd} $`)
     }

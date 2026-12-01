@@ -6,6 +6,8 @@ export interface ReferralSummary {
   code: string
   sharePercent: number
   minPayout: number
+  /** Вывод на карту включён (Дима 02.12: временно скрыт). */
+  payoutEnabled?: boolean
   invited: number
   /** Те из пришедших, у кого уже есть персонаж. */
   referrals: { nickname: string; level: number }[]

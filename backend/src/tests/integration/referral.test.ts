@@ -4,7 +4,7 @@
  * собственных продаж дилера, вывод купленных долларов, двойная заявка и
  * возврат при отказе.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { randomUUID } from 'crypto'
 
 vi.mock('../../modules/admin-balance/telegram.service', () => ({
@@ -16,6 +16,7 @@ import { DollarsService } from '../../modules/dollars/dollars.service'
 import { ReferralService } from '../../modules/referral/referral.service'
 import { AuthService } from '../../modules/auth/auth.service'
 import { cleanDatabase, testPrisma, uid } from './helpers'
+import { BalanceConfig } from '../../config/balance.config'
 
 async function player(prefix: string, opts: { dollars?: number; isDealer?: boolean; referrerId?: string } = {}) {
   const login = uid(prefix)
@@ -88,7 +89,20 @@ describe('реферальная система', () => {
     expect(await row(host.id)).toMatchObject({ dollars: 20, referralBalance: 5, referralEarned: 25 })
   })
 
-  it('вывод с реферального счёта: заявка списывает, отказ возвращает, выплата закрывает', async () => {
+  it('вывод на карту временно выключен (Дима 02.12): формы нет, прямую заявку сервер не берёт', async () => {
+    expect(BalanceConfig.referral.payoutEnabled).toBe(false)
+    const host = await player('host', { dollars: 500 })
+    await testPrisma.character.update({ where: { id: host.id }, data: { referralBalance: 60 } })
+    expect((await ReferralService.summary(host.id)).payoutEnabled).toBe(false)
+    await expect(ReferralService.requestPayout(host.id, 60, 'карта 2200 ****', randomUUID())).rejects.toMatchObject({ statusCode: 403 })
+    expect(await row(host.id)).toMatchObject({ referralBalance: 60 })
+    expect(await testPrisma.referralPayout.count({ where: { characterId: host.id } })).toBe(0)
+  })
+
+  it('вывод с реферального счёта (когда включат): заявка списывает, отказ возвращает, выплата закрывает', async () => {
+    const was = BalanceConfig.referral.payoutEnabled
+    ;(BalanceConfig.referral as { payoutEnabled: boolean }).payoutEnabled = true
+    onTestFinished(() => { (BalanceConfig.referral as { payoutEnabled: boolean }).payoutEnabled = was })
     const host = await player('host', { dollars: 500 })
     await testPrisma.character.update({ where: { id: host.id }, data: { referralBalance: 60 } })
     await expect(ReferralService.requestPayout(host.id, 100, 'карта 2200 ****', randomUUID())).rejects.toMatchObject({ code: 'ECON_002' })

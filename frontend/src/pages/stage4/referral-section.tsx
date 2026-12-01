@@ -55,7 +55,7 @@ export function ReferralSection() {
     <section className="referral">
       <p className="s4-lead">
         Тебе — {me.sharePercent}% долларами с каждого пополнения долларов тем, кого ты привёл: картой и у дилера.
-        Они копятся здесь: зачисли их на персонажа или выведи на карту.
+        {me.payoutEnabled ? ' Они копятся здесь: зачисли их на персонажа или выведи на карту.' : ' Они копятся здесь: зачисли их на персонажа.'}
       </p>
       <div className="referral__link">
         <input readOnly value={link} aria-label="Твоя ссылка" onFocus={e => e.currentTarget.select()} />
@@ -97,7 +97,8 @@ export function ReferralSection() {
         {claim.isSuccess && <p className="alert alert-success" role="status">Зачислено {fmt(claim.data.amount)} $, на персонаже {fmt(claim.data.dollars)} $.</p>}
       </form>
 
-      <form className="referral__box" onSubmit={submitPayout}>
+      {/* Вывод на карту временно скрыт (Дима 02.12): реквизиты карт не собираем. Вернётся по флагу с сервера. */}
+      {me.payoutEnabled && <form className="referral__box" onSubmit={submitPayout}>
         <h4>Заявка на вывод</h4>
         <p className="s4-muted">
           От {fmt(me.minPayout)} $. Сумма спишется с реферального счёта сразу, деньги переведёт администрация вручную.
@@ -121,7 +122,7 @@ export function ReferralSection() {
         {pending && <p className="s4-muted">Прошлая заявка ещё в работе: новую можно подать после неё.</p>}
         {payout.isError && <p className="alert alert-error" role="alert">{errorText(payout.error, 'Заявка не ушла')}</p>}
         {payout.isSuccess && <p className="alert alert-success" role="status">Заявка на {fmt(payout.data.amount)} $ принята.</p>}
-      </form>
+      </form>}
 
       {me.payouts.length > 0 && (
         <>
