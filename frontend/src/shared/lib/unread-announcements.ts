@@ -1,45 +1,57 @@
 // =============================================================
 // Отметка «новое» на кнопках «Новости» и «Обновления» (просьба 27.10:
-// вкладка обновлений должна работать как оповещение). Помним, до какого
-// объявления игрок дочитал, — в браузере: это удобство, а не данные игры,
-// и без хранилища всё работает, просто отметка не гаснет до перезахода.
+// вкладка обновлений должна работать как оповещение).
+//
+// 01.12: метка горела всегда. До чего игрок дочитал, помнил только один
+// браузер: прочитал на телефоне — на компьютере горит, приложение почистило
+// память — горит снова. Теперь «прочитано» хранится за игроком на сервере.
+// Старая отметка браузера переносится туда один раз, чтобы у тех, кто уже
+// всё прочитал, метка не вспыхнула заново.
 // =============================================================
-import { useEffect, useSyncExternalStore } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { announcementsApi, type Announcement, type AnnouncementKind } from '../api/announcements.api'
+import { useEffect, useRef } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { announcementsApi, type Announcement, type AnnouncementKind, type UnreadMarks } from '../api/announcements.api'
 
-const KEY = (kind: AnnouncementKind) => `mmo_seen_announcement_${kind}`
-const listeners = new Set<() => void>()
+type MarkedKind = 'NEWS' | 'PATCH'
+const UNREAD_KEY = ['announcements', 'unread'] as const
+const LOCAL_KEY = (kind: AnnouncementKind) => `mmo_seen_announcement_${kind}`
 
-function readSeen(kind: AnnouncementKind): string {
-  try { return localStorage.getItem(KEY(kind)) ?? '' } catch { return '' }
+function readLocalSeen(kind: AnnouncementKind): string {
+  try { return localStorage.getItem(LOCAL_KEY(kind)) ?? '' } catch { return '' }
 }
 
-const newest = (items: Announcement[] | undefined) =>
-  (items ?? []).reduce((max, item) => (item.createdAt > max ? item.createdAt : max), '')
+const marked = (kind: AnnouncementKind | undefined): kind is MarkedKind => kind === 'NEWS' || kind === 'PATCH'
 
-/** Есть ли объявление новее прочитанного. */
-export function useUnreadAnnouncements(kind: AnnouncementKind): boolean {
-  const seen = useSyncExternalStore(
-    notify => { listeners.add(notify); return () => { listeners.delete(notify) } },
-    () => readSeen(kind),
-  )
+/** Есть ли у игрока непрочитанное этого вида. */
+export function useUnreadAnnouncements(kind: MarkedKind): boolean {
+  const qc = useQueryClient()
   const { data } = useQuery({
-    queryKey: ['announcements', 'latest', kind],
-    queryFn: () => announcementsApi.feed(kind, 5),
+    queryKey: UNREAD_KEY,
+    queryFn: announcementsApi.unread,
     refetchInterval: 120_000,
     retry: false,
   })
-  const latest = newest(data?.items)
-  return !!latest && latest > seen
+  const mark = data?.[kind]
+  // Этот браузер уже видел самое свежее (старая отметка) — переносим на сервер.
+  const migrated = !!mark?.unread && !!mark.latest && readLocalSeen(kind) >= mark.latest
+  const sent = useRef(false)
+  useEffect(() => {
+    if (!migrated || sent.current) return
+    sent.current = true
+    void announcementsApi.markSeen(kind).then(next => qc.setQueryData<UnreadMarks>(UNREAD_KEY, next)).catch(() => undefined)
+  }, [migrated, kind, qc])
+  return !!mark?.unread && !migrated
 }
 
 /** Открытая лента гасит отметку: всё, что в ней есть, прочитано. */
 export function useMarkAnnouncementsSeen(kind: AnnouncementKind | undefined, items: Announcement[] | undefined) {
-  const latest = newest(items)
+  const qc = useQueryClient()
+  const latest = (items ?? []).reduce((max, item) => (item.createdAt > max ? item.createdAt : max), '')
   useEffect(() => {
-    if (!kind || !latest || latest <= readSeen(kind)) return
-    try { localStorage.setItem(KEY(kind), latest) } catch { /* без хранилища отметка просто не погаснет */ }
-    listeners.forEach(notify => notify())
-  }, [kind, latest])
+    if (!marked(kind) || !latest) return
+    try { localStorage.setItem(LOCAL_KEY(kind), latest) } catch { /* сервер всё равно запомнит */ }
+    const now = qc.getQueryData<UnreadMarks>(UNREAD_KEY)
+    if (now && !now[kind].unread) return
+    void announcementsApi.markSeen(kind).then(next => qc.setQueryData<UnreadMarks>(UNREAD_KEY, next)).catch(() => undefined)
+  }, [kind, latest, qc])
 }

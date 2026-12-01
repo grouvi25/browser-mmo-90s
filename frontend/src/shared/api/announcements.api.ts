@@ -19,7 +19,12 @@ export interface Announcement {
   updatedAt?: string
 }
 
+/** Метка «новое»: есть ли непрочитанное и дата самого свежего (01.12). */
+export type UnreadMarks = Record<'NEWS' | 'PATCH', { unread: boolean; latest: string | null }>
+
 export const announcementsApi = {
+  unread: () => api.get<UnreadMarks>('/api/announcements/unread'),
+  markSeen: (kind: 'NEWS' | 'PATCH') => api.post<UnreadMarks>('/api/announcements/seen', { kind }),
   feed: (kind?: AnnouncementKind, limit?: number) => {
     const query = new URLSearchParams()
     if (kind) query.set('kind', kind)

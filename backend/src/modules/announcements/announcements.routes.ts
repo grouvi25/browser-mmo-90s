@@ -34,6 +34,17 @@ export async function announcementsRoutes(fastify: FastifyInstance) {
     },
   )
 
+  // Метка «новое» на Новостях и Обновлениях (01.12): прочитанное помним за игроком.
+  fastify.get('/unread', { preHandler: authenticate }, async (req, reply) =>
+    reply.send(await AnnouncementsService.unread(req.authUser.userId)))
+
+  fastify.post<{ Body: unknown }>('/seen', { preHandler: authenticate }, async (req, reply) => {
+    const parsed = z.object({ kind: z.enum(['NEWS', 'PATCH']) }).safeParse(req.body)
+    if (!parsed.success) return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
+    await AnnouncementsService.markSeen(req.authUser.userId, parsed.data.kind)
+    return reply.send(await AnnouncementsService.unread(req.authUser.userId))
+  })
+
   // Сводка для главной страницы (28.10): её видит и гость. Только новости и
   // обновления администрации — события мира остаются внутри игры.
   fastify.get<{ Querystring: { kind?: string; limit?: number } }>(

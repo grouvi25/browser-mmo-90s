@@ -16,7 +16,48 @@ import { MAX_BODY, MAX_TITLE, trimTo } from './announcements.formulas'
 
 const FEED_LIMIT = 30
 
+/** Виды с меткой «новое» и поле, где помним, до чего игрок дочитал. */
+export const SEEN_FIELD = { NEWS: 'seenNewsAt', PATCH: 'seenPatchAt' } as const
+export type SeenKind = keyof typeof SEEN_FIELD
+
+async function latestOf(kind: SeenKind): Promise<Date | null> {
+  const row = await prisma.announcement.findFirst({
+    where: { kind, removedAt: null, isDraft: false },
+    orderBy: { createdAt: 'desc' },
+    select: { createdAt: true },
+  })
+  return row?.createdAt ?? null
+}
+
 export const AnnouncementsService = {
+  /**
+   * Есть ли у игрока непрочитанное (01.12). Отметка «прочитано» — за игроком
+   * на сервере: прочитал на телефоне — погасло и на компьютере.
+   */
+  async unread(userId: string) {
+    const [user, news, patch] = await Promise.all([
+      prisma.user.findUnique({ where: { id: userId }, select: { seenNewsAt: true, seenPatchAt: true } }),
+      latestOf('NEWS'),
+      latestOf('PATCH'),
+    ])
+    const isNew = (latest: Date | null, seen: Date | null | undefined) => !!latest && (!seen || latest > seen)
+    return {
+      NEWS: { unread: isNew(news, user?.seenNewsAt), latest: news?.toISOString() ?? null },
+      PATCH: { unread: isNew(patch, user?.seenPatchAt), latest: patch?.toISOString() ?? null },
+    }
+  },
+
+  /** Игрок открыл ленту: всё, что в ней есть на этот момент, прочитано. */
+  async markSeen(userId: string, kind: SeenKind) {
+    const latest = await latestOf(kind)
+    if (!latest) return
+    // Только вперёд: старая вкладка не «разчитает» то, что прочитано позже.
+    await prisma.user.updateMany({
+      where: { id: userId, OR: [{ [SEEN_FIELD[kind]]: null }, { [SEEN_FIELD[kind]]: { lt: latest } }] },
+      data: { [SEEN_FIELD[kind]]: latest },
+    })
+  },
+
   /** Живая лента: закреплённое сверху, дальше свежее. */
   async feed(kind?: AnnouncementKind, limit = FEED_LIMIT) {
     return prisma.announcement.findMany({
