@@ -189,6 +189,28 @@ html, body {
   overflow: hidden;
 }
 .chat-dock__inner { position: absolute; left: 0; top: 0; }
+/* Развёрнутый чат (№215): бумага ленты над нарисованной полосой и кнопка. */
+.chat-dock__lift {
+  position: absolute;
+  background: var(--paper);
+  border: 2px solid var(--border);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+  box-shadow: 0 -3px 10px rgba(30, 26, 23, .25);
+}
+.chat-dock__toggle {
+  position: absolute; z-index: 2;
+  width: 140px; padding: 2px 8px;
+  font: 600 13px/1.4 var(--font-ui);
+  color: var(--ink-red, var(--red));
+  background: rgba(250, 234, 221, .92);
+  border: 1px solid var(--border-light);
+  border-radius: 3px;
+  cursor: pointer;
+}
+.chat-dock__toggle:hover { background: var(--bg-hover); border-color: var(--border); }
+.chat-dock__toggle:active { background: var(--paper-dark); }
+.chat-dock__toggle:focus-visible { outline: 2px solid var(--red); outline-offset: 1px; }
 
 /* Свёрнутая полоса не должна ни перехватывать клики по вьюпорту под ней,
    ни отдавать фокус и голос скринридеру: visibility убирает её из

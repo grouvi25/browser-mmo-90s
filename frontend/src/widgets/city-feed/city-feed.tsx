@@ -51,43 +51,63 @@ export interface ChatMessage {
  * сдвинутый так, чтобы полоса чата встала в начало координат. Ни второй
  * картинки, ни второй вёрстки чата не появляется.
  */
+/** Насколько поднимается развёрнутый чат (Caesar №215: «возможность поднять
+ *  чат — общение порой важнее того, что происходит вверху»). Пикселей сцены. */
+const CHAT_LIFT = 340
+const TALL_KEY = 'mmo_chat_tall'
+const readTall = () => { try { return localStorage.getItem(TALL_KEY) === '1' } catch { return false } }
+
 export function CityChatDock() {
   const plate = `-webkit-image-set(url("${PLATES['menu-plate@2x']}") 2x, url("${PLATES['menu-plate']}") 1x)`
   const panel = MENU.chatPanel
+  // Развёрнутый чат поднимается поверх нижней части сцены; выбор помним в браузере.
+  const [tall, setTall] = useState(readTall)
+  const lift = tall ? CHAT_LIFT : 0
+  const toggle = () => setTall(prev => {
+    try { localStorage.setItem(TALL_KEY, prev ? '0' : '1') } catch { /* без хранилища — до перезагрузки */ }
+    return !prev
+  })
 
   return (
     <div
-      className="chat-dock is-open"
+      className={'chat-dock is-open' + (tall ? ' is-tall' : '')}
       style={{
         // Полоса стоит там, где её нарисовал художник, — ниже игровой
         // части. Свёрнутой она не прячется сдвигом: сцена становится
         // короче ровно на её высоту и обрезает полосу сама. Поэтому чат
         // и не налезает на интерфейс ни в одном из состояний.
-        left: panel.x, top: panel.y,
-        width: panel.w, height: panel.h,
+        left: panel.x, top: panel.y - lift,
+        width: panel.w, height: panel.h + lift,
       }}
     >
       {/* Скрытие свёрнутой полосы делает CSS через visibility: aria-hidden
           здесь ставить нельзя — внутри остаются поле ввода и кликабельные
           ники, а спрятанный от скринридера фокусируемый элемент это
           нарушение (axe: aria-hidden-focus). */}
-      <div className="chat-dock__window" style={{ height: panel.h }}>
+      <div className="chat-dock__window" style={{ height: panel.h + lift }}>
         <div
           className="chat-dock__inner"
           style={{
             width: MENU_STAGE.w, height: MENU_STAGE.h,
-            transform: `translateY(${-panel.y}px)`,
+            transform: `translateY(${-(panel.y - lift)}px)`,
           }}
         >
           <div className="stage__plate" style={{ backgroundImage: plate }} />
+          {/* Над нарисованной полосой — бумага ленты: сцена под ней не просвечивает. */}
+          {tall && <div className="chat-dock__lift" aria-hidden="true"
+            style={{ left: 10, top: panel.y - lift, width: CHAT_RIGHT + 4, height: lift + 10 }} />}
           {/* На подложке запечены девять демонстрационных конвертов и фигур.
               Закрываем только их полоску чистой бумагой; реальные строки — ниже. */}
           <div className="online-list-paper" aria-hidden="true" style={{
             left: 1155, top: 729, width: 53, height: 161,
             backgroundImage: `url("${PLATES['online-list-paper']}")`,
           }} />
-          <CityChat />
+          <CityChat lift={lift} />
           <OnlineList />
+          <button type="button" className="chat-dock__toggle" aria-pressed={tall}
+            style={{ left: CHAT_RIGHT - 150, top: panel.y - lift + 2 }}
+            title={tall ? 'Вернуть чат вниз' : 'Поднять чат выше, чтобы видеть больше сообщений'}
+            onClick={toggle}>{tall ? 'Свернуть чат ▾' : 'Развернуть чат ▴'}</button>
         </div>
       </div>
     </div>
@@ -100,7 +120,7 @@ export function CityChatDock() {
  *  справа оставалась пустая полоса. С 29.11 и лента, и поле идут до рамки. */
 const CHAT_RIGHT = 1144
 
-export function CityChat() {
+export function CityChat({ lift = 0 }: { lift?: number }) {
   // Одна лента: общий чат, бригада, личные и уведомления — как в «Королях».
   const ether = useEther()
   const composer = useComposer(ether)
@@ -119,7 +139,7 @@ export function CityChat() {
         aria-label="Чат города"
         style={{
           // Поле ввода стало выше нарисованной рамки (29.11), лента отдаёт ему 8 px.
-          left: MENU.chat.x, top: MENU.chat.y, width: CHAT_RIGHT - MENU.chat.x, height: MENU.chat.h - 8,
+          left: MENU.chat.x, top: MENU.chat.y - lift, width: CHAT_RIGHT - MENU.chat.x, height: MENU.chat.h - 8 + lift,
           fontSize: MENU.chat.size, lineHeight: `${MENU.chat.lineHeight}px`,
         }}
       >
