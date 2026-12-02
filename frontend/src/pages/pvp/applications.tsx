@@ -56,7 +56,8 @@ export function BattleApplications() {
   const [params] = useSearchParams()
   const raw = params.get('tab') as Tab | null
   const tab: Tab = raw && raw in TAB_LABEL ? raw : 'ALL'
-  const tutorialFight = useCityTutorial().data?.lesson === 'fight'
+  // Бои обучения: первый, второй (после брони) и набор 2-го уровня (Дима 02.12).
+  const tutorialFight = ['fight', 'fight2', 'level'].includes(useCityTutorial().data?.lesson ?? '')
   const [kind, setKind] = useState<CreateKind>(() => params.get('opponent') === 'bot' ? 'BOT' : 'DUEL')
   const [teamSize, setTeamSize] = useState(2)
   const [delay, setDelay] = useState(5)

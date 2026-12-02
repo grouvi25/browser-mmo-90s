@@ -8,7 +8,7 @@ async function press(page: Page, target: ReturnType<Page['locator']>, isMobile: 
   else await target.click()
 }
 
-test('новичок проходит обучение по подсказкам у кнопок и получает письмо', async ({ page, request, isMobile }) => {
+test('новичок проходит обучение по подсказкам у кнопок: оружие, бой, второй бой, уровень', async ({ page, request, isMobile }) => {
   const login = 'guide_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
   const password = 'visual_pass_123'
   const register = await request.post('/api/auth/register', {
@@ -96,13 +96,27 @@ test('новичок проходит обучение по подсказкам
   })).json() as { battle: { status: string } }).battle.status).toMatch(/FINISHED|TECHNICAL_WIN/)
   await page.goto('/')
   await expect(letter).toHaveCount(0)
-  await page.getByRole('dialog', { name: 'Готово' }).getByRole('button', { name: 'Завершить обучение' }).click()
-  await expect(letter).toBeVisible()
-  await expect(letter).toContainText(login)
-  await letter.getByRole('button', { name: 'Понял, Бывалый' }).click()
-  await expect(letter).toHaveCount(0)
-  await page.reload()
-  await expect(hint).toHaveCount(0)
+  // Дима 02.12: дальше броня (если она есть в Госе) и второй бой. В тестовой
+  // базе учебной брони нет — обучение сразу зовёт во второй бой.
+  const secondFight = page.getByRole('dialog', { name: /Второй бой/ })
+  await expect(secondFight).toBeVisible()
+  await press(page, secondFight.getByRole('button', { name: 'К ботам' }), isMobile)
+  const started2 = page.waitForResponse(response => response.url().endsWith('/api/battles/pve/start'))
+  await press(page, page.locator('[data-tutorial-focus="fight"]'), isMobile)
+  const { battleId: secondId } = await (await started2).json() as { battleId: string }
+  expect((await request.post(`/api/battles/${secondId}/action`, {
+    headers: { Authorization: `Bearer ${token}` }, data: { action: 'surrender' },
+  })).ok()).toBe(true)
+  await expect.poll(async () => (await (await request.get(`/api/battles/${secondId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })).json() as { battle: { status: string } }).battle.status).toMatch(/FINISHED|TECHNICAL_WIN/)
+  // Училище и Промзона — со 2-го уровня: обучение ведёт добирать опыт в боях.
+  // Профессию, смену и письмо Бывалого проверяет серверный тест (characters.test.ts).
+  await page.goto('/')
+  const levelHint = page.getByRole('dialog', { name: /Второй уровень/ })
+  await expect(levelHint).toBeVisible()
+  await expect(levelHint).toContainText('Опыт')
+  await expect(levelHint.getByRole('button', { name: 'К ботам' })).toBeVisible()
   await expect(letter).toHaveCount(0)
 })
 
