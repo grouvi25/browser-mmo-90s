@@ -330,10 +330,10 @@ describe('эфир', () => {
   it('показывает постоянных персонажей в интерфейсе при пустом онлайне', async () => {
     expect(await ChatService.online()).toEqual([])
     const residents = await ChatService.onlineDirectory()
-    expect(residents).toHaveLength(12)
+    expect(residents).toHaveLength(32)
     expect(Math.min(...residents.map(({ level }) => level))).toBe(1)
     expect(Math.max(...residents.map(({ level }) => level))).toBe(10)
-    expect(new Set(residents.map(({ characterId }) => characterId)).size).toBe(12)
+    expect(new Set(residents.map(({ characterId }) => characterId)).size).toBe(32)
     expect(residents[0]).toMatchObject({
       characterId: 'resident:gromov', nickname: 'Сапог', level: 3,
       resident: { occupation: 'Грузчик на рынке', productionLevel: 2, stats: { str: 8 } },
@@ -344,7 +344,7 @@ describe('эфир', () => {
     await ChatService.touch(live.character.id)
     const present = await ChatService.onlineDirectory()
     expect(present[0]).toMatchObject({ characterId: live.character.id, nickname: 'сапог' })
-    expect(present).toHaveLength(12)
+    expect(present).toHaveLength(32)
     expect(present.some(entry => entry.characterId === 'resident:gromov')).toBe(false)
 
     await ChatService.leave(live.character.id)
