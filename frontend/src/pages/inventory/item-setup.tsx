@@ -196,6 +196,9 @@ export function ItemSetupDialog({ item, disabled, tutorial, onClose, onMessage }
             onChange={value => setOwn(prev => ({ ...prev, [key]: value }))} />)}
           {tutorial && damage && !damagePoints && <button type="button" className="btn btn-sm" disabled={busy || left <= 0}
             data-tutorial-focus="fill-damage" onClick={fillDamage}>Все очки в урон</button>}
+          {/* Урок брони (Дима 02.12): статы в вещь — одной кнопкой в выносливость, больше здоровья. */}
+          {tutorial && !damage && spent === 0 && <button type="button" className="btn btn-sm" disabled={busy || left <= 0}
+            data-tutorial-focus="fill-stats" onClick={() => set('stats', 'end')(left)}>Все очки в выносливость</button>}
           {damage && <div className={'inv-setup__damage' + (inverted ? ' is-over' : '')}>
             {((t.minDamage ?? 0) > 0 || (t.maxDamage ?? 0) > 0) && <div>Базовый урон оружия <b>{itemDamageRange(t.minDamage ?? 0, t.maxDamage ?? 0)}</b></div>}
             <div>Урон оружия с этим раскладом <b>{itemDamageRange(damage.min, damage.max)}</b></div>
@@ -227,7 +230,7 @@ export function ItemSetupDialog({ item, disabled, tutorial, onClose, onMessage }
           </button>
         )}
         <button type="button" className="btn btn-primary" disabled={busy || left < 0 || inverted}
-          data-tutorial-focus={tutorial && damagePoints > 0 ? 'save' : undefined}
+          data-tutorial-focus={tutorial && (damage ? damagePoints > 0 : spent > 0) ? 'save' : undefined}
           title={left < 0 ? `Лишних очков: ${-left}` : inverted ? 'Мин. урон выше макс.' : undefined} onClick={() => save.mutate()}>
           {save.isPending ? 'Сохраняем…' : 'Сохранить'}
         </button>

@@ -7,6 +7,7 @@ import { AuthService } from '../../modules/auth/auth.service'
 import { CharactersService } from '../../modules/characters/characters.service'
 import { finishTutorialAction, getTutorial } from '../../modules/characters/tutorial.service'
 import { GovernmentShopService } from '../../modules/government-shop/government-shop.service'
+import { CityService } from '../../modules/city/city.service'
 import { ItemStatsService } from '../../modules/items/item-stats.service'
 import { ItemsRepository } from '../../modules/items/item-instance.repository'
 import { AppError } from '../../shared/errors/app-error'
@@ -205,13 +206,61 @@ describe('Обучение в городе', () => {
     const battle = await testPrisma.battle.create({ data: { type: 'PVE_BOT', status: 'ACTIVE', participants: { create: { characterId: character.id, side: 1, hpMax: 100, hpCurrent: 100 } } } })
     expect(await getTutorial(userId)).toMatchObject({ lesson: 'fight' })
     await testPrisma.battle.update({ where: { id: battle.id }, data: { status: 'FINISHED' } })
+    // Дима 02.12: после первого боя — броня (купить, надеть, вложить очки) и второй бой.
+    const jacket = await testPrisma.itemTemplate.create({
+      data: { code: uid('practice-jacket'), name: 'Учебная куртка', type: 'ARMOR', armorSlot: 'CHEST',
+        sourceType: 'GOVERNMENT', priceBase: 90, allocationMode: 'PLAYER', statBudget: 2 },
+    })
+    await testPrisma.governmentShopItem.create({ data: { templateId: jacket.id, sortOrder: -90 } })
+    expect(await getTutorial(userId)).toMatchObject({ lesson: 'armor-buy', armor: { id: jacket.id, armorSlot: 'CHEST', canAfford: true } })
+    const { item: coat } = await GovernmentShopService.buy(character.id, jacket.id, 'tutorial-test-jacket')
+    expect(await getTutorial(userId)).toMatchObject({ lesson: 'armor-equip', armor: { itemId: coat.id } })
+    await ItemsRepository.equip(coat.id, 'CHEST')
+    expect(await getTutorial(userId)).toMatchObject({ lesson: 'armor-allocate', armor: { itemId: coat.id } })
+    await ItemStatsService.configure(character.id, coat.id, {}, {
+      stats: { end: 2 }, mastery: {}, minusMastery: {}, charms: {}, minusCharms: {},
+    })
+    expect(await getTutorial(userId)).toMatchObject({ lesson: 'fight2' })
+    await testPrisma.battle.create({ data: { type: 'PVE_BOT', status: 'FINISHED', participants: { create: { characterId: character.id, side: 1, hpMax: 100, hpCurrent: 100 } } } })
+    // Училище и Промзона — со 2-го боевого уровня: до него обучение ведёт в бои.
+    expect(await getTutorial(userId)).toMatchObject({ lesson: 'level', level: { target: 2, needExp: 883 } })
+    await testPrisma.character.update({ where: { id: character.id }, data: { battleLevel: 2, battleExp: 900 } })
+    // 02.12 (№215, Дима): после боя — профессия в Училище и первая смена по ней.
+    expect(await getTutorial(userId)).toMatchObject({ lesson: 'profession', profession: { code: 'scrap_collector', price: 500, canAfford: true } })
+    await expect(finishTutorialAction(userId, 'complete')).rejects.toThrow('выучите профессию')
+    await CityService.learn(character.id, 'scrap_collector', 'tutorial-test-learn')
+    // Очистка базы теста сносит объекты — ставим свой пункт металлолома с оборудованием под инструмент 1-го уровня.
+    const yard = await testPrisma.productionObject.create({ data: {
+      code: uid('obj_yard'), name: 'Пункт металлолома', type: 'SCRAPYARD', requiredProfessionCode: 'scrap_collector', requiredProfessionLevel: 0,
+      shiftDurationMinutes: 30, baseSalary: 50, baseProductionExp: 10,
+    } })
+    await testPrisma.productionEquipment.create({ data: { productionObjectId: yard.id, code: uid('eq'), name: 'Пресс', tier: 1, requiredToolTier: 1 } })
+    // Профессия есть, инструмента нет: сначала «Рабочий набор» в Госмагазине.
+    const toolStep = await getTutorial(userId) as { lesson: string; job?: { id: string; profession: { code: string } } }
+    expect(toolStep).toMatchObject({ lesson: 'tool', job: { id: yard.id, profession: { code: 'scrap_collector' } } })
+    const kit = await testPrisma.itemTemplate.findUniqueOrThrow({ where: { code: 'tool_work_basic' } })
+    await testPrisma.itemInstance.create({ data: {
+      templateId: kit.id, ownerId: character.id, durabilityCurrent: kit.durabilityMax, durabilityMax: kit.durabilityMax,
+      usesLeft: kit.usesMax, weight: kit.weight ?? 0, sourceType: 'GOVERNMENT',
+    } })
+    const workStep = await getTutorial(userId) as { lesson: string; job?: { id: string } }
+    expect(workStep).toMatchObject({ lesson: 'work', job: { id: toolStep.job!.id } })
+    // Смена идёт — ждём и забираем награду; урок закрывает только забранная смена.
+    const shift = await testPrisma.workShift.create({ data: {
+      characterId: character.id, productionObjectId: workStep.job!.id, professionCode: 'scrap_collector',
+      startedAt: new Date(), endsAt: new Date(Date.now() + 300_000), baseSalary: 100,
+    } })
+    expect(await getTutorial(userId)).toMatchObject({ lesson: 'claim', shift: { id: shift.id } })
+    await expect(finishTutorialAction(userId, 'complete')).rejects.toThrow('отработайте смену')
+    await testPrisma.workShift.update({ where: { id: shift.id }, data: { status: 'CLAIMED', claimedAt: new Date() } })
     expect(await getTutorial(userId)).toMatchObject({ lesson: 'finish', letterPending: false })
     expect(await letter()).toBe(0)
+    const beforeReward = await testPrisma.character.findUniqueOrThrow({ where: { id: character.id } })
 
     const results = await Promise.all([finishTutorialAction(userId, 'complete'), finishTutorialAction(userId, 'complete')])
     expect(results.every(result => result.completed && result.letterPending)).toBe(true)
     expect(await testPrisma.character.findUnique({ where: { id: character.id } }))
-      .toMatchObject({ money: character.money - 80 + 5000, dollars: character.dollars + 100 })
+      .toMatchObject({ money: beforeReward.money + 5000, dollars: beforeReward.dollars + 100 })
     expect(await testPrisma.currencyLog.count({ where: { characterId: character.id, reasonCode: 'TUTORIAL' } })).toBe(1)
     expect(await testPrisma.dollarLog.count({ where: { characterId: character.id, reason: 'TUTORIAL' } })).toBe(1)
     expect(await letter()).toBe(1)

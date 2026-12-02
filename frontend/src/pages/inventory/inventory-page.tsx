@@ -31,7 +31,7 @@ import { shopApi } from '../../shared/api/shop.api'
 import { ARMOR_SLOT_LABELS, QUALITY_LABELS, effectLabel, healLabel, type ItemInstance } from '../../shared/types/api.types'
 import { ApiError } from '../../shared/api/client'
 import { charactersApi } from '../../shared/api/characters.api'
-import { tutorialWeaponTab, useCityTutorial } from '../../widgets/city-tutorial/use-city-tutorial'
+import { ARMOR_INVENTORY_TAB, tutorialWeaponTab, useCityTutorial } from '../../widgets/city-tutorial/use-city-tutorial'
 import { instanceImage, itemBonusLines, itemHoverText } from '../../shared/lib/item-bonuses'
 import { formatArmor, itemDamageRange, itemHp } from '../../shared/lib/combat-hp'
 import { SPRITES } from '../../shared/ui/sprite'
@@ -152,10 +152,15 @@ export function InventoryPage() {
   const [tabKey, setTabKey] = useState<string>(weaponTab)
   useEffect(() => setTabKey(weaponTab), [weaponTab])
   const tutorial = useCityTutorial().data
-  const tutorialItem = tutorial?.weapon?.itemId
-  // Обучение: на чужой вкладке подсвечиваем вкладку с оружием урока.
-  const tutorialTab = (tutorial?.lesson === 'equip' || tutorial?.lesson === 'allocate') && tutorial.weapon
-    ? tutorialWeaponTab(tutorial.weapon.weaponType) : null
+  // Урок брони (Дима 02.12) идёт теми же шагами, что оружие: надеть и вложить очки.
+  const armorLesson = tutorial?.lesson === 'armor-equip' || tutorial?.lesson === 'armor-allocate'
+  const tutorialItem = armorLesson ? tutorial?.armor?.itemId : tutorial?.weapon?.itemId
+  const equipLesson = tutorial?.lesson === 'equip' || tutorial?.lesson === 'armor-equip'
+  const allocateLesson = tutorial?.lesson === 'allocate' || tutorial?.lesson === 'armor-allocate'
+  // Обучение: на чужой вкладке подсвечиваем вкладку с вещью урока.
+  const tutorialTab = armorLesson && tutorial?.armor?.armorSlot ? ARMOR_INVENTORY_TAB[tutorial.armor.armorSlot] ?? null
+    : (tutorial?.lesson === 'equip' || tutorial?.lesson === 'allocate') && tutorial.weapon
+      ? tutorialWeaponTab(tutorial.weapon.weaponType) : null
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const pocket = useBattleLoadout()
   const loadoutIds = pocket.ids
@@ -243,7 +248,7 @@ export function InventoryPage() {
   // №208 (Mayday 30.11): выставленное на рынок на складе не показываем — оно в «Моих лотах» рынка.
   const visible = items.filter(i => i.status !== 'DELETED' && i.status !== 'ON_MARKET' && (tab.match?.(i) ?? false)
     && (!i.isEquipped || (i.template.allocationMode === 'PLAYER' && ((i.freePoints ?? 0) > 0
-      || (tutorial?.lesson === 'allocate' && i.id === tutorialItem)))))
+      || (allocateLesson && i.id === tutorialItem)))))
   // №112 (Mayday 14.11): одинаковые вещи одной карточкой с количеством. Только показ —
   // в базе каждая вещь своя, действия карточки идут к первой из пачки.
   const cards = useMemo(() => {
@@ -307,7 +312,7 @@ export function InventoryPage() {
       </button>
       {summaryOpen && char && <GearSummaryDialog char={char} onClose={() => setSummaryOpen(false)} />}
       {setupItem && <ItemSetupDialog key={setupItem.id} item={setupItem} disabled={inBattle}
-        tutorial={tutorial?.lesson === 'allocate' && setupItem.id === tutorialItem}
+        tutorial={allocateLesson && setupItem.id === tutorialItem}
         onClose={() => setSetupId(null)} onMessage={showMsg} />}
 
       <nav className="inv-tabs" aria-label="Категории вещей">
@@ -382,7 +387,7 @@ export function InventoryPage() {
                             <div className="inv-card__actions">
                               <span className="inv-card__count">Очки: {item.freePoints} из {item.budget}</span>
                               <button type="button" className="inv-btn" disabled={inBattle} onClick={() => setSetupId(item.id)}
-                                data-tutorial-focus={tutorial?.lesson === 'allocate' && tutorialItem === item.id ? 'setup' : undefined}>
+                                data-tutorial-focus={allocateLesson && tutorialItem === item.id ? 'setup' : undefined}>
                                 <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                 <span>Настроить</span>
                               </button>
@@ -416,7 +421,7 @@ export function InventoryPage() {
                               <span className="inv-card__note">{t.type === 'TOOL' ? 'Берётся на смену сам' : 'Не надевается'}</span>
                             ) : (
                               <button type="button" className="inv-btn"
-                                data-tutorial-focus={tutorial?.lesson === 'equip' && tutorialItem === item.id ? 'equip' : undefined}
+                                data-tutorial-focus={equipLesson && tutorialItem === item.id ? 'equip' : undefined}
                                 disabled={inBattle || broken || tooLow || equipMut.isPending}
                                 title={broken ? 'Сломан — сначала починить' : tooLow ? `Нужен ${t.levelReq}-й уровень` : undefined}
                                 onClick={() => equipMut.mutate({ id: item.id })}>

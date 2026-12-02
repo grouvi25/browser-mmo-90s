@@ -15,7 +15,7 @@ import { ApiError } from '../../shared/api/client'
 import { SHOP_IMAGES, templateImageUrl } from '../../shared/assets/shop/shop-images'
 import { SPRITES } from '../../shared/ui/sprite'
 import { itemStatLines } from '../../shared/lib/item-stat-lines'
-import { tutorialWeaponTab, useCityTutorial } from '../../widgets/city-tutorial/use-city-tutorial'
+import { ARMOR_SHOP_TAB, tutorialWeaponTab, useCityTutorial } from '../../widgets/city-tutorial/use-city-tutorial'
 import { DogGoods } from '../locations/dog-goods'
 import './shop.css'
 
@@ -76,8 +76,12 @@ export function GovernmentShopPage() {
   // Обучение: оружие урока лежит в своём разделе, на чужом подсвечиваем вкладку.
   const tutorialCategory: Category | null = tutorial?.lesson === 'buy' && tutorial.weapon
     ? tutorialWeaponTab(tutorial.weapon.weaponType) === 'ranged' ? 'RANGED' : 'MELEE'
-    : null
+    : tutorial?.lesson === 'armor-buy' && tutorial.armor?.armorSlot
+      ? (ARMOR_SHOP_TAB[tutorial.armor.armorSlot] as Category | undefined) ?? null
+      : null
   const [profession, setProfession] = useState(params.get('profession') ?? 'ALL')
+  // Обучение (02.12, №215): инструмент для первой смены — раздел «Инструменты» и кнопка нужного набора.
+  const toolLesson = tutorial?.lesson === 'tool' ? tutorial.job : undefined
   const [level, setLevel] = useState<number | 'ALL'>('ALL')
   const [cart, setCart] = useState<string[]>([])
   const [cartOpen, setCartOpen] = useState(false)
@@ -155,6 +159,10 @@ export function GovernmentShopPage() {
   })
   // Под профессию нужен самый дешёвый подходящий: он и стоит первым.
   if (toolFilter) visible.sort((a, b) => (a.overridePrice ?? a.template.priceBase) - (b.overridePrice ?? b.template.priceBase))
+  // Инструмент урока: тот, что назвала работа, иначе самый дешёвый подходящий в разделе.
+  const tutorialToolId = toolLesson && category === 'TOOL'
+    ? (visible.find(item => item.template.name === toolLesson.toolName) ?? visible.find(item => !toolFilter || item.fits?.some(row => row.code === toolLesson.profession.code)) ?? visible[0])?.template.id
+    : undefined
 
   const cartItems = cart
     .map(id => items.find(i => i.template.id === id))
@@ -199,7 +207,8 @@ export function GovernmentShopPage() {
             key={tab.key}
             className={category === tab.key ? 'active' : ''}
             aria-current={category === tab.key}
-            data-tutorial-focus={tutorialCategory && tutorialCategory !== category && tab.key === tutorialCategory ? 'shop-tab' : undefined}
+            data-tutorial-focus={tutorialCategory && tutorialCategory !== category && tab.key === tutorialCategory ? 'shop-tab'
+              : toolLesson && category !== 'TOOL' && tab.key === 'TOOL' ? 'tools-tab' : undefined}
             onClick={() => setCategory(tab.key)}
           >
             <img className="gshop-frame" src={SPRITES['shop-tab-frame']} alt="" draggable={false} />
@@ -293,7 +302,8 @@ export function GovernmentShopPage() {
                     <div className="gshop-card-actions">
                       <button
                         className="gshop-btn"
-                        data-tutorial-focus={tutorial?.lesson === 'buy' && tutorial.weapon?.id === t.id ? 'buy' : undefined}
+                        data-tutorial-focus={(tutorial?.lesson === 'buy' && tutorial.weapon?.id === t.id) || (tutorial?.lesson === 'armor-buy' && tutorial.armor?.id === t.id) ? 'buy'
+                          : toolLesson && t.id === tutorialToolId ? 'buy-tool' : undefined}
                         disabled={buyMut.isPending || tooPoor || tooLow}
                         title={tooLow ? `Нужен ${t.levelReq}-й уровень` : tooPoor ? 'Не хватает денег' : undefined}
                         onClick={() => buyMut.mutate(t.id)}

@@ -2,7 +2,9 @@
 // одна подсказка — одно действие, подсказка стоит у нужной кнопки со
 // стрелкой, остальное затемнено. Уроки: купить оружие, надеть, вложить очки
 // в урон, свободные очки характеристик (если есть), первый бой с ботом
-// (Дима 26.11); потом письмо Бывалого.
+// (Дима 26.11); потом профессия в Училище и первая смена по ней (02.12,
+// предложение Caesar №215 — «новичку без живого общения не разобраться»);
+// потом письмо Бывалого.
 //
 // Нужную кнопку страница помечает data-tutorial-focus="<шаг>". Если на
 // странице такой нет, игрок не там: подсвечиваем кнопку места на площади
@@ -19,15 +21,26 @@ import './city-tutorial.css'
 
 type Lesson = NonNullable<TutorialProgress['lesson']>
 
-const scenes = new Set(['/', '/shop', '/inventory', '/stats', '/district/market', '/pvp'])
-// Характеристики не в счёте шагов: свободные очки есть не у всех новичков.
-const LESSONS: Lesson[] = ['buy', 'equip', 'allocate', 'fight']
+const scenes = new Set(['/', '/shop', '/inventory', '/stats', '/district/market', '/pvp', '/school', '/work', '/district/industrial'])
+// Характеристики и инструмент не в счёте шагов: очки и набор есть не у всех.
+const LESSONS: Lesson[] = ['buy', 'equip', 'allocate', 'fight', 'armor-buy', 'armor-equip', 'armor-allocate', 'fight2', 'level', 'profession', 'work', 'claim']
+/** После боя: подсказки ждут действий на других страницах — опрашиваем чаще. */
+const AFTER_FIGHT = new Set<Lesson>(['fight', 'fight2', 'level', 'profession', 'tool', 'work', 'claim'])
 const TITLES: Record<Lesson, string> = {
   buy: 'Купи оружие',
   equip: 'Надень оружие',
   allocate: 'Вложи очки в урон',
   stats: 'Характеристики',
   fight: 'Первый бой',
+  'armor-buy': 'Купи броню',
+  'armor-equip': 'Надень броню',
+  'armor-allocate': 'Вложи очки в броню',
+  fight2: 'Второй бой',
+  level: 'Второй уровень',
+  profession: 'Профессия',
+  tool: 'Инструмент',
+  work: 'Первая смена',
+  claim: 'Первая смена',
   finish: 'Готово',
   unavailable: 'Стартовое оружие',
 }
@@ -39,6 +52,15 @@ const PLACE: Record<Exclude<Lesson, 'unavailable' | 'finish'>, { path: string; n
   allocate: { path: '/inventory', nav: 'inventory' },
   stats: { path: '/stats', nav: 'skills' },
   fight: { path: '/pvp', nav: null },
+  'armor-buy': { path: '/shop', nav: 'shop' },
+  'armor-equip': { path: '/inventory', nav: 'inventory' },
+  'armor-allocate': { path: '/inventory', nav: 'inventory' },
+  fight2: { path: '/pvp', nav: null },
+  level: { path: '/pvp', nav: null },
+  profession: { path: '/school', nav: null },
+  tool: { path: '/shop', nav: null },
+  work: { path: '/work', nav: null },
+  claim: { path: '/work', nav: null },
 }
 
 interface Step { key: string; el: HTMLElement }
@@ -125,9 +147,15 @@ export function CityTutorialGuide() {
   }, [location.key, location.state])
   useEffect(() => { setIntro(!introSeen(userId)) }, [userId])
   // Бой идёт на своей странице, без подсказок. Вернулся в город — спросим,
-  // засчитан ли бой, иначе «Готово» ждало бы устаревания кэша.
-  const fightLesson = data?.lesson === 'fight'
-  useEffect(() => { if (fightLesson) void refetch() }, [location.pathname, fightLesson, refetch])
+  // засчитан ли бой, иначе «Готово» ждало бы устаревания кэша. То же после
+  // боя: профессию, набор и смену берут на других страницах.
+  const afterFight = !!data?.lesson && AFTER_FIGHT.has(data.lesson)
+  useEffect(() => { if (afterFight) void refetch() }, [location.pathname, afterFight, refetch])
+  useEffect(() => {
+    if (!afterFight) return
+    const timer = window.setInterval(() => { void refetch() }, 4000)
+    return () => window.clearInterval(timer)
+  }, [afterFight, refetch])
 
   const lesson = data?.lesson
   const shown = !!data?.active && !!lesson && !paused && scenes.has(location.pathname)
@@ -150,7 +178,7 @@ export function CityTutorialGuide() {
 
   if (intro && lesson === 'buy') {
     return <TourSpotlight target={null} title="Первые шаги" onClose={close}
-      text={'Соберись и проведи первый бой: купи оружие, возьми его в руку, вложи очки в урон и выйди против бота.'
+      text={'Соберись и проведи первый бой: купи оружие, возьми его в руку, вложи очки в урон и выйди против бота. Потом выучи профессию и отработай первую смену.'
         + (reward ? ` Бывалый даст за это ${reward.rubles.toLocaleString('ru-RU')} ₽ и ${reward.dollars} $.` : '')}>
       <button type="button" className="btn tour__action" autoFocus onClick={() => {
         try { localStorage.setItem(introKey(userId), '1') } catch { /* приватный режим: покажем ещё раз */ }
@@ -160,29 +188,49 @@ export function CityTutorialGuide() {
     </TourSpotlight>
   }
 
-  const name = weapon?.name ? `«${weapon.name}»` : 'оружия'
+  const armorStep = lesson === 'armor-buy' || lesson === 'armor-equip' || lesson === 'armor-allocate'
+  const thing = armorStep ? data?.armor : weapon
+  const name = thing?.name ? `«${thing.name}»` : armorStep ? 'брони' : 'оружия'
   const TEXT: Record<string, string> = {
     'nav-shop': 'Открой Гос магазин.',
     'nav-inventory': 'Открой Склад.',
     'nav-skills': 'Открой Центр подготовки.',
     'nav-center': 'Вернись на площадь: нажми «Центр».',
-    'shop-tab': 'Открой раздел с этим оружием.',
+    'shop-tab': armorStep ? 'Открой раздел с этой вещью.' : 'Открой раздел с этим оружием.',
     buy: `Нажми «Купить» у ${name}.`,
-    'inventory-tab': 'Открой раздел с оружием.',
+    'inventory-tab': armorStep ? 'Открой раздел с бронёй.' : 'Открой раздел с оружием.',
     equip: `Нажми «Надеть» у ${name}.`,
     setup: `Нажми «Настроить» у ${name}.`,
     'fill-damage': 'Нажми «Все очки в урон».',
     save: 'Нажми «Сохранить».',
+    'fill-stats': 'Нажми «Все очки в выносливость»: здоровья станет больше.',
     'stat-plus': 'Вложи свободные очки: нажимай «+» у Силы.',
     'stat-confirm': 'Нажми «Подтвердить».',
     'bots-tab': 'Выбери «Боты».',
     fight: 'Первый бот самый слабый. Нажми «В бой».',
     'fight-back': 'Бой уже идёт: вернись в него.',
+    learn: `Нажми «Купить профессию» у «${data?.profession?.name ?? 'профессии'}».`,
+    'tools-tab': 'Открой раздел «Инструменты».',
+    'buy-tool': `Купи ${data?.job?.toolName ? `«${data.job.toolName}»` : 'инструмент'}: без него на смену не пустят.`,
+    'work-start': `Нажми «Выйти» у «${data?.job?.name ?? 'работы'}».`,
+    'work-claim': 'Смена идёт несколько минут. Когда закончится, нажми «Забрать награду».',
   }
 
   if (lesson === 'unavailable') {
     return <TourSpotlight target={null} title={TITLES[lesson]} onClose={close}
       text="На витрине сейчас нет оружия для обучения. Продолжим, когда оно появится." />
+  }
+  if (lesson === 'armor-buy' && data?.armor?.canAfford === false) {
+    return <TourSpotlight target={null} title={TITLES[lesson]} step={counter} onClose={close}
+      text={`Не хватает рублей на ${name}. Сходи в бой и возвращайся.`} />
+  }
+  if (lesson === 'fight2') {
+    if (location.pathname === PLACE.fight2.path) return null
+    return <TourSpotlight target={null} title={TITLES[lesson]} step={counter} onClose={close}
+      text="Броня надета. Проверь её во втором бою с ботом: здоровья стало больше.">
+      <button type="button" className="btn tour__action" autoFocus
+        onClick={() => navigate('/pvp?opponent=bot')}>К ботам</button>
+    </TourSpotlight>
   }
   if (lesson === 'buy' && weapon?.canAfford === false) {
     return <TourSpotlight target={null} title={TITLES[lesson]} step={counter} onClose={close}
@@ -200,9 +248,52 @@ export function CityTutorialGuide() {
         onClick={() => navigate('/pvp?opponent=bot')}>К ботам</button>
     </TourSpotlight>
   }
+  const job = data?.job
+  if (lesson === 'level') {
+    const level = data?.level
+    if (location.pathname === PLACE.level.path) return null
+    return <TourSpotlight target={null} title={TITLES[lesson]} step={counter} onClose={close}
+      text={`Училище и Промзона открываются со ${level?.target ?? 2}-го боевого уровня: там профессия и работа за деньги.`
+        + (level ? ` Опыт ${level.exp.toLocaleString('ru-RU')} из ${level.needExp.toLocaleString('ru-RU')}, ещё несколько боёв с ботами.` : '')}>
+      <button type="button" className="btn tour__action" autoFocus onClick={() => navigate('/pvp?opponent=bot')}>К ботам</button>
+    </TourSpotlight>
+  }
+  if (lesson === 'profession') {
+    const profession = data?.profession
+    if (location.pathname === PLACE.profession.path) return null
+    return <TourSpotlight target={null} title={TITLES[lesson]} step={counter} onClose={close}
+      text={profession && !profession.canAfford
+        ? `Профессия стоит ${profession.price.toLocaleString('ru-RU')} ₽, пока не хватает. Продай лишнее на Складе или сходи в бой и возвращайся.`
+        : `Теперь ремесло: в Училище выучи профессию${profession ? ` «${profession.name}» за ${profession.price.toLocaleString('ru-RU')} ₽` : ''}. С ней можно работать за деньги и опыт.`}>
+      <button type="button" className="btn tour__action" autoFocus onClick={() => {
+        // Уровень мог вырасти только что: Училище закрыто по свежему уровню, не по старому кэшу.
+        void qc.invalidateQueries({ queryKey: ['character'] })
+        navigate('/school')
+      }}>В Училище</button>
+    </TourSpotlight>
+  }
+  if (lesson === 'tool') {
+    if (location.pathname === PLACE.tool.path) return null
+    return <TourSpotlight target={null} title={TITLES[lesson]} step={counter} onClose={close}
+      text={`Профессия есть. Для смены нужен инструмент${job?.toolName ? ` «${job.toolName}»` : ''}: он продаётся в Госмагазине.`}>
+      <button type="button" className="btn tour__action" autoFocus
+        onClick={() => navigate(`/shop?tab=tools${job ? `&profession=${job.profession.code}` : ''}`)}>В Госмагазин</button>
+    </TourSpotlight>
+  }
+  if (lesson === 'work' || lesson === 'claim') {
+    if (location.pathname === PLACE[lesson].path) return null
+    return <TourSpotlight target={null} title={TITLES[lesson]} step={counter} onClose={close}
+      text={lesson === 'claim' ? 'Смена идёт. Когда закончится, забери награду на экране работы.'
+        : `Всё готово к работе. Выйди на смену${job ? ` «${job.name}», она идёт ${job.minutes} мин` : ''}.`}>
+      <button type="button" className="btn tour__action" autoFocus onClick={() => {
+        void qc.invalidateQueries({ queryKey: ['character'] })
+        navigate('/work')
+      }}>К работе</button>
+    </TourSpotlight>
+  }
   if (lesson === 'finish') {
     return <TourSpotlight target={null} title={TITLES[lesson]} onClose={close}
-      text="Первый бой позади. Бывалый ждёт с письмом и наградой.">
+      text="Первая смена отработана. В расчётном листе видно, что она дала: деньги, опыт профессии и сырьё. Сырьё продают государству на Складе или игрокам на Рынке. Бывалый ждёт с письмом и наградой.">
       <button type="button" className="btn tour__action" autoFocus disabled={finish.isPending}
         onClick={() => finish.mutate()}>Завершить обучение</button>
       {finish.isError && <p role="alert">{finish.error.message}</p>}

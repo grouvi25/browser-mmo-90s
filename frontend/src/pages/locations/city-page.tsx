@@ -18,6 +18,7 @@ import { IncomingInvites } from '../stage3/clan-invites'
 import { ClanIconPicker } from '../stage3/clan-icon-upload'
 import '../stage3/stage3.css'
 import { SCENES } from '../../shared/ui/sprite'
+import { useCityTutorial } from '../../widgets/city-tutorial/use-city-tutorial'
 
 type Kind = 'hall' | 'school' | 'prison' | 'houses' | 'tsum' | 'berezka' | 'pets'
 const TITLES: Record<Kind, string> = { hall: 'Мэрия', school: 'Училище', prison: 'Тюрьма', houses: 'Дома бригад', tsum: 'ЦУМ', berezka: 'Берёзка', pets: 'Зоомагазин' }
@@ -72,11 +73,14 @@ function School() {
   // ресурсы продаются на рынке за доллары.
   const level2 = useCityAction(cityApi.buyLevel2)
   const usd = q.data?.level2Usd ?? 0
+  // Обучение (02.12, №215): после первого боя советуем профессию — подсказка у её кнопки.
+  const tutorial = useCityTutorial().data
+  const advised = tutorial?.lesson === 'profession' ? tutorial.profession?.code : undefined
   return <><p>Покупка открывает профессию. Уровни растут сами за работу и практику в Промзоне. За доллары можно открыть продажу ресурсов на рынке за доллары.</p>
     <QueryState loading={q.isLoading} error={q.isError} retry={q.refetch} /><Message error={action.error ?? level2.error} success={action.isSuccess || level2.isSuccess} />
     <div className="city-cards">{q.data?.items.map(p => <article className="city-card" key={p.code}><h2>{p.name}</h2>
       <p>{p.owned ? `Изучена · уровень ${p.level}${p.usdSales ? ' · продажа за $' : ''}` : `${p.price.toLocaleString('ru')} ₽`}</p>
-      <button className="btn" disabled={p.owned || action.isPending} onClick={() => action.mutate(p.code)}>{p.owned ? 'Изучено' : 'Купить профессию'}</button>
+      <button className="btn" data-tutorial-focus={advised === p.code && !p.owned ? 'learn' : undefined} disabled={p.owned || action.isPending} onClick={() => action.mutate(p.code)}>{p.owned ? 'Изучено' : 'Купить профессию'}</button>
       {p.owned && !p.usdSales && usd > 0 && (
         <button className="btn" disabled={level2.isPending}
           onClick={() => { if (window.confirm(`Открыть продажу ресурсов за доллары по профессии «${p.name}» за ${usd} $? Уровень профессии не меняется.`)) level2.mutate(p.code) }}>
