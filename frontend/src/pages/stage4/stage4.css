@@ -292,3 +292,17 @@
 .exchange__rates { margin: 0; padding-left: 18px; }
 .exchange__form { display: grid; gap: 8px; max-width: 360px; }
 .exchange__form label { display: grid; gap: 4px; }
+
+/* Билетик дня (Caesar №215). Карточка одного размера в обоих состояниях — ничего не прыгает. */
+.ticket__card {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  width: min(100%, 320px); min-height: 120px; margin: 8px 0 12px; padding: 12px;
+  background: repeating-linear-gradient(135deg, #f3e2c7 0 10px, #ecd6b4 10px 20px);
+  border: 2px dashed var(--border); border-radius: 6px; text-align: center;
+}
+.ticket__card.is-open { background: #fff6e2; border-style: solid; border-color: var(--gold); }
+.ticket__label { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-dim); }
+.ticket__cover { font-size: 28px; letter-spacing: 2px; color: #9c8a73; }
+.ticket__prize { font-size: 26px; color: var(--red); font-variant-numeric: tabular-nums; }
+.ticket__actions { min-height: 36px; }
+.ticket__odds { max-width: 360px; }

@@ -409,6 +409,26 @@ export const BalanceConfig = {
     antiSkillReductionPerLevel: 0.5,   // effectiveWSK = WSK - antiSkill × 0.5
   },
 
+  // --- Билетик дня (Caesar №215, 03.12) ---
+  // За заход: perDay в сутки (Москва), с подпиской perDayPremium. Приз — честный
+  // случайный выбор по весам: шанс = вес / сумма весов. RUB — рубли, USD —
+  // доллары, SUB_DAYS — дни подписки (прибавляются к остатку).
+  dailyTicket: {
+    perDay: 1,
+    perDayPremium: 2,
+    prizes: [
+      { kind: 'RUB', amount: 200, weight: 40 },
+      { kind: 'RUB', amount: 500, weight: 25 },
+      { kind: 'RUB', amount: 1000, weight: 12 },
+      { kind: 'RUB', amount: 3000, weight: 3 },
+      { kind: 'USD', amount: 5, weight: 10 },
+      { kind: 'USD', amount: 20, weight: 3 },
+      { kind: 'USD', amount: 50, weight: 1 },
+      { kind: 'SUB_DAYS', amount: 1, weight: 5 },
+      { kind: 'SUB_DAYS', amount: 3, weight: 1 },
+    ] as Array<{ kind: 'RUB' | 'USD' | 'SUB_DAYS'; amount: number; weight: number }>,
+  },
+
   // --- Рейтинг (Дима 29.11: «1 стат (5 оберега) это 0.3 рейта. И сюда всё
   // считаться должно. Упивы, шмот, улучшение шмота») ---
   // Очко = 1 стат, 5% оберега или мастерства, очко урона или брони вещи.

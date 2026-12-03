@@ -253,6 +253,7 @@ export function AppRouter() {
         <Route path="/premium/helpers" element={<Stage4Page section="helpers" />} />
         <Route path="/premium/exchange" element={<Stage4Page section="exchange" />} />
         <Route path="/premium/underground" element={<Stage4Page section="underground" />} />
+        <Route path="/premium/ticket" element={<Stage4Page section="ticket" />} />
         <Route path="/premium/referral" element={<Stage4Page section="referral" />} />
 
         <Route path="/shop" element={

@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { activeTabKey, locationMenu, type LocationTab } from '../../shared/lib/location-menus'
 import { housingApi } from '../../shared/api/housing.api'
 import { charactersApi } from '../../shared/api/characters.api'
+import { ticketsApi } from '../../shared/api/tickets.api'
 import { supportApi } from '../../shared/api/support.api'
 import { LOCATION_HINTS, LOCATION_LEVELS, levelGateApplies } from '../../shared/lib/location-levels'
 import { DESKTOP_INSTALLER, downloadDesktop, offerDesktop } from '../../shared/lib/desktop-app'
@@ -35,6 +36,10 @@ export function LocationTabs() {
   // Ответ поддержки — отметка на кнопке «Поддержка» (правка 29.10).
   const support = useQuery({ queryKey: ['support', 'unread'], queryFn: supportApi.unread, enabled: menu.key === 'center', refetchInterval: 60_000, retry: false })
   const supportNew = support.data?.count ?? 0
+  // Билетик дня (Caesar №215): пока не стёрт — отметка на «Чёрном рынке» и на вкладке.
+  const tickets = useQuery({ queryKey: ['tickets'], queryFn: ticketsApi.status, enabled: menu.key === 'center' || menu.key === 'black-market', staleTime: 60_000, retry: false })
+  const ticketsLeft = tickets.data?.left ?? 0
+  const badge = (key: string) => (key === 'support' && supportNew > 0) || ((key === 'black-market' || key === 'ticket') && ticketsLeft > 0)
   const gated = levelGateApplies(me.data)
   const lockOf = (key: string) => gated && menu.key === 'center' && (LOCATION_LEVELS[key]?.level ?? 0) > level ? LOCATION_LEVELS[key].level : null
   const hintOf = (key: string) => {
@@ -49,12 +54,13 @@ export function LocationTabs() {
       const lock = lockOf(item.key)
       return <button type="button" key={item.key}
         data-stage-nav={item.key} aria-current={active === item.key ? 'page' : undefined}
-        className={(active === item.key ? 'is-active' : '') + (item.key === 'support' && supportNew > 0 ? ' has-unread' : '') + (item.key === 'center' && menu.key !== 'center' ? ' is-center' : '') + (lock ? ' is-locked' : '')}
-        title={item.key === 'support' && supportNew > 0 ? 'Поддержка ответила' : hintOf(item.key)} aria-disabled={lock ? true : undefined}
+        className={(active === item.key ? 'is-active' : '') + (badge(item.key) ? ' has-unread' : '') + (item.key === 'center' && menu.key !== 'center' ? ' is-center' : '') + (lock ? ' is-locked' : '')}
+        title={item.key === 'support' && supportNew > 0 ? 'Поддержка ответила' : badge(item.key) ? 'Билетик дня ждёт' : hintOf(item.key)} aria-disabled={lock ? true : undefined}
         disabled={item === homeTab && back.isPending}
         onClick={() => lock ? undefined : item === homeTab ? back.mutate() : item === desktopTab ? downloadDesktop() : navigate(item.to)}>
         {item.label}{lock ? <small className="city-locations__lock"> · с {lock} ур.</small> : null}
-        {item.key === 'support' && supportNew > 0 ? <small className="city-locations__new"> · {supportNew}</small> : null}</button>
+        {item.key === 'support' && supportNew > 0 ? <small className="city-locations__new"> · {supportNew}</small> : null}
+        {item.key === 'black-market' && ticketsLeft > 0 ? <small className="city-locations__new"> · билетик</small> : null}</button>
     })}
   </nav>
 }

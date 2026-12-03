@@ -221,6 +221,7 @@ enum CurrencyLogReason {
   HOSPITAL // Травмпункт городской больницы (травмы v8, Дима 24.11)
   REANIMATION // Платное сокращение отлёжки в реанимации
   UNDERGROUND_SHOP // Подпольная лавка Чёрного рынка: бинокль
+  DAILY_TICKET // Билетик дня (Caesar №215)
   MARKET_ORDER_RESERVE // Скупка: деньги заявки в резерв (Дима 23.11)
   MARKET_ORDER_REFUND // Скупка: возврат остатка резерва при снятии или сроке
 }
@@ -757,6 +758,7 @@ model Character {
   home                 PlayerHome?
   supportTickets       SupportTicket[]
   premiumPurchases     PremiumPurchase[]
+  dailyTickets         DailyTicket[]
   chatMessages         ChatMessage[]
   /// Чёрный список чата (Дима 30.11): кого я не принимаю в личку и кто не принимает меня.
   chatBlocks           ChatBlock[]    @relation("ChatBlockOwner")
@@ -2616,6 +2618,7 @@ enum DollarReason {
   REFERRAL_PAYOUT // заявка на вывод реферальных на карту (возврат при отказе — с плюсом)
   TOPUP // покупка долларов картой или СБП (эквайринг)
   CLINIC // лечение в ЧМЦ (травмы v8, Дима 24.11)
+  DAILY_TICKET // билетик дня (Caesar №215)
 }
 
 enum MarketCurrency {
@@ -3142,4 +3145,21 @@ model ConsentLog {
 
   @@index([userId])
   @@map("consent_logs")
+}
+
+/// Билетик дня (Caesar №215, 03.12): за заход в игру — 1 в день, с подпиской 2.
+/// День московский; slot — номер билетика за этот день, уникальность не даёт стереть дважды.
+model DailyTicket {
+  id          String    @id @default(uuid())
+  characterId String    @map("character_id")
+  day         DateTime  @db.Date
+  slot        Int
+  prizeKind   String    @map("prize_kind")
+  amount      Int
+  createdAt   DateTime  @default(now()) @map("created_at")
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([characterId, day, slot])
+  @@index([characterId, day])
+  @@map("daily_tickets")
 }
