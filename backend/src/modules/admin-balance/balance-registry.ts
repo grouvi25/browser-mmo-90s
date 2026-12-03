@@ -720,6 +720,7 @@ export function balanceRegistry(): BalanceGroup[] {
           params: [
             p('strategy.premium.skillMultiplier', B.strategy.premium.skillMultiplier, 'ускорение роста навыков'),
             p('strategy.premium.helperSlots', B.strategy.premium.helperSlots, 'слотов под помощников'),
+            p('strategy.premium.renewDiscount', B.strategy.premium.renewDiscount, 'скидка на продление действующей подписки (0.05 = 5%)'),
             p('strategy.helper.efficiency', B.strategy.helper.efficiency, 'эффективность помощника'),
             p('strategy.helper.skillCap', B.strategy.helper.skillCap, 'потолок навыка помощника'),
             p('strategy.helper.dailyShiftCap', B.strategy.helper.dailyShiftCap, 'суточная норма помощника'),

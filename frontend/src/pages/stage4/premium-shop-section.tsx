@@ -57,6 +57,10 @@ export function PremiumShopSection() {
   const items = shop.data?.items ?? []
   const me = state.data
   const subscriptionLimits = shop.data?.subscriptionLimits
+  // Продление действующей подписки дешевле (Caesar №215). Та же формула, что на сервере.
+  const renewDiscount = shop.data?.renewDiscount ?? 0
+  const renewing = (item: PremiumProduct) => !!me?.isPremium && item.grantCode === 'SUBSCRIPTION_DAYS' && renewDiscount > 0
+  const priceOf = (item: PremiumProduct) => renewing(item) ? Math.max(1, Math.floor(item.priceDollars * (1 - renewDiscount))) : item.priceDollars
 
   return (
     <>
@@ -121,17 +125,21 @@ export function PremiumShopSection() {
                         </span>
                       )}
                     </div>
-                    <span className="s4-goods__price">{item.priceDollars > 0 ? `${fmt(item.priceDollars)} $` : '—'}</span>
+                    <span className="s4-goods__price">
+                      {item.priceDollars > 0 ? renewing(item)
+                        ? <><s className="s4-goods__old">{fmt(item.priceDollars)} $</s> {fmt(priceOf(item))} $ <small className="s4-goods__save">−{Math.round(renewDiscount * 100)}% за продление</small></>
+                        : `${fmt(item.priceDollars)} $` : '—'}
+                    </span>
                     {item.priceDollars > 0 && (confirm === item.code
                       ? <span className="s4-goods__confirm">
                           <button className="btn btn-primary btn-sm" disabled={buy.isPending} onClick={() => buy.mutate(item.code)}>
-                            {buy.isPending ? 'Покупаем…' : `Списать ${fmt(item.priceDollars)} $`}
+                            {buy.isPending ? 'Покупаем…' : `Списать ${fmt(priceOf(item))} $`}
                           </button>
                           <button className="btn btn-sm" disabled={buy.isPending} onClick={() => setConfirm(null)}>Отмена</button>
                         </span>
-                      : <button className="btn btn-sm" disabled={buy.isPending || (account.data?.dollars ?? 0) < item.priceDollars}
-                          title={(account.data?.dollars ?? 0) < item.priceDollars ? 'Не хватает долларов' : undefined}
-                          onClick={() => { buy.reset(); setConfirm(item.code) }}>Купить</button>)}
+                      : <button className="btn btn-sm" disabled={buy.isPending || (account.data?.dollars ?? 0) < priceOf(item)}
+                          title={(account.data?.dollars ?? 0) < priceOf(item) ? 'Не хватает долларов' : undefined}
+                          onClick={() => { buy.reset(); setConfirm(item.code) }}>{renewing(item) ? 'Продлить' : 'Купить'}</button>)}
                   </li>
                 ))}
               </ul>

@@ -126,6 +126,8 @@
 .s4-goods__body { display: grid; gap: 3px; }
 .s4-goods__body b { font-size: .95rem; }
 .s4-goods__price { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.s4-goods__old { font-weight: 400; color: var(--text-dim); }
+.s4-goods__save { display: block; font-weight: 400; color: var(--green); white-space: normal; }
 .s4-note-box {
   margin: 18px 0 0; padding: 11px 13px; font-size: 0.844rem;
   border: 1px solid oklch(62% .04 65); background: oklch(93% .03 75);

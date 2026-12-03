@@ -58,7 +58,8 @@ export const BalanceConfig = {
       wallNotesPerPlayer: 5,
     },
     clanObjects: { base: 2, perTerritory: 2 },
-    premium: { skillMultiplier: 1.5, dailyShiftCap: 16, helperSlots: 2, loadoutSlots: 4 },
+    // renewDiscount (Caesar №215, 03.12): продление действующей подписки дешевле на эту долю.
+    premium: { skillMultiplier: 1.5, dailyShiftCap: 16, helperSlots: 2, loadoutSlots: 4, renewDiscount: 0.05 },
     helper: { efficiency: 0.6, maxCount: 2, skillCap: 3, skillRate: 0.5, dailyShiftCap: 6, rentFirstRub: 2000, rentDays: 30, priceSecondUsd: 100 },
     battleSwap: { weaponCostPoints: 1, armorCostTurn: true },
   },

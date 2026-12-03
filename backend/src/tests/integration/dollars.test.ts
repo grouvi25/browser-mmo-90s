@@ -87,6 +87,20 @@ describe('игровые доллары', () => {
     expect(purchase.priceDollars).toBe(125)
   })
 
+  it('продление действующей подписки на 5% дешевле, срок прибавляется к остатку (Caesar №215)', async () => {
+    const buyer = await player('renew', 300)
+    await PremiumService.buy(buyer.id, 'prem_sub_30', randomUUID())
+    const first = await testPrisma.character.findUniqueOrThrow({ where: { id: buyer.id } })
+    const renewed = await PremiumService.buy(buyer.id, 'prem_sub_30', randomUUID())
+    // 125 × 0,95 = 118,75 → 118 $.
+    expect(renewed).toMatchObject({ renewal: true, priceDollars: 118, dollars: 300 - 125 - 118 })
+    const after = await testPrisma.character.findUniqueOrThrow({ where: { id: buyer.id } })
+    expect(after.premiumExpiresAt!.getTime() - first.premiumExpiresAt!.getTime()).toBe(30 * 24 * 3_600_000)
+    const prices = (await testPrisma.premiumPurchase.findMany({ where: { characterId: buyer.id }, orderBy: { createdAt: 'asc' } })).map(row => row.priceDollars)
+    expect(prices).toEqual([125, 118])
+    expect((await PremiumService.shop()).renewDiscount).toBe(0.05)
+  })
+
   it('не хватает долларов — ни списания, ни подписки', async () => {
     const buyer = await player('broke', 124)
     await expect(PremiumService.buy(buyer.id, 'prem_sub_30', randomUUID())).rejects.toMatchObject({ statusCode: 409 })

@@ -149,7 +149,7 @@ export interface PremiumProduct {
 
 export const premiumApi = {
   me: () => api.get<PremiumState>('/api/premium/me'),
-  shop: () => api.get<{ items: PremiumProduct[]; subscriptionLimits: { personalBase: number; perHelper: number } }>('/api/premium/shop'),
+  shop: () => api.get<{ items: PremiumProduct[]; renewDiscount?: number; subscriptionLimits: { personalBase: number; perHelper: number } }>('/api/premium/shop'),
   purchases: () =>
     api.get<{ items: { at: string; code: string; name: string; kind: string; priceRub: number; priceDollars: number; byAdmin: boolean }[] }>(
       '/api/premium/purchases'),

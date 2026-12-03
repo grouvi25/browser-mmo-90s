@@ -78,6 +78,13 @@ export function isPremiumActive(
   return character.premiumExpiresAt.getTime() > now.getTime()
 }
 
+/** Цена в долларах: продление действующей подписки — со скидкой renewDiscount. */
+export function subscriptionPrice(product: { grantCode: string; priceDollars: number }, active: boolean): number {
+  const discount = BalanceConfig.strategy.premium.renewDiscount ?? 0
+  if (!active || product.grantCode !== 'SUBSCRIPTION_DAYS' || discount <= 0) return product.priceDollars
+  return Math.max(1, Math.floor(product.priceDollars * (1 - discount)))
+}
+
 export const PremiumService = {
   /** Состояние подписки. Числа льгот приходят с сервера, а не зашиты в клиент. */
   async state(characterId: string) {
@@ -106,6 +113,8 @@ export const PremiumService = {
 
   /** Витрина. */
   async shop() {
+    // Продление действующей подписки дешевле (Caesar №215): доля скидки для экрана.
+    const renewDiscount = BalanceConfig.strategy.premium.renewDiscount ?? 0
     const items = await prisma.premiumProduct.findMany({
       where: { isActive: true },
       orderBy: { sortOrder: 'asc' },
@@ -113,6 +122,7 @@ export const PremiumService = {
     })
     return {
       items,
+      renewDiscount,
       subscriptionLimits: {
         personalBase: PREMIUM_BENEFITS.dailyShiftCap,
         perHelper: BalanceConfig.strategy.helper.dailyShiftCap,
@@ -148,11 +158,14 @@ export const PremiumService = {
       if (product.priceDollars <= 0) {
         throw new AppError(ErrorCode.PREM_PRODUCT_NOT_FOUND, 'Этот товар за доллары не продаётся', 409)
       }
+      const character = await tx.character.findUniqueOrThrow({ where: { id: characterId }, select: { isPremium: true, premiumExpiresAt: true } })
+      const price = subscriptionPrice(product, isPremiumActive(character))
+      const renewal = price < product.priceDollars
       const dollars = await DollarsService.debit(tx, {
-        characterId, amount: product.priceDollars, reason: 'PURCHASE', refId: product.id, note: product.name,
+        characterId, amount: price, reason: 'PURCHASE', refId: product.id, note: renewal ? `${product.name}, продление` : product.name,
       })
-      const granted = await this.grantIn(tx, { characterId, productCode, priceDollars: product.priceDollars })
-      return { ...granted, dollars }
+      const granted = await this.grantIn(tx, { characterId, productCode, priceDollars: price })
+      return { ...granted, dollars, priceDollars: price, renewal }
     } })
   },
 
