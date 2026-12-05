@@ -75,6 +75,9 @@ export interface SubmitActionOpts {
   blockZones?: BodyZone[]
   moveTo?: GridPosition
   targetParticipantId?: string
+  /** Переодевание в бою: одна вещь за раунд (Дима 05.12). */
+  swapWeapon?: { hand: AttackHand; itemInstanceId: string }
+  swapArmor?: { zone: BodyZone; itemInstanceId: string }
 }
 
 interface ActionResponse {
@@ -220,6 +223,10 @@ export const battlesApi = {
       blockZones: opts?.blockZones,
       moveTo: opts?.moveTo,
       targetParticipantId: opts?.targetParticipantId,
+      // Без этих полей выбранная замена до сервера не доходила вовсе
+      // (Дима 05.12: «выбрал шмот на замену, и все. ничего не происходит»).
+      swapWeapon: opts?.swapWeapon,
+      swapArmor: opts?.swapArmor,
     }),
 
   getBattle: (battleId: string) =>

@@ -122,6 +122,8 @@ export function DumpPage() {
       void qc.invalidateQueries({ queryKey: ['dump'] })
       void qc.invalidateQueries({ queryKey: ['resources'] })
       void qc.invalidateQueries({ queryKey: ['inventory'] })
+      // Премия за серию приходит рублями: деньги в шапке должны обновиться сразу.
+      if (data.streak?.reward) void qc.invalidateQueries({ queryKey: ['character', 'me'] })
     },
     onSettled: () => setDigging(null),
   })
