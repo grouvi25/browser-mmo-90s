@@ -572,6 +572,7 @@ export function balanceRegistry(): BalanceGroup[] {
             p('economy.market.listingFeeRate', B.economy.market.listingFeeRate, 'комиссия за выставление'),
             p('economy.market.listingFeeMin', B.economy.market.listingFeeMin, 'минимальная комиссия'),
             p('economy.market.saleTaxRate', B.economy.market.saleTaxRate, 'налог с продажи'),
+            p('economy.market.clanDiscountFromSeller', B.economy.market.clanDiscountFromSeller, 'скидку своей бригаде и союзнику платит продавец (иначе игра)'),
             p('economy.market.listingDurationHours', B.economy.market.listingDurationHours, 'сколько живёт лот'),
             p('economy.exchange.buyRate', B.economy.exchange.buyRate, 'обменник: рублей за покупку 1 $'),
             p('economy.exchange.sellRate', B.economy.exchange.sellRate, 'обменник: рублей за продажу 1 $'),

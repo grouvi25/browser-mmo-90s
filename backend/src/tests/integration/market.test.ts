@@ -1,5 +1,5 @@
 import{afterAll,beforeAll,beforeEach,describe,expect,it}from'vitest'
-import{cleanDatabase,testPrisma,uid}from'./helpers'
+import{cleanDatabase,paidClan,testPrisma,uid}from'./helpers'
 import{MarketService}from'../../modules/market/market.service'
 import{runMarketExpire}from'../../workers/market-expire.worker'
 import { pairFlowToday } from '../../modules/antiabuse/antiabuse.limits'
@@ -122,6 +122,18 @@ describe('MarketService E4',()=>{beforeAll(()=>testPrisma.$connect());beforeEach
     const after = await testPrisma.character.findUniqueOrThrow({ where: { id: plain.id } })
     expect(after.dollars).toBe(100 - 30)
   })
+ it('скидку своей бригаде платит игра: покупатель 900, продавцу 1000 минус налог (Mayday 03.12)',async()=>{
+  const seller=await character();const buyer=await character();const owned=await item(seller.id)
+  await testPrisma.character.update({where:{id:seller.id},data:{battleLevel:10}})
+  const clan=await paidClan(seller.id,uid('mkt-clan'),Math.random().toString(36).slice(2,6).toUpperCase())
+  await testPrisma.character.update({where:{id:buyer.id},data:{clanId:clan.id}})
+  const listing=(await MarketService.createItem(seller.id,owned.id,1000,'market-clan-create')).listing
+  const sale=await MarketService.buy(buyer.id,listing.id,'market-clan-buy')
+  expect(sale.payout).toBe(900)
+  expect((await testPrisma.character.findUniqueOrThrow({where:{id:buyer.id}})).money).toBe(4100)
+  expect((await testPrisma.character.findUniqueOrThrow({where:{id:seller.id}})).money).toBe(5900)
+  expect((await testPrisma.gameNotice.findFirstOrThrow({where:{characterId:seller.id}})).text).toContain('скидку оплатила игра')
+ })
  it('продавцу приходит строка о продаже: что, кто купил, сколько на руки; повтор не дублирует (обращение №74)',async()=>{
   const seller=await character();const buyer=await character();const res=await resource(seller.id,10)
   const {listing}=await MarketService.createResource(seller.id,res.id,4,1000,'market-notice-create')

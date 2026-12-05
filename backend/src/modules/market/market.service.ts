@@ -156,7 +156,9 @@ export const MarketService={
    const unit = listing.currency === 'USD' ? '$' : '₽'
    await tx.gameNotice.create({ data: {
     characterId: sellerId,
-    text: (`Ваш лот «${what}» купил ${buyer.nickname} за ${finalPrice.toLocaleString('ru-RU')} ${unit}, на руки ${payout.toLocaleString('ru-RU')} ${unit} после налога.`
+    text: (`Ваш лот «${what}» купил ${buyer.nickname} за ${finalPrice.toLocaleString('ru-RU')} ${unit}`
+      + (sellerGross > finalPrice ? ` со скидкой бригады, скидку оплатила игра, вам ${sellerGross.toLocaleString('ru-RU')} ${unit}` : '')
+      + `, на руки ${payout.toLocaleString('ru-RU')} ${unit} после налога.`
       + (remainingAmount ? ` В лоте осталось ${remainingAmount} шт.` : '')).slice(0, 300),
    } })
    if (marketClanId && marketShare > 0) await creditMarketShare(tx, marketClanId, marketShare)

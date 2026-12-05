@@ -58,7 +58,10 @@ export async function marketSaleAmounts(
   tx: Prisma.TransactionClient, quote: Awaited<ReturnType<typeof quoteMarketPurchase>>,
 ) {
   const { listing, relation, basePrice, finalPrice } = quote
-  const sellerGross = relation === 'ENEMY' ? basePrice : finalPrice
+  // Скидку своей бригаде (−10%) и союзнику (−5%) с 05.12 платит игра: продавец
+  // получает свою цену минус налог, а не скидку и налог поверх неё (Mayday 03.12).
+  // Наценка врагу (+25%) продавцу по-прежнему не идёт.
+  const sellerGross = relation === 'ENEMY' || !BalanceConfig.economy.market.clanDiscountFromSeller ? basePrice : finalPrice
   const sellerTaxRate = BalanceConfig.economy.market.saleTaxRate
   const ecoExpRate = BalanceConfig.economicExp.turnoverRate
   const [taxHistory, expHistory, market] = await Promise.all([
