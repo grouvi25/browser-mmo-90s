@@ -430,6 +430,8 @@ export const BalanceConfig = {
       { kind: 'SUB_DAYS', amount: 1, weight: 5 },
       { kind: 'SUB_DAYS', amount: 3, weight: 1 },
     ] as Array<{ kind: 'RUB' | 'USD' | 'SUB_DAYS'; amount: number; weight: number }>,
+    /** Дима 03.12: выигрыш долларов или подписки — строкой в общий чат от имени победителя. */
+    announceKinds: ['USD', 'SUB_DAYS'] as Array<'RUB' | 'USD' | 'SUB_DAYS'>,
   },
 
   // --- Лимит раундов (Дима 03.12: «лимит с осад снимем на замесы и осады,

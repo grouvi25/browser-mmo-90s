@@ -249,6 +249,23 @@ export const ChatService = {
     return { ok: true, line: lines[0], lines }
   },
 
+  /**
+   * Строка в общий чат от имени игрока по игровому событию (Дима 03.12:
+   * выигрыш в билетике). Без проверки темпа: игрок её не печатал. Замолчанному
+   * в чате не пишем.
+   */
+  async announce(characterId: string, body: string): Promise<ChatLine | null> {
+    const user = await prisma.character.findUnique({ where: { id: characterId }, select: { user: { select: { mutedUntil: true } } } })
+    if (!user || (user.user.mutedUntil && user.user.mutedUntil > new Date())) return null
+    const row = await prisma.chatMessage.create({
+      data: { channel: 'GLOBAL', scope: '', authorId: characterId, body: (normalizeBody(body) ?? body).slice(0, MAX_BODY) },
+      select: LINE_SELECT,
+    })
+    const line = toLine(row, null)
+    publish(chatRoom('GLOBAL', ''), 'chat:message', line)
+    return line
+  },
+
   /** Чёрный список: кого игрок не принимает в личку. */
   async blocks(ownerId: string) {
     const rows = await prisma.chatBlock.findMany({

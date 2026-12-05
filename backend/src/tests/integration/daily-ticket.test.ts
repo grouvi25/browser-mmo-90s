@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { randomUUID } from 'crypto'
 import { BalanceConfig } from '../../config/balance.config'
-import { DailyTicketService, drawPrize, moscowDay } from '../../modules/tickets/daily-ticket.service'
+import { DailyTicketService, ticketAnnouncement, drawPrize, moscowDay } from '../../modules/tickets/daily-ticket.service'
+import { ChatService } from '../../modules/chat/chat.service'
 import { cleanDatabase, testPrisma, uid } from './helpers'
 
 async function player(premiumDays = 0) {
@@ -23,6 +24,17 @@ describe('билетик дня', () => {
   beforeAll(async () => testPrisma.$connect())
   beforeEach(async () => cleanDatabase())
   afterAll(async () => testPrisma.$disconnect())
+
+  it('доллары и подписка — строкой в общий чат от победителя, рубли — нет (Дима 03.12)', async () => {
+    expect(ticketAnnouncement({ kind: 'USD', amount: 20 })).toBe('🎟 Выпало в билетике дня: 20 $!')
+    expect(ticketAnnouncement({ kind: 'SUB_DAYS', amount: 1 })).toBe('🎟 Выпало в билетике дня: 1 день подписки!')
+    expect(ticketAnnouncement({ kind: 'SUB_DAYS', amount: 3 })).toBe('🎟 Выпало в билетике дня: 3 дня подписки!')
+    expect(ticketAnnouncement({ kind: 'RUB', amount: 3000 })).toBeNull()
+    const c = await player()
+    const line = await ChatService.announce(c.id, ticketAnnouncement({ kind: 'USD', amount: 5 })!)
+    expect(line).toMatchObject({ body: '🎟 Выпало в билетике дня: 5 $!' })
+    expect(await testPrisma.chatMessage.count({ where: { channel: 'GLOBAL', authorId: c.id } })).toBe(1)
+  })
 
   it('без подписки один билетик в день: приз начисляется, второй — отказ, повтор ключа не даёт второго приза', async () => {
     const c = await player()

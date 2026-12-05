@@ -76,6 +76,17 @@ async function grantPrize(tx: Prisma.TransactionClient, characterId: string, pri
 const view = (row: { slot: number; prizeKind: string; amount: number; createdAt: Date }) =>
   ({ slot: row.slot, kind: row.prizeKind, amount: row.amount, at: row.createdAt })
 
+const days = (n: number) => n % 10 === 1 && n % 100 !== 11 ? 'день' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'дня' : 'дней'
+
+/** Строка для общего чата о выигрыше или null, если такой приз не объявляют. */
+export function ticketAnnouncement(ticket: { kind: string; amount: number }): string | null {
+  if (!(BalanceConfig.dailyTicket.announceKinds as string[]).includes(ticket.kind)) return null
+  const prize = ticket.kind === 'USD' ? `${ticket.amount} $`
+    : ticket.kind === 'SUB_DAYS' ? `${ticket.amount} ${days(ticket.amount)} подписки`
+    : `${ticket.amount.toLocaleString('ru-RU')} ₽`
+  return `🎟 Выпало в билетике дня: ${prize}!`
+}
+
 export const DailyTicketService = {
   /** Сколько билетиков сегодня, что уже выпало, шансы и когда новые. */
   async status(characterId: string) {
