@@ -36,6 +36,8 @@ export interface BattleParticipantProfile {
   secondaryRange: number
   /** Броня по зонам тела (HEAD, CHEST, RIGHT_ARM, LEFT_ARM, LEGS), Дима 17.11. */
   zoneArmor?: Partial<Record<string, number>>
+  /** Броня от выносливости: ложится на каждую зону сверх брони вещей (№219). */
+  endArmor?: number
   stats: { str: number; agi: number; rea: number; acc: number; end: number; luck: number; agr: number } | null
 }
 
@@ -59,6 +61,8 @@ export interface BattleWatchView {
   fighters: {
     participantId: string; side: number; hpCurrent: number; hpMax: number
     name: string; level: number; rating?: number | null; primaryHand: string | null; secondaryHand: string | null
+    zoneArmor?: Partial<Record<string, number>> | null; endArmor?: number
+    damageDealt?: number; damageReceived?: number
   }[]
 }
 

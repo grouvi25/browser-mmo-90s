@@ -31,7 +31,8 @@ export const ActionSchema = z.object({
   // действие: цена снимается с бюджета хода в normalizeTurn.
   swapWeapon: z.object({
     hand: z.enum(['LEFT_HAND', 'RIGHT_HAND']),
-    itemInstanceId: z.string().uuid(),
+    // 'FISTS' — убрать оружие из руки и бить рукой (№217).
+    itemInstanceId: z.union([z.string().uuid(), z.literal('FISTS')]),
   }).optional(),
   swapArmor: z.object({
     zone: ZoneEnum,

@@ -141,6 +141,28 @@ describe('массовые бои', () => {
     expect(await statusOf(b1.character.id)).not.toBe('IN_BATTLE')
   })
 
+  it('переодевание в групповом бою: берёт нож в руку, потом убирает и бьёт рукой (Дима 03.12)', async () => {
+    const a1 = await fighter('t-sw-a')
+    const b1 = await fighter('t-sw-b')
+    const knifeT = await testPrisma.itemTemplate.create({ data: { code: uid('knife'), name: 'Ножик', type: 'WEAPON', priceBase: 100, durabilityMax: 100, minDamage: 3, maxDamage: 6 } })
+    const knife = await testPrisma.itemInstance.create({ data: { templateId: knifeT.id, ownerId: a1.character.id, durabilityCurrent: 100, durabilityMax: 100, weight: 1, sourceType: 'DROP' } })
+
+    const made = await BattleService.createTeamBattle(a1.user.id, 1)
+    await BattleService.joinTeamBattle(b1.user.id, made.battleId, 2)
+    await BattleService.startTeamBattle(a1.user.id, made.battleId)
+    const guard = { action: 'attack', stance: 'defense4', blockZones: ['HEAD', 'CHEST', 'LEFT_ARM', 'LEGS'] }
+
+    await BattleService.submitAction(a1.user.id, made.battleId, { ...guard, swapWeapon: { hand: 'LEFT_HAND', itemInstanceId: knife.id } })
+    await BattleService.submitAction(b1.user.id, made.battleId, guard)
+    expect(await testPrisma.itemInstance.findUnique({ where: { id: knife.id }, select: { isEquipped: true, armorSlot: true } }))
+      .toEqual({ isEquipped: true, armorSlot: 'LEFT_HAND' })
+    expect(await testPrisma.battleTurn.count({ where: { battleId: made.battleId, action: 'CHANGE_WEAPON', logLine: { contains: 'Ножик' } } })).toBe(1)
+
+    await BattleService.submitAction(a1.user.id, made.battleId, { ...guard, swapWeapon: { hand: 'LEFT_HAND', itemInstanceId: 'FISTS' } })
+    await BattleService.submitAction(b1.user.id, made.battleId, guard)
+    expect((await testPrisma.itemInstance.findUnique({ where: { id: knife.id }, select: { isEquipped: true } }))?.isEquipped).toBe(false)
+  })
+
   it('не открывает лобби тому, кто уже дерётся', async () => {
     const a1 = await fighter('t-busy-a')
     const b1 = await fighter('t-busy-b')

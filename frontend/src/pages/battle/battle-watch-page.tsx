@@ -23,6 +23,9 @@ function secondsLeft(deadline?: number) {
   return `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
 }
 
+/** Зоны тела, как их считает бой (№219: зритель видит броню и раны). */
+const WATCH_ZONES: [string, string][] = [['HEAD', 'голова'], ['CHEST', 'грудь'], ['RIGHT_ARM', 'пр. рука'], ['LEFT_ARM', 'лев. рука'], ['LEGS', 'ноги']]
+
 function Fighter({ fighter, live }: {
   fighter: BattleWatchView['fighters'][number]
   live?: NonNullable<BattleWatchView['live']>['participants'][number]
@@ -30,6 +33,9 @@ function Fighter({ fighter, live }: {
   const hp = live?.hpCurrent ?? fighter.hpCurrent
   const hpMax = live?.hpMax ?? fighter.hpMax
   const out = live ? !live.isAlive || live.isSurrendered : hp <= 0
+  const wounds = WATCH_ZONES.filter(([key]) => (live?.wounds?.[key] ?? 0) > 0).map(([key, label]) => `${label} ${live?.wounds?.[key]}`)
+  const dealt = live?.damageDealt ?? fighter.damageDealt ?? 0
+  const taken = live?.damageReceived ?? fighter.damageReceived ?? 0
   return (
     <li className={'bwatch-fighter' + (out ? ' is-out' : '')}>
       <span className="bwatch-fighter__who">
@@ -40,6 +46,14 @@ function Fighter({ fighter, live }: {
       {(fighter.primaryHand || fighter.secondaryHand) && (
         <small className="bwatch-fighter__gear">{[fighter.primaryHand, fighter.secondaryHand].filter(Boolean).join(' и ')}</small>
       )}
+      {fighter.zoneArmor && (
+        <small className="bwatch-fighter__gear">
+          Броня: {WATCH_ZONES.map(([key, label]) => `${label} ${fighter.zoneArmor?.[key] ?? 0}`).join(', ')}
+          {!!fighter.endArmor && <>; от выносливости +{fighter.endArmor} на каждую</>}
+        </small>
+      )}
+      {wounds.length > 0 && <small className="bwatch-fighter__gear">Раны: {wounds.join(', ')}</small>}
+      <small className="bwatch-fighter__gear">Нанёс {dealt}, получил {taken}</small>
     </li>
   )
 }
@@ -89,7 +103,7 @@ export function BattleWatchPage() {
     <section className="bwatch">
       <header className="bwatch-head">
         <b>{running ? 'Бой идёт' : 'Бой окончен'}</b>
-        <span>Раунд {round} / {battle.maxRounds}</span>
+        <span>Раунд {round}{battle.type === 'PVE_BOT' || battle.type === 'PVP_DUEL' ? ` / ${battle.maxRounds}` : ''}</span>
         {clock && <span>до конца хода {clock}</span>}
         {!running && <span>{winners.length ? `Победа: ${winners.join(', ')}` : 'Ничья'}</span>}
         {back}

@@ -20,10 +20,18 @@ export interface SwapPlan {
   armor?: { zone: BodyZone; itemInstanceId: string }
 }
 
-/** Слоты брони, которые ложатся на боевые зоны. */
+/** Вместо оружия — пустая рука (№217: снять стрелковое и бить рукой). */
+export const SWAP_FISTS = 'FISTS'
+
+/** На какую боевую зону ложится слот брони (как ZONE_ARMOR_SLOTS на сервере). */
 const ARMOR_ZONE: Partial<Record<string, BodyZone>> = {
-  HEAD: 'HEAD', CHEST: 'CHEST', LEGS: 'LEGS', GLOVES: 'LEFT_ARM',
+  HEAD: 'HEAD', CHEST: 'CHEST', BACK: 'CHEST', BELT: 'CHEST',
+  GLOVES: 'LEFT_ARM', HANDS: 'LEFT_ARM', LEGS: 'LEGS', FEET: 'LEGS',
 }
+const HAND_LABEL: Record<AttackHand, string> = { LEFT_HAND: 'левую руку', RIGHT_HAND: 'правую руку' }
+
+/** Слот вещи: у надетой — куда надета, у лежащей в сумке — слот её шаблона. */
+const slotOf = (item: ItemInstance) => item.armorSlot ?? item.template.armorSlot ?? ''
 
 export function BattleSwap({
   inventory, plan, canAct, open, onOpenChange, onChange,
@@ -36,11 +44,14 @@ export function BattleSwap({
   onOpenChange?: (open: boolean) => void
   onChange: (plan: SwapPlan) => void
 }) {
-  const weapons = inventory.filter(item => item.template.type === 'WEAPON' && !item.isEquipped)
+  const usable = (item: ItemInstance) => item.status !== 'BROKEN' && item.status !== 'DELETED' && item.durabilityCurrent > 0
+  const weapons = inventory.filter(item => item.template.type === 'WEAPON' && !item.isEquipped && usable(item))
+  const held = (hand: AttackHand) => inventory.find(item => item.isEquipped && item.template.type === 'WEAPON' && item.armorSlot === hand)
   const armor = inventory.filter(item =>
-    item.template.type === 'ARMOR' && !item.isEquipped
-    && item.armorSlot && ARMOR_ZONE[item.armorSlot])
+    item.template.type === 'ARMOR' && !item.isEquipped && usable(item) && ARMOR_ZONE[slotOf(item)])
   const picked = (plan.weapon ? 1 : 0) + (plan.armor ? 1 : 0)
+  const hand = plan.weapon?.hand ?? 'LEFT_HAND'
+  const inHand = held(hand)
 
   return (
     <section className="battle-disclosure battle-swap-block">
@@ -67,18 +78,32 @@ export function BattleSwap({
           </p>
 
           <label className="battle-swap__row">
-            <span><Repeat size={12} /> Оружие в левую руку</span>
+            <span><Repeat size={12} /> Рука</span>
+            <select
+              value={hand}
+              disabled={!canAct}
+              onChange={event => {
+                const next = event.target.value as AttackHand
+                onChange({ ...plan, weapon: plan.weapon ? { ...plan.weapon, hand: next } : undefined })
+              }}
+            >
+              <option value="LEFT_HAND">Левая{held('LEFT_HAND') ? ` · ${held('LEFT_HAND')!.template.name}` : ' · пусто'}</option>
+              <option value="RIGHT_HAND">Правая{held('RIGHT_HAND') ? ` · ${held('RIGHT_HAND')!.template.name}` : ' · пусто'}</option>
+            </select>
+          </label>
+
+          <label className="battle-swap__row">
+            <span><Repeat size={12} /> Оружие в {HAND_LABEL[hand]}</span>
             <select
               value={plan.weapon?.itemInstanceId ?? ''}
-              disabled={!canAct || weapons.length === 0}
+              disabled={!canAct || (weapons.length === 0 && !inHand)}
               onChange={event => onChange({
                 ...plan,
-                weapon: event.target.value
-                  ? { hand: 'LEFT_HAND', itemInstanceId: event.target.value }
-                  : undefined,
+                weapon: event.target.value ? { hand, itemInstanceId: event.target.value } : undefined,
               })}
             >
               <option value="">не менять</option>
+              {inHand && <option value={SWAP_FISTS}>убрать {inHand.template.name}, бить рукой</option>}
               {weapons.map(item => (
                 <option key={item.id} value={item.id}>{item.template.name}</option>
               ))}
@@ -92,24 +117,20 @@ export function BattleSwap({
               disabled={!canAct || armor.length === 0}
               onChange={event => {
                 const item = armor.find(x => x.id === event.target.value)
-                onChange({
-                  ...plan,
-                  armor: item && item.armorSlot
-                    ? { zone: ARMOR_ZONE[item.armorSlot]!, itemInstanceId: item.id }
-                    : undefined,
-                })
+                const zone = item ? ARMOR_ZONE[slotOf(item)] : undefined
+                onChange({ ...plan, armor: item && zone ? { zone, itemInstanceId: item.id } : undefined })
               }}
             >
               <option value="">не менять</option>
               {armor.map(item => (
                 <option key={item.id} value={item.id}>
-                  {item.template.name} · {ZONE_LABEL[ARMOR_ZONE[item.armorSlot!]!]}
+                  {item.template.name} · {ZONE_LABEL[ARMOR_ZONE[slotOf(item)]!]}
                 </option>
               ))}
             </select>
           </label>
 
-          {weapons.length === 0 && armor.length === 0 && (
+          {weapons.length === 0 && armor.length === 0 && !held('LEFT_HAND') && !held('RIGHT_HAND') && (
             <p className="battle-swap__hint">В сумке нет ничего, во что можно переодеться.</p>
           )}
 

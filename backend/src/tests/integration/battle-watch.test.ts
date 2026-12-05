@@ -61,9 +61,12 @@ describe('Просмотр боя', () => {
     expect(body.live.roundNumber).toBe(3)
     expect(body.live.participants[0]).toMatchObject({ hpCurrent: 70, position: { x: 2, y: 3 } })
     expect(body.fighters).toHaveLength(2)
-    for (const secret of ['pendingTurn', 'pendingAction', 'attackZones', 'blockZones', 'secret-pocket', 'secret-weapon', 'characterId', 'wounds']) {
+    for (const secret of ['pendingTurn', 'pendingAction', 'attackZones', 'blockZones', 'secret-pocket', 'secret-weapon', 'characterId']) {
       expect(res.body).not.toContain(secret)
     }
+    // №219: раны, броня по зонам и броня от выносливости видны зрителю, как сопернику.
+    expect(body.live.participants.find((p: { wounds?: object }) => Object.keys(p.wounds ?? {}).length)?.wounds).toEqual({ HEAD: 2 })
+    expect(body.fighters[0]).toMatchObject({ zoneArmor: expect.any(Object), endArmor: expect.any(Number) })
   })
 
   it('обычный запрос боя чужому по-прежнему закрыт', async () => {

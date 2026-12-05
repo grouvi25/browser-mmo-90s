@@ -33,6 +33,8 @@ export const ZONE_ARMOR_SLOTS: Record<BodyZone, ArmorSlot[]> = {
 // Стойки хода: сколько ударов и блоков допускается (фидбэк заказчика).
 export type Stance = 'attack2' | 'mixed' | 'defense4'
 export type AttackHand = 'LEFT_HAND' | 'RIGHT_HAND'
+/** Вместо оружия — пустая рука (№217: снять стрелковое и бить рукой). */
+export const SWAP_FISTS = 'FISTS'
 
 /** Сколько блоков принимает одна зона. Второй держит удачный удар. */
 export const MAX_BLOCKS_PER_ZONE = 2

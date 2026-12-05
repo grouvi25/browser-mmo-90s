@@ -31,7 +31,7 @@ import {
 } from './battle.formulas'
 import { decayedAlcohol, intoxicationModifiers } from '../bars/bars.formulas'
 import { pairBattlesToday, repeatBattleCoeff } from '../antiabuse/antiabuse.limits'
-import {
+import { SWAP_FISTS,
   armorOfZone,
   BODY_ARMOR_SLOTS,
   BODY_ZONES,
@@ -744,35 +744,81 @@ async function applyTurnSwaps(
   const notes: string[] = []
 
   if (turn.swapWeapon) {
-    const item = await ItemsRepository.findInstanceById(turn.swapWeapon.itemInstanceId)
-    if (!item || item.ownerId !== characterId || item.template.type !== 'WEAPON') {
-      throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Оружие недоступно', 400)
+    const { hand, itemInstanceId } = turn.swapWeapon
+    const other: AttackHand = hand === 'LEFT_HAND' ? 'RIGHT_HAND' : 'LEFT_HAND'
+    const forget = (h: AttackHand) => {
+      if (h === 'LEFT_HAND') { part.leftWeaponInstanceId = undefined; part.weaponInstanceId = undefined } else part.rightWeaponInstanceId = undefined
     }
-    await ItemsRepository.equip(item.id, turn.swapWeapon.hand)
-    if (turn.swapWeapon.hand === 'LEFT_HAND') {
-      if (part.rightWeaponInstanceId === item.id) part.rightWeaponInstanceId = undefined
-      part.leftWeaponInstanceId = item.id
-      part.weaponInstanceId = item.id
-    } else {
-      if (part.leftWeaponInstanceId === item.id || part.weaponInstanceId === item.id) {
-        part.leftWeaponInstanceId = undefined
-        part.weaponInstanceId = undefined
+    const occupied = await ItemsRepository.findEquippedBySlot(characterId, hand)
+    if (itemInstanceId === SWAP_FISTS) {
+      // №217: убрать оружие и бить рукой — стрелковое снимают, чтобы драться врукопашную.
+      if (occupied && occupied.template.type === 'WEAPON') {
+        await ItemsRepository.unequip(occupied.id)
+        notes.push(`Убрал оружие: ${occupied.template.name}, бьёт рукой`)
       }
-      part.rightWeaponInstanceId = item.id
+      if (occupied && isTwoHanded(occupied.template)) forget(other)
+      forget(hand)
+    } else {
+      const item = await ItemsRepository.findInstanceById(itemInstanceId)
+      if (!item || item.ownerId !== characterId || item.template.type !== 'WEAPON' || item.status === 'BROKEN' || item.status === 'DELETED') {
+        throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Оружие недоступно', 400)
+      }
+      // Рука занята — прежнее оружие уходит в сумку, иначе в одной руке оказалось бы два.
+      if (occupied && occupied.id !== item.id) await ItemsRepository.unequip(occupied.id)
+      const otherHeld = await ItemsRepository.findEquippedBySlot(characterId, other)
+      if (otherHeld && (otherHeld.id === item.id || isTwoHanded(item.template) || isTwoHanded(otherHeld.template))) {
+        if (otherHeld.id !== item.id) await ItemsRepository.unequip(otherHeld.id)
+        forget(other)
+      }
+      await ItemsRepository.equip(item.id, hand)
+      if (hand === 'LEFT_HAND') {
+        part.leftWeaponInstanceId = item.id
+        part.weaponInstanceId = item.id
+      } else {
+        part.rightWeaponInstanceId = item.id
+      }
+      notes.push(`Сменил оружие: ${item.template.name}`)
     }
-    notes.push(`Сменил оружие: ${item.template.name}`)
   }
 
   if (turn.swapArmor) {
     const item = await ItemsRepository.findInstanceById(turn.swapArmor.itemInstanceId)
-    if (!item || item.ownerId !== characterId || item.template.type !== 'ARMOR' || !item.template.armorSlot) {
+    const slot = item?.template.armorSlot
+    if (!item || item.ownerId !== characterId || item.template.type !== 'ARMOR' || !slot || item.status === 'BROKEN' || item.status === 'DELETED') {
       throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Броня недоступна', 400)
     }
-    await ItemsRepository.equip(item.id, item.template.armorSlot)
+    const occupied = await ItemsRepository.findEquippedBySlot(characterId, slot)
+    if (occupied && occupied.id !== item.id) await ItemsRepository.unequip(occupied.id)
+    await ItemsRepository.equip(item.id, slot)
     notes.push(`Сменил броню: ${item.template.name}`)
   }
 
   return notes
+}
+
+/**
+ * Переодевание в дуэли и групповом бою (Дима 03.12: «в бою переодеться
+ * нельзя, кнопка есть, а не работает»). Ход с переодеванием ждёт конца
+ * раунда, и раньше раунд эти поля не читал: очко хода снималось, а вещи
+ * оставались прежними. Теперь смена применяется в начале раунда, до того
+ * как бой загрузит оружие и броню, и пишется в журнал.
+ */
+async function applyPendingSwaps(battleId: string, roundNumber: number, part: LiveParticipant, characterId: string, utilityUsed: boolean) {
+  const turn = part.pendingTurn
+  if (utilityUsed || !turn || (!turn.swapWeapon && !turn.swapArmor)) return
+  let notes: string[]
+  try {
+    notes = await applyTurnSwaps(characterId, part, turn)
+  } catch (err) {
+    logger.warn({ battleId, characterId, err }, 'battle swap skipped')
+    return
+  }
+  for (const note of notes) {
+    await prisma.battleTurn.create({ data: {
+      battleId, roundNumber, actorCharId: characterId, action: 'CHANGE_WEAPON' as BattleAction,
+      hit: false, dodge: false, block: false, crit: false, rawDamage: 0, finalDamage: 0, logLine: note,
+    } })
+  }
 }
 
 /** Кто дерётся: имя, уровень и оружие бойца или бота — для экрана боя и для зрителя. */
@@ -788,6 +834,7 @@ function loadParticipantProfiles(participants: { id: string; characterId: string
           battleLevel: true,
           activeEffects: true,
           stats: { select: { str: true, agi: true, rea: true, acc: true, end: true, luck: true, agr: true } },
+          pets: true,
           items: {
             where: { isEquipped: true, status: { not: 'DELETED' }, template: { type: 'WEAPON' } },
             select: { armorSlot: true, template: { select: { name: true, code: true, weaponType: true, maxRange: true } } },
@@ -811,8 +858,16 @@ function loadParticipantProfiles(participants: { id: string; characterId: string
         worn.filter(item => item.template.type === 'WEAPON'),
       )
       const zoneArmor = Object.fromEntries(BODY_ZONES.map(zone => [zone, Math.round(armorOfZone(armorList, zone))]))
+      // Обращение №219 и осада 03.12: половина выносливости ложится бронёй на
+      // каждую зону, и её не было видно. Выносливость та же, что берёт бой:
+      // своя, с вещей, собаки и бафов.
+      const end = character?.stats
+        ? withEffectStats(withGearStats(withPetBonus(character.stats, character.pets), gearOf(worn.filter(item => item.status !== 'BROKEN' && item.status !== 'CONSUMED'))), buffTotals(parseActiveEffects(character.activeEffects))).end
+        : 0
+      const endArmor = Math.round(calcArmorFlat(0, end))
       return {
         zoneArmor,
+        endArmor,
         participantId: participant.id,
         name: character?.nickname ?? 'Боец',
         level: character?.battleLevel ?? 0,
@@ -852,6 +907,7 @@ function loadParticipantProfiles(participants: { id: string; characterId: string
     const botFallbackArmor = typeof botStatsRaw.armor === 'number' ? botStatsRaw.armor : 2
     return {
       zoneArmor: Object.fromEntries(BODY_ZONES.map(zone => [zone, Math.round(botArmorOfZone(equipment, zone, botFallbackArmor))])),
+      endArmor: Math.round(calcArmorFlat(0, typeof botStatsRaw.end === 'number' ? botStatsRaw.end : 0)),
       participantId: participant.id,
       name: bot?.name ?? 'Противник',
       level: bot?.battleLevel ?? 0,
@@ -1501,7 +1557,7 @@ export const BattleService = {
     const profiles = await loadParticipantProfiles(battle.participants)
     return {
       battle: {
-        id: battle.id, type: battle.type, status: battle.status, roundCount: battle.roundCount, maxRounds: battle.maxRounds,
+        id: battle.id, type: battle.type, status: battle.status, roundCount: battle.roundCount, maxRounds: battle.type === 'PVE_BOT' || battle.type === 'PVP_DUEL' ? BalanceConfig.battleRounds.duel : BalanceConfig.battleRounds.team,
         startedAt: battle.startedAt, finishedAt: battle.finishedAt,
         winnerSide: battle.participants.find(p => p.id === battle.winnerParticipantId)?.side ?? null,
         scene: await battleScene(battleId),
@@ -1513,6 +1569,7 @@ export const BattleService = {
           participantId: p.participantId, side: p.side, hpCurrent: p.hpCurrent, hpMax: p.hpMax,
           isAlive: p.isAlive, isSurrendered: p.isSurrendered, hasActedThisRound: p.hasActedThisRound,
           damageDealt: p.damageDealt, damageReceived: p.damageReceived, position: p.position,
+          wounds: p.wounds ?? {},
           helper: companion(p.helper), dog: companion(p.dog),
         })),
       },
@@ -1521,6 +1578,8 @@ export const BattleService = {
         return {
           participantId: p.id, side: p.side, hpCurrent: p.hpCurrent, hpMax: p.hpMax,
           name: who?.name ?? 'Боец', level: who?.level ?? 0, rating: who?.rating ?? null, primaryHand: who?.primaryHand ?? null, secondaryHand: who?.secondaryHand ?? null,
+          zoneArmor: who?.zoneArmor ?? null, endArmor: who?.endArmor ?? 0,
+          damageDealt: p.damageDealt, damageReceived: p.damageReceived,
         }
       }),
     }
@@ -2183,7 +2242,7 @@ export const BattleService = {
     // Зональный износ брони — ломается то, во что бьют
     await applyZonalArmorWear(equippedArmor, botHitZonesOnPlayer)
 
-    const battleOver = !playerPart.isAlive || !botPart.isAlive || roundNumber >= 30
+    const battleOver = !playerPart.isAlive || !botPart.isAlive || roundNumber >= BalanceConfig.battleRounds.duel
 
     const turnRecords = turns.map(t => ({
       battleId, roundNumber,
@@ -2430,6 +2489,7 @@ export const BattleService = {
       if (!char?.stats) continue
       tickBattleEffects(state, part, char)
       const utilityUsed = await applyPendingUtility(state, part, char)
+      await applyPendingSwaps(battleId, state.roundNumber, part, char.id, utilityUsed)
       const [leftHeld, rightHeld] = await Promise.all([
         part.leftWeaponInstanceId || part.weaponInstanceId
           ? ItemsRepository.findInstanceById(part.leftWeaponInstanceId ?? part.weaponInstanceId!)
@@ -2771,6 +2831,8 @@ export const BattleService = {
     tickBattleEffects(state, part2, char2)
     const utility1 = await applyPendingUtility(state, part1, char1)
     const utility2 = await applyPendingUtility(state, part2, char2)
+    await applyPendingSwaps(battleId, state.roundNumber, part1, char1.id, utility1)
+    await applyPendingSwaps(battleId, state.roundNumber, part2, char2.id, utility2)
 
     const [held1Left, held1Right, held2Left, held2Right] = await Promise.all([
       part1.leftWeaponInstanceId || part1.weaponInstanceId ? ItemsRepository.findInstanceById(part1.leftWeaponInstanceId ?? part1.weaponInstanceId!) : Promise.resolve(null),
@@ -2970,7 +3032,7 @@ export const BattleService = {
 
     const p1Dead = !part1.isAlive
     const p2Dead = !part2.isAlive
-    const battleOver = p1Dead || p2Dead || roundNumber >= 30
+    const battleOver = p1Dead || p2Dead || roundNumber >= BalanceConfig.battleRounds.duel
 
     if (battleOver) {
       state.status = 'finishing'

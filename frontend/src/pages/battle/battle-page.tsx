@@ -331,6 +331,9 @@ export function BattlePage() {
   })
   const { data: items = [] } = useQuery({
     queryKey: ['inventory'], queryFn: () => inventoryApi.getItems(), enabled: isValid && !!char,
+    // Переодевание в дуэли и групповом бою срабатывает в конце раунда: сумка
+    // подтягивается сама, чтобы в списке было то, что сейчас в руках.
+    refetchInterval: battleOver ? false : 10_000,
   })
   const { data: battleData, dataUpdatedAt } = useQuery({
     queryKey: ['battle', battleId],
@@ -509,7 +512,9 @@ export function BattlePage() {
   // Свой ход сделан — до конца раунда кнопки хода неактивны (Дима, №56):
   // сервер всё равно отклонит второй ход, а нажатая впустую кнопка путает.
   const turnDone = !!pPart?.hasActedThisRound
-  const canAct = !battleOver && !actionMut.isPending && !turnDone && !pPart?.frozen
+  // Caesar 03.12: погибший в групповом бою видел активные кнопки хода. Выбыл — только смотрит.
+  const fallen = !!pPart && (!pPart.isAlive || !!pPart.isSurrendered)
+  const canAct = !battleOver && !actionMut.isPending && !turnDone && !pPart?.frozen && !fallen
   const targetInRange = playerRange == null || currentDistance <= playerRange
   const outOfRangeHands = ([['LEFT_HAND', playerProfile?.primaryRange ?? playerRange ?? 1], ['RIGHT_HAND', playerProfile?.secondaryRange ?? 1]] as const)
     .filter(([, range]) => currentDistance > range).map(([hand]) => hand)
@@ -734,7 +739,7 @@ export function BattlePage() {
           <span className="battle-desk__timer">{timerText}</span>
           <b className="m-battle__round">Раунд {currentRound} / 30</b>
           <span className={'m-battle__status' + (actionMut.isPending ? ' is-pending' : '')}>
-            {actionMut.isPending ? 'Ход отправляется…' : pPart?.frozen ? 'Вы замёрзли до конца боя' : pPart?.hasActedThisRound ? 'Ждём противника' : 'Ваш ход'}
+            {actionMut.isPending ? 'Ход отправляется…' : fallen ? 'Вы выбыли, бой идёт без вас' : pPart?.frozen ? 'Вы замёрзли до конца боя' : pPart?.hasActedThisRound ? 'Ждём противника' : 'Ваш ход'}
           </span>
           <span className="m-battle__tools">
             <button type="button" aria-label="Боевой карман" title="Боевой карман" aria-expanded={pocketsOpen}
@@ -855,7 +860,7 @@ export function BattlePage() {
           <b>Раунд {currentRound} / 30</b>
           <span>{playerName} {pHp}/{pHpMax} · {enemyName} {eHp}/{eHpMax}</span>
           <span className={'battle-desk__status' + (actionMut.isPending ? ' is-pending' : '')}>
-            {actionMut.isPending ? 'Ход отправляется…' : pPart?.frozen ? 'Вы замёрзли до конца боя' : pPart?.hasActedThisRound ? 'Ждём противника' : 'Ваш ход'}
+            {actionMut.isPending ? 'Ход отправляется…' : fallen ? 'Вы выбыли, бой идёт без вас' : pPart?.frozen ? 'Вы замёрзли до конца боя' : pPart?.hasActedThisRound ? 'Ждём противника' : 'Ваш ход'}
           </span>
           <span className="battle-desk__tools">
             <button type="button" onClick={() => { setShowLog(false); setPocketsOpen(value => !value) }}>

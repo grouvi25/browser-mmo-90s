@@ -1,3 +1,4 @@
+import { BalanceConfig } from '../../config/balance.config'
 /**
  * Командный бой: N против N на той же сетке и по тем же зонам, что и дуэль.
  *
@@ -35,7 +36,8 @@ import {
 
 /** Больше десяти на сторону сетка не разводит: спавнов ровно по высоте поля. */
 export const TEAM_MAX_PER_SIDE = 10
-export const TEAM_ROUND_LIMIT = 30
+/** Страховка от вечного группового боя (BalanceConfig.battleRounds.team, Дима 03.12). */
+export const teamRoundLimit = () => BalanceConfig.battleRounds.team
 
 export interface TeamFighterContext {
   part: LiveTeamParticipant
@@ -98,7 +100,7 @@ export function teamOutcome(state: LiveTeamState): { over: boolean; winnerSide: 
   const standing = sides.filter(side => aliveOfSide(state, side).length > 0
     || companionCells((state.participants as unknown as CompanionOwner[]).filter(p => p.side === side)).length > 0)
   if (standing.length <= 1) return { over: true, winnerSide: standing[0] ?? null }
-  if (state.roundNumber >= TEAM_ROUND_LIMIT) return { over: true, winnerSide: null }
+  if (state.roundNumber >= teamRoundLimit()) return { over: true, winnerSide: null }
   return { over: false, winnerSide: null }
 }
 
