@@ -550,8 +550,11 @@ export function BattlePage() {
       stance, attackZones, attackHands, blockZones,
       targetParticipantId: ePart?.participantId,
       // Переодевание уходит частью обычного хода: цену с бюджета снимает
-      // сервер там же, где считает зоны.
-      ...swapPlan,
+      // сервер там же, где считает зоны. Поля называются иначе, чем в
+      // SwapPlan: раньше здесь был ...swapPlan, и weapon/armor молча
+      // терялись, замена до сервера не доходила (Дима 05.12).
+      swapWeapon: swapPlan.weapon,
+      swapArmor: swapPlan.armor,
     })
     setSwapPlan({})
   }
