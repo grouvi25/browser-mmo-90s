@@ -35,7 +35,7 @@ const HAND_LABEL: Record<AttackHand, string> = { LEFT_HAND: 'левую руку
 const slotOf = (item: ItemInstance) => item.armorSlot ?? item.template.armorSlot ?? ''
 
 export function BattleSwap({
-  inventory, plan, canAct, open, onOpenChange, onChange,
+  inventory, plan, canAct, open, onOpenChange, onChange, onSubmit, submitting = false,
 }: {
   inventory: ItemInstance[]
   plan: SwapPlan
@@ -44,6 +44,9 @@ export function BattleSwap({
   /** Нет обработчика — нечего сворачивать: подпись остаётся заголовком. */
   onOpenChange?: (open: boolean) => void
   onChange: (plan: SwapPlan) => void
+  /** Отправить ход с переодеванием сразу (Дима 05.12: «нет кнопки самой»). */
+  onSubmit?: () => void
+  submitting?: boolean
 }) {
   const usable = (item: ItemInstance) => item.status !== 'BROKEN' && item.status !== 'DELETED' && item.durabilityCurrent > 0
   const weapons = inventory.filter(item => item.template.type === 'WEAPON' && !item.isEquipped && usable(item))
@@ -78,8 +81,8 @@ export function BattleSwap({
       {open && (
         <div className="battle-pocket-list battle-swap">
           <p className="battle-swap__hint">
-            Смена оружия стоит одно очко хода — вместо двух ударов останется
-            один. Смена брони съедает ход целиком.
+            За раунд меняется одна вещь. Смена оружия стоит одно очко хода:
+            вместо двух ударов останется один. Смена брони съедает ход целиком.
           </p>
 
           <label className="battle-swap__row">
@@ -104,8 +107,9 @@ export function BattleSwap({
               value={plan.weapon?.itemInstanceId ?? ''}
               disabled={!canAct || (weapons.length === 0 && !inHand)}
               onChange={event => onChange({
-                ...plan,
+                // Одна вещь за раунд: новое оружие снимает выбранную броню.
                 weapon: event.target.value ? { hand, itemInstanceId: event.target.value } : undefined,
+                armor: event.target.value ? undefined : plan.armor,
               })}
             >
               <option value="">не менять</option>
@@ -124,7 +128,9 @@ export function BattleSwap({
               onChange={event => {
                 const item = armor.find(x => x.id === event.target.value)
                 const zone = item ? ARMOR_ZONE[slotOf(item)] : undefined
-                onChange({ ...plan, armor: item && zone ? { zone, itemInstanceId: item.id } : undefined })
+                const next = item && zone ? { zone, itemInstanceId: item.id } : undefined
+                // Одна вещь за раунд: выбранная броня снимает смену оружия.
+                onChange({ weapon: next ? undefined : plan.weapon, armor: next })
               }}
             >
               <option value="">не менять</option>
@@ -144,6 +150,14 @@ export function BattleSwap({
             <p className="battle-swap__hint battle-swap__hint--warn">
               Смена брони заберёт весь ход: ни ударов, ни блоков не будет.
             </p>
+          )}
+
+          {onSubmit && (
+            <button type="button" className="battle-swap__go"
+              disabled={!canAct || picked === 0 || submitting}
+              onClick={onSubmit}>
+              <Repeat size={13} /> Переодеться
+            </button>
           )}
         </div>
       )}

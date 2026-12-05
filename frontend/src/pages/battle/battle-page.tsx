@@ -667,7 +667,8 @@ export function BattlePage() {
   // ── Общие части обоих экранов: план хода и поле с клетками ──
   const budget = getActionBudget(stance)
   const validation = validateTurnPlan({ stance, attackZones, attackHands, blockZones, targetParticipantId: ePart?.participantId, targetInRange, selectedMove })
-  const ready = !!selectedMove || validation.valid
+  // Смена брони забирает весь ход: зоны не нужны, ход готов и так.
+  const ready = !!selectedMove || validation.valid || !!swapPlan.armor
   const planEmpty = attackZones.length === 0 && blockZones.length === 0 && !selectedMove
   // Помощник и собака: вызов на поле, здоровье, тактика помощника.
   // В дуэли их нет — дуэль один на один.
@@ -838,7 +839,8 @@ export function BattlePage() {
             </div> : <>
               <BattlePockets slots={pocketSlots} canAct={canAct} open
                 onOpenChange={setPocketsOpen} onUse={(id) => { setPocketsOpen(false); act('use_item', { itemInstanceId: id }) }} />
-              <BattleSwap inventory={items} plan={swapPlan} canAct={canAct} open onChange={setSwapPlan} />
+              <BattleSwap inventory={items} plan={swapPlan} canAct={canAct} open onChange={setSwapPlan}
+                onSubmit={submitTurn} submitting={actionMut.isPending} />
             </>}
           </section>
         </aside>}
@@ -918,7 +920,8 @@ export function BattlePage() {
               </div> : <>
                 <BattlePockets slots={pocketSlots} canAct={canAct} open
                   onOpenChange={setPocketsOpen} onUse={(id) => { setPocketsOpen(false); act('use_item', { itemInstanceId: id }) }} />
-                <BattleSwap inventory={items} plan={swapPlan} canAct={canAct} open onChange={setSwapPlan} />
+                <BattleSwap inventory={items} plan={swapPlan} canAct={canAct} open onChange={setSwapPlan}
+                onSubmit={submitTurn} submitting={actionMut.isPending} />
               </>}
             </section>
           </aside>}

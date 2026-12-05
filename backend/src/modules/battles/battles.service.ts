@@ -1616,6 +1616,10 @@ export const BattleService = {
       : input
     const action = payload.action
     const targetItemId = payload.itemInstanceId
+    // Одна замена одной вещи за раунд (Дима 05.12): либо оружие, либо броня.
+    if (typeof input !== 'string' && input.swapWeapon && input.swapArmor) {
+      throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'За раунд можно сменить одну вещь: оружие или броню', 400)
+    }
     const weaponHand: AttackHand = payload.weaponHand ?? 'LEFT_HAND'
 
     const lockToken = await BattleRedis.acquireLock(battleId, BATTLE_LOCK_TTL_MS)

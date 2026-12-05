@@ -1519,6 +1519,19 @@
 /* Цена размена стоит текстом: игрок должен видеть её до нажатия. */
 .battle-swap__hint { margin: 0; font-size: 13px; color: oklch(48% .02 55); }
 .battle-swap__hint--warn { color: #a12a2a; }
+/* Кнопка «Переодеться»: отправляет ход с заменой сразу (Дима 05.12). */
+.battle-swap__go {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 40px; padding: 6px 14px;
+  border: 1px solid var(--battle-btn-ink, #3a2c24); border-radius: 5px;
+  background: #f3b8a3; color: var(--battle-btn-ink, #3a2c24);
+  font: 700 12.75px/1 var(--font-sign); text-transform: uppercase; letter-spacing: .04em;
+  cursor: pointer; transition: background .12s;
+}
+.battle-swap__go:hover:not(:disabled) { background: #eda58c; }
+.battle-swap__go:active:not(:disabled) { background: #e29277; }
+.battle-swap__go:focus-visible { outline: 2px solid #7a1010; outline-offset: 2px; }
+.battle-swap__go:disabled { opacity: .42; cursor: not-allowed; }
 
 /* Ники в боевом чате: яркие цвета макета на сером фоне шторки не читались
    (контраст 2 из 4.5). Та же гамма, что в мобильном чате, только темнее. */

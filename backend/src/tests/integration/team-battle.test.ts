@@ -152,6 +152,13 @@ describe('массовые бои', () => {
     await BattleService.startTeamBattle(a1.user.id, made.battleId)
     const guard = { action: 'attack', stance: 'defense4', blockZones: ['HEAD', 'CHEST', 'LEFT_ARM', 'LEGS'] }
 
+    // Одна вещь за раунд (Дима 05.12): оружие и броню разом сервер не берёт.
+    await expect(BattleService.submitAction(a1.user.id, made.battleId, {
+      ...guard,
+      swapWeapon: { hand: 'LEFT_HAND', itemInstanceId: knife.id },
+      swapArmor: { zone: 'CHEST', itemInstanceId: knife.id },
+    })).rejects.toMatchObject({ statusCode: 400 })
+
     await BattleService.submitAction(a1.user.id, made.battleId, { ...guard, swapWeapon: { hand: 'LEFT_HAND', itemInstanceId: knife.id } })
     await BattleService.submitAction(b1.user.id, made.battleId, guard)
     expect(await testPrisma.itemInstance.findUnique({ where: { id: knife.id }, select: { isEquipped: true, armorSlot: true } }))
