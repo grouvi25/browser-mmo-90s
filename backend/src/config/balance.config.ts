@@ -429,6 +429,52 @@ export const BalanceConfig = {
     ] as Array<{ kind: 'RUB' | 'USD' | 'SUB_DAYS'; amount: number; weight: number }>,
   },
 
+  // --- Свалка (Caesar №215, 03.12): «порыться, найти что-то годное, профессия
+  // мусорщик; выпадают случайные ресурсы или изредка поломанные вещи» ---
+  // Копать может любой; профессия «Мусорщик» (Училище) добавляет раскопок
+  // в сутки и шанс на вещь за каждый свой уровень. Сутки московские.
+  dump: {
+    cooldownSec: 300,            // пауза между раскопками
+    digsPerDay: 8,               // раскопок в сутки
+    digsBonusScavenger: 4,       // + с профессией «Мусорщик»
+    professionExpPerDig: 25,     // опыт профессии за раскопку
+    brokenChance: 0.03,          // шанс найти сломанную вещь вместо сырья
+    brokenChancePerLevel: 0.01,  // + за уровень «Мусорщика»
+    brokenMaxPrice: 3000,        // вещь берётся из Госмагазина не дороже, ₽
+    brokenDurability: [0.1, 0.3] as [number, number], // остаток прочности найденной вещи
+    // Что лежит в куче: код сырья, сколько штук и вес (шанс = вес / сумма весов).
+    heaps: {
+      bag: { name: 'Авоська и ведро', loot: [
+        { code: 'tb_glass', min: 1, max: 1, weight: 15 },
+        { code: 'res_leather', min: 1, max: 2, weight: 25 },
+        { code: 'res_fabric', min: 2, max: 5, weight: 25 },
+        { code: 'comp_bandage_cloth', min: 1, max: 3, weight: 20 },
+        { code: 'res_scrap_metal', min: 1, max: 1, weight: 15 },
+      ] },
+      junk: { name: 'Старьё', loot: [
+        { code: 'res_wood', min: 1, max: 1, weight: 25 },
+        { code: 'tb_wood', min: 1, max: 2, weight: 20 },
+        { code: 'res_plastic', min: 1, max: 1, weight: 25 },
+        { code: 'res_spare_parts', min: 1, max: 1, weight: 22 },
+        { code: 'comp_repair_kit', min: 1, max: 1, weight: 8 },
+      ] },
+      build: { name: 'Стройка', loot: [
+        { code: 'tb_sand', min: 1, max: 3, weight: 30 },
+        { code: 'comp_fastener', min: 2, max: 5, weight: 25 },
+        { code: 'tb_coal', min: 1, max: 2, weight: 20 },
+        { code: 'res_wood', min: 1, max: 1, weight: 15 },
+        { code: 'res_scrap_metal', min: 1, max: 1, weight: 10 },
+      ] },
+      metal: { name: 'Металлолом', loot: [
+        { code: 'res_scrap_metal', min: 1, max: 1, weight: 35 },
+        { code: 'tb_scrap', min: 1, max: 3, weight: 25 },
+        { code: 'comp_fastener', min: 2, max: 4, weight: 15 },
+        { code: 'comp_spring', min: 1, max: 2, weight: 15 },
+        { code: 'comp_metal_plate', min: 1, max: 2, weight: 10 },
+      ] },
+    } as Record<string, { name: string; loot: Array<{ code: string; min: number; max: number; weight: number }> }>,
+  },
+
   // --- Рейтинг (Дима 29.11: «1 стат (5 оберега) это 0.3 рейта. И сюда всё
   // считаться должно. Упивы, шмот, улучшение шмота») ---
   // Очко = 1 стат, 5% оберега или мастерства, очко урона или брони вещи.

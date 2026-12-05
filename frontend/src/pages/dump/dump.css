@@ -1,0 +1,49 @@
+/* Свалка (Caesar №215): кучи — кнопки поверх картинки. Наведение и нажатие
+   меняют только яркость и тень по самой картинке: кучи не двигаются. */
+.dump-heaps { position: absolute; inset: 0; pointer-events: none; }
+.dump-heap {
+  position: absolute; padding: 0; margin: 0; border: 0; background: none;
+  pointer-events: auto; cursor: pointer; line-height: 0;
+  transition: filter .15s ease;
+}
+.scene-picture .dump-heap img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.dump-heap:hover:not(:disabled) { filter: brightness(1.15) drop-shadow(0 0 9px rgba(255, 230, 150, 1)); }
+.dump-heap:active:not(:disabled) { filter: brightness(.9) drop-shadow(0 0 4px rgba(255, 220, 140, .9)); }
+.dump-heap:focus-visible { outline: 2px dashed #2b2b2b; outline-offset: 2px; }
+.dump-heap:disabled { cursor: not-allowed; filter: saturate(.55) brightness(.95); }
+.dump-heap.is-digging { cursor: progress; animation: dump-dig 0.6s ease-in-out infinite alternate; }
+@keyframes dump-dig {
+  from { filter: brightness(1) drop-shadow(0 0 2px rgba(255, 236, 170, .6)); }
+  to { filter: brightness(1.2) drop-shadow(0 0 10px rgba(255, 236, 170, 1)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dump-heap.is-digging { animation: none; filter: brightness(1.15); }
+}
+
+/* Счётчик и последняя находка — на картинке, чтобы не листать вниз. */
+.dump-hud {
+  position: absolute; top: 10px; right: 12px; line-height: normal; pointer-events: none;
+  display: grid; gap: 2px; justify-items: end; text-align: right; max-width: 46%;
+  background: rgba(250, 234, 221, .9); border: 1px solid #2b2b2b; padding: 4px 10px;
+}
+.dump-hud__found { color: #6b2a12; }
+/* На телефоне картинка низкая, счётчик и находка видны сразу под ней. */
+@media (max-width: 600px) { .dump-hud { display: none; } }
+
+.dump { display: grid; gap: 10px; }
+.dump p { margin: 0; }
+.dump__line { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; justify-content: space-between; }
+.dump__muted { color: var(--text-dim, #6b6550); font-size: 0.92em; }
+.dump__found { line-height: 1.4; padding: 8px 10px; border: 1px solid #2b2b2b; background: rgba(255, 248, 220, .9); }
+.dump__odds summary { cursor: pointer; font-weight: 600; }
+.dump__odds summary:hover { text-decoration: underline; }
+.dump__odds-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px 18px; margin: 8px 0; }
+.dump__odds h3 { margin: 0 0 4px; font-size: 1em; }
+.dump__odds ul, .dump__recent { list-style: none; margin: 0; padding: 0; }
+.dump__odds li, .dump__recent li {
+  display: flex; justify-content: space-between; gap: 10px;
+  padding: 3px 0; border-bottom: 1px dashed var(--border-light, #3d3c2a);
+}
+.dump__odds li:last-child, .dump__recent li:last-child { border-bottom: 0; }
+.dump__chance { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dump__recent { margin-top: 6px; }

@@ -249,6 +249,7 @@ enum ItemLogAction {
   TOOL_USE
   SOCKET_INSERTED
   CREATED_BY_CRAFT
+  FOUND_IN_DUMP
 }
 
 enum AdminRole {
@@ -473,6 +474,7 @@ enum ResourceLogReason {
   CLAN_STORAGE_WITHDRAW
   HOME_STORAGE_DEPOSIT
   HOME_STORAGE_WITHDRAW
+  DUMP_DIG
 }
 
 enum ProductionLogEvent {
@@ -759,6 +761,7 @@ model Character {
   supportTickets       SupportTicket[]
   premiumPurchases     PremiumPurchase[]
   dailyTickets         DailyTicket[]
+  dumpDigs             DumpDig[]
   chatMessages         ChatMessage[]
   /// Чёрный список чата (Дима 30.11): кого я не принимаю в личку и кто не принимает меня.
   chatBlocks           ChatBlock[]    @relation("ChatBlockOwner")
@@ -3162,4 +3165,24 @@ model DailyTicket {
   @@unique([characterId, day, slot])
   @@index([characterId, day])
   @@map("daily_tickets")
+}
+
+/// Раскопка на Свалке (Caesar №215, 03.12): что нашёл и когда — для паузы и суточной нормы.
+model DumpDig {
+  id          String    @id @default(uuid())
+  characterId String    @map("character_id")
+  /// Московские сутки раскопки.
+  day         DateTime  @db.Date
+  heap        String
+  /// RESOURCE или ITEM.
+  kind        String
+  code        String
+  amount      Int
+  itemId      String?   @map("item_id")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@index([characterId, day])
+  @@index([characterId, createdAt])
+  @@map("dump_digs")
 }

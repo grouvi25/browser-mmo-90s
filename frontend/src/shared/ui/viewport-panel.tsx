@@ -9,7 +9,7 @@
 import type { ReactNode } from 'react'
 
 export function ViewportPanel({
-  title, subtitle, scene, children,
+  title, subtitle, scene, overlay, children,
 }: {
   title: string
   subtitle?: string
@@ -18,6 +18,8 @@ export function ViewportPanel({
    * видна целиком, а сам раздел лежит поверх на бумажной карточке.
    */
   scene?: string
+  /** Что лежит поверх картинки места: кнопки-спрайты (кучи Свалки). */
+  overlay?: ReactNode
   children: ReactNode
 }) {
   if (scene) {
@@ -27,6 +29,7 @@ export function ViewportPanel({
       <div className="viewport__content has-scene" tabIndex={0} role="region" aria-label={title}>
         <div className="scene-picture">
           <img src={scene} alt="" draggable={false} />
+          {overlay}
           <div className="scene-head">
             <h1 className="viewport__title">{title}</h1>
             {subtitle && <span className="viewport__subtitle">{subtitle}</span>}

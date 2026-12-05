@@ -67,10 +67,12 @@ const PLACES: Place[] = [
   {
     // Вкладки «Промзона» и «Гаражи» с названием самой локации убраны: рядом
     // уже есть ЦЕНТР, и заказчик видел в них дубль (правка 20.10).
-    key: 'industrial', match: ['/district/industrial', '/work', '/objects', '/recipes'], tabs: [
+    key: 'industrial', match: ['/district/industrial', '/work', '/objects', '/recipes', '/dump'], tabs: [
       { key: 'work', label: 'Работа', to: '/work' },
       { key: 'objects', label: 'Мои объекты', to: '/objects' },
       { key: 'recipes', label: 'Рецепты', to: '/recipes' },
+      // Caesar №215: Свалка — порыться в кучах.
+      { key: 'dump', label: 'Свалка', to: '/dump' },
     ],
   },
   {

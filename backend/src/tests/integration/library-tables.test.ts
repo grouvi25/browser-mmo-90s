@@ -49,8 +49,8 @@ describe('Библиотека', () => {
       consumables: Array<Record<string, unknown>>
     }
     const steps = body.professions.flatMap(chain => chain.steps)
-    // 17 профессий, Токарь (Дима 13.11) и Ювелир (30.11).
-    expect(steps).toHaveLength(19)
+    // 17 профессий, Токарь (Дима 13.11), Ювелир (30.11) и Мусорщик (Свалка, 03.12).
+    expect(steps).toHaveLength(20)
     expect(steps.some(s => s.code === 'turner')).toBe(true)
     expect(steps.find(s => s.code === 'metallurgist')?.objects[0]).toMatchObject({ name: 'Рудник', gives: 'Руда', salary: 0, forSaleUsd: null })
     expect(steps.find(s => s.code === 'alchemist')?.objects[0]).toMatchObject({ name: 'Лаборатория', gives: 'Настойка силы', forSaleUsd: 15000 })

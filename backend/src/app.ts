@@ -52,6 +52,7 @@ import { premiumRoutes, helpersRoutes } from './modules/premium/premium.routes'
 import { dollarsRoutes } from './modules/dollars/dollars.routes'
 import { referralRoutes } from './modules/referral/referral.routes'
 import { dailyTicketRoutes } from './modules/tickets/daily-ticket.routes'
+import { dumpRoutes } from './modules/dump/dump.routes'
 import { paymentsRoutes } from './modules/payments/payments.routes'
 import { housingRoutes } from './modules/housing/housing.routes'
 import { adminSupportRoutes, supportRoutes } from './modules/support/support.routes'
@@ -197,6 +198,7 @@ export async function buildApp() {
   await fastify.register(dollarsRoutes,       { prefix: '/api/dollars' })
   await fastify.register(referralRoutes,      { prefix: '/api/referral' })
   await fastify.register(dailyTicketRoutes,   { prefix: '/api/tickets' })
+  await fastify.register(dumpRoutes,          { prefix: '/api/dump' })
   await fastify.register(paymentsRoutes,      { prefix: '/api/payments' })
   await fastify.register(helpersRoutes,       { prefix: '/api/helpers' })
   await fastify.register(stage3AcceptanceRoutes,{ prefix: '/api/stage3/acceptance' })

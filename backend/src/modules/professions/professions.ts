@@ -9,6 +9,8 @@ export const PROFESSION_CODES = [
   'turner',
   // 30.11: Ювелир — кольца и медальоны из бронзы, серебра и золота (идея Metallica, №142).
   'jeweler',
+  // 03.12: Мусорщик — роется на Свалке (Caesar №215): больше раскопок и чаще вещи.
+  'scavenger',
 ] as const
 export type ProfessionCode = typeof PROFESSION_CODES[number]
 
@@ -32,6 +34,7 @@ export const PROFESSION_NAMES: Record<ProfessionCode, string> = {
   rune_scribe: 'Юрист',
   turner: 'Токарь',
   jeweler: 'Ювелир',
+  scavenger: 'Мусорщик',
 }
 
 /**
@@ -47,7 +50,7 @@ export const PROFESSION_CHAINS: Readonly<Record<'metal' | 'construction' | 'chem
 
 /** Профессии книги заказчика: своя цепочка у каждой, общего порядка нет. */
 export const PROFESSION_CRAFTS: readonly ProfessionCode[] = [
-  'metallurgist', 'berry_farmer', 'weaver', 'material_technologist', 'toolmaker', 'alchemist', 'tailor', 'rune_scribe', 'turner', 'jeweler',
+  'metallurgist', 'berry_farmer', 'weaver', 'material_technologist', 'toolmaker', 'alchemist', 'tailor', 'rune_scribe', 'turner', 'jeweler', 'scavenger',
 ]
 
 /** Все группы для справочников: лестницы и ремёсла. */

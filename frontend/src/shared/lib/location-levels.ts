@@ -5,7 +5,7 @@
 /** С какого боевого уровня открывается локация. Нет в списке — открыта сразу. */
 export const LOCATION_LEVELS: Record<string, { level: number; paths: string[] }> = {
   farm:        { level: 2, paths: ['/farm', '/plants'] },
-  industrial:  { level: 2, paths: ['/district/industrial', '/work', '/objects', '/recipes'] },
+  industrial:  { level: 2, paths: ['/district/industrial', '/work', '/objects', '/recipes', '/dump'] },
   school:      { level: 2, paths: ['/school'] },
   garages:     { level: 3, paths: ['/district/garages', '/repair', '/upgrades'] },
   bars:        { level: 3, paths: ['/bars'] },

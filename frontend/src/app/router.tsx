@@ -39,6 +39,7 @@ import { StatsPage }           from '../pages/character/stats-page'
 import { ResourcesPage }       from '../pages/resources/resources-page'
 import { WalletPage }          from '../pages/resources/wallet-page'
 import { WorkPage }            from '../pages/work/work-page'
+import { DumpPage }            from '../pages/dump/dump-page'
 import { PrivateShopsPage }    from '../pages/private-shops/private-shops-page'
 import { MarketPage, TraderPage, ShopsPage, ShopPage } from '../pages/market/market-page'
 import { BuyOrdersPage } from '../pages/market/buy-orders-page'
@@ -362,6 +363,7 @@ export function AppRouter() {
           <ViewportPanel title="Работа" subtitle="Смены, зарплата и профессии">
             <WorkPage />
           </ViewportPanel>} />
+        <Route path="/dump" element={<DumpPage />} />
         <Route path="/station" element={<Navigate to="/district/station" replace />} />
         <Route path="/radio" element={<Navigate to="/" replace />} />
         {/* Новости и обновления — та же доска объявлений, что и в радио,
