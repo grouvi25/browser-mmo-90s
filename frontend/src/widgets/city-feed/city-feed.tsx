@@ -5,6 +5,7 @@
 // игроков и городских персонажей — из общего списка эфира.
 // =============================================================
 import { AmbushButton } from '../ambush/ambush-button'
+import { OnlineBusy } from './online-busy'
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { openProfile } from '../../shared/lib/profile-link'
@@ -242,6 +243,7 @@ export function OnlineList() {
                     if (p.resident) setSelectedPlayer(p)
                     else mentionPlayer(p.nickname)
                   }}>{p.nickname}</button>}
+            <OnlineBusy busy={p.busy} />
             <span className={`online-lvl online-lvl--${p.tone}`}>{p.level}</span>
           </div>
         ))}

@@ -319,7 +319,9 @@ export const ChatService = {
       // Место — для засады (травмы v8): значок только у тех, кто стоит рядом. В досье оно и так открыто.
       // №220: значок засады только у тех, на кого она пройдёт (то же правило, что у сервера).
       return row ? [{ characterId: row.id, nickname: row.nickname, level: row.battleLevel, clan: row.clanId ? clans.get(row.clanId) ?? null : null, location: row.location,
-        ambush: ambushRefusal(row, seen.get(row.id) ?? null, now) === null }] : []
+        ambush: ambushRefusal(row, seen.get(row.id) ?? null, now) === null,
+        // №220 (05.12): в списке видно, кто в бою и кто на смене.
+        busy: row.status === 'IN_BATTLE' ? 'BATTLE' as const : row.status === 'WORKING' ? 'WORK' as const : null }] : []
     })
   },
 

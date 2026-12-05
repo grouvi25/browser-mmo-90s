@@ -51,6 +51,8 @@ export interface OnlinePlayer {
   location?: string | null
   /** На него сейчас пройдёт засада: в игре последние минуты, не на смене и не в бою (№220). */
   ambush?: boolean
+  /** Чем занят: в бою или на смене (№220). */
+  busy?: 'BATTLE' | 'WORK' | null
 }
 
 export interface ChatBlockEntry { characterId: string; nickname: string; since: string }

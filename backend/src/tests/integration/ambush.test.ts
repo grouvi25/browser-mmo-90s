@@ -44,6 +44,9 @@ describe('травмы v8, этап 2: засада, реанимация, об�
     expect(flag(fresh.character.id)).toBe(true)
     expect(flag(idle.character.id)).toBe(false)
     expect(flag(busy.character.id)).toBe(false)
+    // В списке видно, кто на смене, а кто свободен.
+    expect(online.find(row => row.characterId === busy.character.id)?.busy).toBe('WORK')
+    expect(online.find(row => row.characterId === fresh.character.id)?.busy).toBeNull()
     await AmbushService.buyBinoculars(hunter.user.id)
     await expect(AmbushService.ambush(hunter.user.id, idle.character.id, new Date(), 0)).rejects.toThrow('не заходил')
     await expect(AmbushService.ambush(hunter.user.id, busy.character.id, new Date(), 0)).rejects.toThrow('на смене')

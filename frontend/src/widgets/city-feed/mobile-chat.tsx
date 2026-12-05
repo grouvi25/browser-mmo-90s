@@ -4,6 +4,7 @@
 // канала нет — окна разные, эфир один.
 // =============================================================
 import { AmbushButton } from '../ambush/ambush-button'
+import { OnlineBusy } from './online-busy'
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { openProfile } from '../../shared/lib/profile-link'
@@ -81,7 +82,7 @@ export function MobileChat() {
                 className={'m-chat__player' + (p.self ? ' is-self' : '')}
                 onClick={() => p.resident ? setSelectedPlayer(p) : openProfile(navigate, p.self ? null : p.nickname)}
               >
-                <span>{p.clan?.iconVersion ? <img className="clan-icon" src={clansApi.iconUrl(p.clan.id, p.clan.iconVersion)} alt="" width={16} height={16} /> : null} {p.nickname}</span>
+                <span>{p.clan?.iconVersion ? <img className="clan-icon" src={clansApi.iconUrl(p.clan.id, p.clan.iconVersion)} alt="" width={16} height={16} /> : null} {p.nickname} <OnlineBusy busy={p.busy} /></span>
                 <b className={`online-list__lvl online-list__lvl--${p.self ? 'o' : levelTone(p.level)}`}>{p.level}</b>
               </button>
             </div>
