@@ -10,6 +10,7 @@
 // стоит одно очко хода из двух (то есть один удар), смена брони — весь
 // ход. Игрок должен видеть размен до того, как нажмёт.
 // =============================================================
+import { useState } from 'react'
 import { Repeat, Shirt } from 'lucide-react'
 import type { AttackHand, BodyZone } from '../../../shared/api/battles.api'
 import type { ItemInstance } from '../../../shared/types/api.types'
@@ -50,7 +51,11 @@ export function BattleSwap({
   const armor = inventory.filter(item =>
     item.template.type === 'ARMOR' && !item.isEquipped && usable(item) && ARMOR_ZONE[slotOf(item)])
   const picked = (plan.weapon ? 1 : 0) + (plan.armor ? 1 : 0)
-  const hand = plan.weapon?.hand ?? 'LEFT_HAND'
+  // Рука выбирается и без нового оружия: иначе «убрать, бить рукой» для
+  // правой руки не открывался (чат 05.12, «оружие невозможно снять»).
+  // По умолчанию та рука, где оружие есть.
+  const [handPick, setHandPick] = useState<AttackHand | null>(null)
+  const hand = plan.weapon?.hand ?? handPick ?? (held('LEFT_HAND') || !held('RIGHT_HAND') ? 'LEFT_HAND' : 'RIGHT_HAND')
   const inHand = held(hand)
 
   return (
@@ -84,6 +89,7 @@ export function BattleSwap({
               disabled={!canAct}
               onChange={event => {
                 const next = event.target.value as AttackHand
+                setHandPick(next)
                 onChange({ ...plan, weapon: plan.weapon ? { ...plan.weapon, hand: next } : undefined })
               }}
             >
