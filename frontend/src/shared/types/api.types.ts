@@ -183,6 +183,8 @@ export interface ItemInstance {
   status: string
   isEquipped: boolean
   armorSlot: string | null
+  /** Куда игрок направил броню вещи (Дима 03.12), null — по слоту. */
+  armorZone?: string | null
   weight: number
   template: ItemTemplate
   statAllocation: Partial<Record<ItemStatKey, number>> | null

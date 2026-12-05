@@ -18,6 +18,8 @@ import { useQuery } from '@tanstack/react-query'
 import { charactersApi } from '../../shared/api/characters.api'
 import { inventoryApi } from '../../shared/api/inventory.api'
 import { MENU, ZONE_ARMOR_SLOTS } from '../../shared/lib/layout-map'
+/** Слоты, которые закрывают свою зону тела (BODY_ARMOR_SLOTS в zones.ts); остальное — поровну на все. */
+const BODY_SLOTS = new Set(['HEAD', 'CHEST', 'BACK', 'BELT', 'RIGHT_HAND', 'GLOVES', 'HANDS', 'LEGS', 'FEET'])
 import { FitText, Layer } from '../../shared/lib/stage'
 import { Sprite, SpriteButton, SPRITES } from '../../shared/ui/sprite'
 import type { ItemInstance } from '../../shared/types/api.types'
@@ -205,9 +207,16 @@ export function CharacterCard({ profile, wounds, liveHp, showRating }: {
       const stripped = (wounds?.[woundKey] ?? wounds?.[z] ?? 0) >= WOUND_STRIP_AT
       // Чужой боец: броню по зонам присылает сервер (ноги в бою одна зона LEGS).
       if (profile?.zoneArmor) { out[z] = stripped ? 0 : Math.round(profile.zoneArmor[woundKey] ?? 0); continue }
-      out[z] = stripped ? 0 : equipped
-        .filter(i => i.armorSlot && slots.includes(i.armorSlot))
-        .reduce((s, i) => s + (i.effective?.armor ?? i.template.armor ?? 0), 0)
+      // Как в бою (zones.ts): выбранная игроком зона, иначе зона по слоту; кольца,
+      // амулет, карман и оружие делят броню поровну на пять зон (Дима 03.12, 15.11).
+      out[z] = stripped ? 0 : Math.round(equipped.reduce((s, i) => {
+        const armor = i.effective?.armor ?? i.template.armor ?? 0
+        if (!armor) return s
+        if (i.armorZone) return i.armorZone === woundKey ? s + armor : s
+        const slot = i.armorSlot ?? i.template.armorSlot ?? null
+        if (i.template.type === 'WEAPON' || !slot || !BODY_SLOTS.has(slot)) return s + armor / 5
+        return slots.includes(slot) ? s + armor : s
+      }, 0))
     }
     return out
   }, [equipped, wounds, profile?.zoneArmor])

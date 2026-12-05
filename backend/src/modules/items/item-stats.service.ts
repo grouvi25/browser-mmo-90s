@@ -1,6 +1,7 @@
 import { withTransaction } from '../../shared/db/transaction'
 import { socketAllocation } from '../upgrades/upgrades.stones'
-import { damageInverted } from '../upgrades/upgrades.formulas'
+import { applyUpgradeModifiers, damageInverted, type UpgradeKind } from '../upgrades/upgrades.formulas'
+import { chosenArmorZone } from '../battles/zones'
 import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
 import { allocatedPoints, allowedItemStats, namedItemStats, bonusCost, itemBudget, mergeAllocations, normalizeAllocation, type ItemStatAllocation, type ItemStatKey } from './item-stats.formulas'
@@ -92,6 +93,23 @@ export const ItemStatsService = {
       await tx.itemLog.create({ data: { itemId: item.id, characterId, actionCode: 'POINTS_ALLOCATED', details: { own: nextOwn, bonuses, freePoints } as unknown as Prisma.InputJsonValue } })
       if (item.isEquipped) await syncHpWithGear(tx, characterId)
       return { itemId: item.id, statAllocation: nextOwn, bonuses, freePoints, budget }
+    })
+  },
+
+  /**
+   * Куда идёт броня вещи (Дима 03.12: «на каждой шмотке выбирать, куда
+   * натягивается броня, даже на кольцах»). null — как раньше: по слоту,
+   * у колец, амулета и оружия поровну на все зоны. В бою менять нельзя.
+   */
+  async setArmorZone(characterId: string, itemInstanceId: string, zone: string | null) {
+    return withTransaction(async tx => {
+      const item = await ownItem(tx, characterId, itemInstanceId)
+      const chosen = zone === null ? null : chosenArmorZone(zone)
+      if (zone !== null && !chosen) throw new AppError(ErrorCode.VALIDATION_ERROR, 'Нет такой зоны', 422)
+      const armor = applyUpgradeModifiers(item.template, (item.upgradeModifiersJson as Partial<Record<UpgradeKind, number>> | null) ?? {}, item.statAllocation, item.socketsJson).armor
+      if (chosen && armor <= 0) throw new AppError(ErrorCode.CONFLICT, 'У этой вещи нет брони', 409)
+      await tx.itemInstance.update({ where: { id: item.id }, data: { armorZone: chosen } })
+      return { itemId: item.id, armorZone: chosen }
     })
   },
 

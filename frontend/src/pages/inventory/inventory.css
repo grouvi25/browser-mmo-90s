@@ -324,3 +324,13 @@
 .inv-engrave:active:not(:disabled) { background: #e6d2b8; }
 .inv-engrave:disabled { color: #a8978a; cursor: default; }
 .inv-engrave:focus-visible { outline: 2px solid #7a1010; outline-offset: 1px; }
+/* Куда идёт броня вещи (Дима 03.12): тот же вид, что у кнопки гравировки, без сдвигов при наведении. */
+.inv-zone { padding: 1px 6px; border: 1px solid #8a7a6a; border-radius: 4px; background: #fbf3e8; font: inherit; color: #3a2a1a; cursor: pointer; max-width: 100%; transition: background 120ms; }
+.inv-zone:hover:not(:disabled) { background: #f0e2cf; }
+.inv-zone:active:not(:disabled) { background: #e6d2b8; }
+.inv-zone:disabled { color: #a8978a; cursor: default; }
+.inv-zone:focus-visible { outline: 2px solid #7a1010; outline-offset: 1px; }
+.inv-zones { margin: 12px 0; padding: 8px 10px; border: 1px solid #c9b79f; border-radius: 6px; background: #fbf3e8; }
+.inv-zones ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.inv-zones li { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.inv-zones small { color: #5c5047; }

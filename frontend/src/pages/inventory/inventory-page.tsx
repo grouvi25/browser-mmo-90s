@@ -41,6 +41,14 @@ import { askText } from '../../widgets/ask-text/ask-text'
 import '../shop/shop.css'
 import './inventory.css'
 
+/** Зоны тела, куда игрок может направить броню вещи (Дима 03.12). */
+const ARMOR_ZONE_LABELS: Record<string, string> = { HEAD: 'голова', CHEST: 'грудь', RIGHT_ARM: 'правая рука', LEFT_ARM: 'левая рука', LEGS: 'ноги' }
+/** Вещь без своей зоны (кольцо, амулет, карман, оружие) делит броню на все зоны. */
+const spreadsArmor = (item: ItemInstance) => {
+  const slot = item.armorSlot ?? item.template.armorSlot
+  return item.template.type === 'WEAPON' || !slot || !['HEAD', 'CHEST', 'BACK', 'BELT', 'RIGHT_HAND', 'GLOVES', 'HANDS', 'LEGS', 'FEET'].includes(slot)
+}
+
 /** Стрелковое отделено от рукопашного: в макете это разные вкладки. */
 const GROUPED_KEY = 'mmo_inv_grouped'
 const RANGED = new Set(['PISTOL', 'SHOTGUN', 'SMG', 'RIFLE', 'SNIPER', 'HEAVY', 'THROWN'])
@@ -208,6 +216,20 @@ export function InventoryPage() {
     onError: err => { refresh(); fail(err, 'Ошибка сервера') },
   })
   const undressing = unequipMut.isPending || unequipAllMut.isPending
+  const zoneMut = useMutation({
+    mutationFn: ({ id, zone }: { id: string; zone: string | null }) => inventoryApi.armorZone(id, zone),
+    onSuccess: data => { refresh(); showMsg('success', data.armorZone ? `Броня вещи идёт: ${ARMOR_ZONE_LABELS[data.armorZone]}` : 'Броня вещи идёт как обычно') },
+    onError: (e: unknown) => fail(e, 'Не получилось сменить зону брони'),
+  })
+  /** Выбор зоны брони вещи: на карточке склада и в списке надетого. */
+  const zoneSelect = (item: ItemInstance) => (
+    <select className="inv-zone" aria-label={`Куда идёт броня: ${item.template.name}`} value={item.armorZone ?? ''}
+      disabled={zoneMut.isPending || inBattle || item.status === 'ON_MARKET'}
+      onChange={event => zoneMut.mutate({ id: item.id, zone: event.target.value || null })}>
+      <option value="">{spreadsArmor(item) ? 'на все зоны поровну' : 'по месту вещи'}</option>
+      {Object.entries(ARMOR_ZONE_LABELS).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+    </select>
+  )
   const engraveMut = useMutation({
     mutationFn: ({ id, nickname }: { id: string; nickname: string }) => inventoryApi.engrave(id, nickname),
     onSuccess: data => { refresh(); showMsg('success', `Выгравировано: ${data.engravedFor}`) },
@@ -238,6 +260,7 @@ export function InventoryPage() {
   })
 
   const equipped = useMemo(() => items.filter(i => i.isEquipped), [items])
+  const armoredWorn = equipped.filter(i => (i.effective?.armor ?? i.template.armor ?? 0) > 0)
   const consumables = useMemo(
     () => items.filter(i => i.template.type === 'CONSUMABLE' && !i.isEquipped && i.status !== 'DELETED' && i.status !== 'ON_MARKET'),
     [items],
@@ -359,6 +382,8 @@ export function InventoryPage() {
                           {t.minDamage != null && <div><dt>Урон</dt><dd>{itemDamageRange(eff?.minDamage ?? t.minDamage, eff?.maxDamage ?? t.maxDamage ?? t.minDamage)}<Gain value={itemHp((eff?.maxDamage ?? t.maxDamage ?? 0) - (t.maxDamage ?? 0))} /></dd></div>}
                           {t.type === 'WEAPON' && !!t.maxRange && <div><dt>Дальность</dt><dd>{rangeLabel(t.maxRange)}</dd></div>}
                           {!!(eff?.armor ?? t.armor) && <div><dt>Броня тела</dt><dd>+{formatArmor(eff?.armor ?? t.armor ?? 0)}<Gain value={(eff?.armor ?? t.armor ?? 0) - (t.armor ?? 0)} /></dd></div>}
+                          {/* Дима 03.12: на каждой вещи, даже на кольце, выбрать, куда идёт её броня. */}
+                          {!!(eff?.armor ?? t.armor) && <div><dt>Броня идёт</dt><dd>{zoneSelect(item)}</dd></div>}
                           {(!!t.hpBonus || !!t.healPercent) && <div><dt>{t.type === 'CONSUMABLE' ? 'Восстановит' : 'Здоровье'}</dt><dd>+{healLabel(t)}</dd></div>}
                           {!!t.useEffect && <div><dt>Эффект</dt><dd>{effectLabel(t.useEffect)}</dd></div>}
                           {/* №192: у договора подряда игрок не видел, что он даёт. */}
@@ -450,6 +475,20 @@ export function InventoryPage() {
                   </article>
                 )
               })}
+            </section>
+          )}
+
+          {armoredWorn.length > 0 && (
+            <section className="inv-zones" aria-label="Куда идёт броня надетого">
+              <b>Куда идёт броня надетого</b>
+              <ul>
+                {armoredWorn.map(item => (
+                  <li key={item.id}>
+                    <span>{item.template.name} <small>+{formatArmor(item.effective?.armor ?? item.template.armor ?? 0)}</small></span>
+                    {zoneSelect(item)}
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
 

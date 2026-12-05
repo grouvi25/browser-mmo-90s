@@ -33,6 +33,7 @@ import { decayedAlcohol, intoxicationModifiers } from '../bars/bars.formulas'
 import { pairBattlesToday, repeatBattleCoeff } from '../antiabuse/antiabuse.limits'
 import { SWAP_FISTS,
   armorOfZone,
+  chosenArmorZone,
   BODY_ARMOR_SLOTS,
   BODY_ZONES,
   botArmorOfZone,
@@ -576,10 +577,10 @@ export function armorListFromEquipped(equippedArmor: ItemWithTemplate[], char?: 
   // оружия своей зоны нет — их броня делится поровну на все зоны тела.
   const worn = equippedArmor.map(it => {
     const slot = it.armorSlot ?? it.template.armorSlot ?? null
-    return { armor: armorOf(it), slot, spread: !slot || !BODY_ARMOR_SLOTS.has(slot) }
+    return { armor: armorOf(it), slot, spread: !slot || !BODY_ARMOR_SLOTS.has(slot), zone: chosenArmorZone(it.armorZone) }
   })
   const held = weapons.filter((it): it is ItemWithTemplate => !!it && it.template.type === 'WEAPON')
-    .map(it => ({ armor: armorOf(it), slot: null, spread: true }))
+    .map(it => ({ armor: armorOf(it), slot: null, spread: true, zone: chosenArmorZone(it.armorZone) }))
   return [...worn, ...held]
 }
 

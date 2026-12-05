@@ -131,6 +131,15 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
     return reply.send(await ItemStatsService.configure(char.id, parsed.data.itemInstanceId, parsed.data.own, parsed.data.bonuses))
   })
 
+  // Куда идёт броня вещи (Дима 03.12). null — как раньше, по слоту.
+  fastify.put<{ Params: { id: string } }>('/items/:id/armor-zone', { preHandler: authenticate }, async (req, reply) => {
+    const parsed = z.object({ zone: z.enum(['HEAD', 'CHEST', 'RIGHT_ARM', 'LEFT_ARM', 'LEGS']).nullable() }).safeParse(req.body)
+    if (!parsed.success || !z.string().uuid().safeParse(req.params.id).success) return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
+    const char = await CharactersRepository.findByUserId(req.authUser.userId)
+    if (!char) throw new AppError(ErrorCode.CHARACTER_NOT_FOUND, 'Персонаж не найден', 404)
+    return reply.send(await ItemStatsService.setArmorZone(char.id, req.params.id, parsed.data.zone))
+  })
+
   // Обручальное кольцо (30.11): один раз выгравировать имя второй половины.
   fastify.post<{ Params: { id: string } }>('/items/:id/engrave', { preHandler: authenticate }, async (req, reply) => {
     const parsed = z.object({ nickname: z.string().trim().min(1).max(64) }).safeParse(req.body)

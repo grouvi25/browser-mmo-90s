@@ -29,6 +29,7 @@ export const inventoryApi = {
     api.post<{ itemId: string; freePoints: number; budget: number }>('/api/inventory/configure', { itemInstanceId, own, bonuses }),
 
   /** Обручальное кольцо (30.11): один раз выгравировать имя второй половины. */
+  armorZone: (id: string, zone: string | null) => api.put<{ itemId: string; armorZone: string | null }>(`/api/inventory/items/${id}/armor-zone`, { zone }),
   engrave: (id: string, nickname: string) => api.post<{ itemId: string; engravedFor: string }>(`/api/inventory/items/${id}/engrave`, { nickname }),
 
   levelUp: (id: string) =>

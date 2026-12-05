@@ -957,6 +957,10 @@ model ItemInstance {
   ownerId    String @map("owner_id")
 
   quality              ItemQuality @default(COMMON)
+  /// Куда идёт броня вещи (Дима 03.12: «на каждой шмотке выбирать, куда
+  /// натягивается броня, даже на кольцах»): HEAD, CHEST, RIGHT_ARM, LEFT_ARM,
+  /// LEGS. Пусто — как раньше: зона по слоту, у колец и оружия поровну на все.
+  armorZone            String?     @map("armor_zone")
   durabilityCurrent    Int         @map("durability_current")
   durabilityMax        Int         @map("durability_max")
   upgradeLevel         Int         @default(0) @map("upgrade_level")
