@@ -9,6 +9,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { buildApp } from '../../app'
+import { BalanceConfig } from '../../config/balance.config'
 import { hashPassword } from '../../shared/security/password'
 import { generateJti, storeAdminSession } from '../../shared/security/jwt'
 import { ClaimsService } from '../../modules/territories/claims.service'
@@ -93,7 +94,10 @@ describe('админка: разделы стратегического слоя
     supportToken = await login('SUPPORT')
   })
 
+  // Журнал авторитета проверяется с включённой ценой заявки: по умолчанию с 04.12 она 0 (Дима).
+  const claimCostDefault = BalanceConfig.strategy.authority.claimCost
   beforeEach(async () => {
+    BalanceConfig.strategy.authority.claimCost = 20
     await cleanDatabase()
     for (const { code, name, bonusCode, bonusValue } of TERRITORIES) {
       await testPrisma.territory.create({ data: { code, name, bonusCode, bonusValue } })
@@ -101,6 +105,7 @@ describe('админка: разделы стратегического слоя
   })
 
   afterAll(async () => {
+    BalanceConfig.strategy.authority.claimCost = claimCostDefault
     await testPrisma.adminUser.deleteMany()
     await app.close()
     await testPrisma.$disconnect()

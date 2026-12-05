@@ -37,6 +37,10 @@ describe('билетик дня', () => {
   })
 
   it('без подписки один билетик в день: приз начисляется, второй — отказ, повтор ключа не даёт второго приза', async () => {
+    // Выпавшая подписка сразу даёт второй билетик: тест плавал (≈6% прогонов). Здесь без неё.
+    const pool = BalanceConfig.dailyTicket.prizes
+    BalanceConfig.dailyTicket.prizes = pool.filter(prize => prize.kind !== 'SUB_DAYS')
+    try {
     const c = await player()
     expect(await DailyTicketService.status(c.id)).toMatchObject({ perDay: 1, left: 1, premium: false, today: [] })
     const key = randomUUID()
@@ -53,6 +57,9 @@ describe('билетик дня', () => {
     if (kind === 'RUB') expect(after.money).toBe(1000 + amount)
     if (kind === 'USD') expect(after.dollars).toBe(amount)
     if (kind === 'SUB_DAYS') expect(after.isPremium).toBe(true)
+    } finally {
+      BalanceConfig.dailyTicket.prizes = pool
+    }
   })
 
   it('с подпиской два билетика; вчерашние не считаются', async () => {

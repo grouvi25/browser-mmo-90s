@@ -5,6 +5,7 @@ import { cycleDurationMinutes } from '../../modules/production/cycle.formulas'
 import { TerritoriesService } from '../../modules/territories/territories.service'
 import { TERRITORIES } from '../../../prisma/economy-data'
 import { cleanDatabase, testPrisma, uid, paidClan } from './helpers'
+import { BalanceConfig } from '../../config/balance.config'
 
 /**
  * Бонусы районов должны РАБОТАТЬ, а не просто храниться. Каждый из шести
@@ -72,9 +73,15 @@ describe('бонусы районов действуют', () => {
     })
     await testPrisma.resourceStack.create({ data: { characterId: seller.id, resourceTemplateId: resource.id, amount: 10 } })
     const { listing } = await MarketService.createResource(seller.id, resource.id, 10, 500, uid('list'))
-    for (let i = 0; i < 10; i++) {
-      const quote = await MarketService.quote(buyer.id, listing.id, 1)
-      await MarketService.buy(buyer.id, listing.id, uid('buy'), quote)
+    // Прежний режим (скидку бригаде платит продавец) — так считались числа ниже.
+    BalanceConfig.economy.market.clanDiscountFromSeller = true
+    try {
+      for (let i = 0; i < 10; i++) {
+        const quote = await MarketService.quote(buyer.id, listing.id, 1)
+        await MarketService.buy(buyer.id, listing.id, uid('buy'), quote)
+      }
+    } finally {
+      BalanceConfig.economy.market.clanDiscountFromSeller = false
     }
     expect((await testPrisma.marketSale.aggregate({ where: { listingId: listing.id }, _sum: { finalPrice: true, tax: true, payout: true } }))._sum)
       .toEqual({ finalPrice: 450, tax: 45, payout: 405 })

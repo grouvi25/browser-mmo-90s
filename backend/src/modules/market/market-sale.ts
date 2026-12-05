@@ -77,7 +77,9 @@ export async function marketSaleAmounts(
   const sellerTax = calcSaleTax(priorTaxGross + sellerGross) - calcSaleTax(priorTaxGross)
   const ecoExp = calcMarketSellerEcoExp(priorExpGross + sellerGross) - calcMarketSellerEcoExp(priorExpGross)
   const payout = sellerGross - sellerTax
-  const tax = finalPrice - payout
+  // Сколько забрала игра: налог продавца, а у врага ещё и наценка. Когда скидку
+  // бригаде платит игра, разница цены меньше налога, но доля района идёт с налога.
+  const tax = Math.max(sellerTax, finalPrice - payout)
   const marketClanId = market?.status === 'CONTROLLED' && market.bonusCode === 'MARKET_SHARE'
     && !isBonusSuspended(market.upkeepDebt) ? market.ownerClanId : null
   const marketShareRate = marketClanId && market ? market.bonusValue : null

@@ -341,7 +341,12 @@ async function run() {
 
   await check(8, 'Админка', 'Цепочка по бригаде сводит общак, авторитет и налёты', async () => {
     const { clan, boss, roster } = await warClan('trace-clan')
-    await ClaimsService.file(boss.character.id, 'center', roster)
+    // Лента сшивает два журнала по одной заявке; с 04.12 заявка по умолчанию бесплатна (Дима),
+    // поэтому для проверки цена авторитета включается на время подачи.
+    const claimCost = BalanceConfig.strategy.authority.claimCost
+    BalanceConfig.strategy.authority.claimCost = 20
+    try { await ClaimsService.file(boss.character.id, 'center', roster) }
+    finally { BalanceConfig.strategy.authority.claimCost = claimCost }
 
     const trace = await app.inject({
       method: 'GET', url: `/api/admin/trace?type=clan&id=${clan.id}`, headers: auth(superToken),
