@@ -36,6 +36,30 @@ function useNow(active: boolean) {
   return now
 }
 
+const rub = (value: number) => `${value.toLocaleString('ru-RU')} ₽`
+const daysWord = (n: number) => {
+  const tail = n % 100
+  if (tail >= 11 && tail <= 14) return 'дней'
+  return ['дней', 'день', 'дня', 'дня', 'дня', 'дней', 'дней', 'дней', 'дней', 'дней'][n % 10]
+}
+
+/** Серия (Дима 05.12): дни подряд со всей нормой и ближайшая премия. */
+function Streak({ streak }: { streak: DumpStatus['streak'] }) {
+  if (!streak.steps.length) return null
+  return (
+    <p className="dump__line dump__streak">
+      <span>Серия: <b>{streak.days}</b> {daysWord(streak.days)} подряд со всей нормой</span>
+      {streak.next && (
+        <span className="dump__muted">
+          {streak.next.left === 1 && !streak.todayFull
+            ? <>Добей норму сегодня: премия {rub(streak.next.rub)}</>
+            : <>До премии {rub(streak.next.rub)}: ещё {streak.next.left} {daysWord(streak.next.left)}</>}
+        </span>
+      )}
+    </p>
+  )
+}
+
 const mmss = (ms: number) => {
   const sec = Math.max(0, Math.ceil(ms / 1000))
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
@@ -49,6 +73,9 @@ function Found({ result }: { result: DumpDigResult }) {
         ? <>Нашёл сломанную вещь: <b>{found.name}</b>, прочность {found.durability} из {found.durabilityMax}. Лежит на <Link to="/inventory">Складе</Link>, починить можно в <Link to="/repair">Мастерской</Link>.</>
         : <>Нашёл: <b>{found.name}{found.amount > 1 ? ` ×${found.amount}` : ''}</b>. Лежит на <Link to="/resources">Складе</Link>.</>}
       {profession?.levelUp && <> Мусорщик теперь {profession.level}-го уровня.</>}
+      {result.streak && (result.streak.reward > 0
+        ? <> Норма дня выполнена, {result.streak.days}-й день подряд: премия <b>{rub(result.streak.reward)}</b>.</>
+        : <> Норма дня выполнена, {result.streak.days}-й день подряд.</>)}
     </div>
   )
 }
@@ -73,6 +100,11 @@ function Odds({ status }: { status: DumpStatus }) {
         ))}
       </div>
       <p className="dump__muted">В любой куче изредка попадается сломанная вещь: {String(status.brokenChance).replace('.', ',')}%.</p>
+      {status.streak.steps.length > 0 && (
+        <p className="dump__muted">
+          Премия за дни подряд со всей нормой: {status.streak.steps.map(step => `${step.days} ${daysWord(step.days)} ${rub(step.rub)}`).join(', ')}.
+        </p>
+      )}
     </details>
   )
 }
@@ -147,6 +179,7 @@ export function DumpPage() {
                 {dig.isPending ? 'Роется…' : reason ?? 'Нажми на кучу, чтобы порыться'}
               </span>
             </p>
+            <Streak streak={data.streak} />
             {dig.isError && <div className="alert alert-error" role="alert">{dig.error.message}</div>}
             {result && <Found result={result} />}
             <p className="dump__muted">

@@ -222,6 +222,7 @@ enum CurrencyLogReason {
   REANIMATION // Платное сокращение отлёжки в реанимации
   UNDERGROUND_SHOP // Подпольная лавка Чёрного рынка: бинокль
   DAILY_TICKET // Билетик дня (Caesar №215)
+  DUMP_STREAK // Свалка: премия за серию дней со всей нормой (Дима 05.12)
   MARKET_ORDER_RESERVE // Скупка: деньги заявки в резерв (Дима 23.11)
   MARKET_ORDER_REFUND // Скупка: возврат остатка резерва при снятии или сроке
 }
@@ -762,6 +763,7 @@ model Character {
   premiumPurchases     PremiumPurchase[]
   dailyTickets         DailyTicket[]
   dumpDigs             DumpDig[]
+  dumpFullDays         DumpFullDay[]
   chatMessages         ChatMessage[]
   /// Чёрный список чата (Дима 30.11): кого я не принимаю в личку и кто не принимает меня.
   chatBlocks           ChatBlock[]    @relation("ChatBlockOwner")
@@ -3189,4 +3191,21 @@ model DumpDig {
   @@index([characterId, day])
   @@index([characterId, createdAt])
   @@map("dump_digs")
+}
+
+/// Свалка: сутки, в которые выкопана вся норма (Дима 05.12), и серия на них.
+model DumpFullDay {
+  id          String    @id @default(uuid())
+  characterId String    @map("character_id")
+  /// Московские сутки.
+  day         DateTime  @db.Date
+  /// Дней подряд со всей нормой, считая эти сутки.
+  streak      Int
+  /// Премия за серию, выданная в эти сутки, ₽ (0 — без премии).
+  reward      Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at")
+  character   Character @relation(fields: [characterId], references: [id], onDelete: Cascade)
+
+  @@unique([characterId, day])
+  @@map("dump_full_days")
 }

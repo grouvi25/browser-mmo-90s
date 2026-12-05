@@ -16,6 +16,7 @@ import { withIdempotency } from '../../shared/db/idempotency'
 import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
 import { ResourcesService } from '../resources/resources.service'
+import { EconomyService } from '../economy/economy.service'
 import { professionLevelFromExp } from '../professions/professions'
 import { moscowDay } from '../tickets/daily-ticket.service'
 
@@ -76,6 +77,39 @@ async function brokenItem(tx: Prisma.TransactionClient, characterId: string) {
   return { item, name: t.name, code: t.code }
 }
 
+const DAY_MS = 86_400_000
+
+/**
+ * Серия дней со всей нормой (Дима 05.12): «награды за 7 дней выработки всех
+ * смен 3000 ₽, за 14 дней 5000 ₽, 30 дней 7000 ₽, при ежедневном входе».
+ * streak — дней подряд, считая сегодняшний. По кругу: после последней
+ * ступени счёт начинается заново, 31-й день идёт как 1-й.
+ */
+function streakSteps() {
+  return BalanceConfig.dump.streakRewards.filter(row => row.days > 0 && row.rub > 0).sort((a, b) => a.days - b.days)
+}
+
+/** Премия за streak-й полный день подряд, ₽ (0 — не ступень). */
+export function streakReward(streak: number): number {
+  const steps = streakSteps()
+  if (!steps.length || streak <= 0) return 0
+  const cycle = steps[steps.length - 1].days
+  const position = BalanceConfig.dump.streakCycle ? ((streak - 1) % cycle) + 1 : streak
+  return steps.find(row => row.days === position)?.rub ?? 0
+}
+
+/** Ближайшая премия, если следующий полный день будет nextDay-м подряд. */
+export function nextStreakReward(nextDay: number): { day: number; rub: number; left: number } | null {
+  const steps = streakSteps()
+  if (!steps.length) return null
+  const horizon = steps[steps.length - 1].days
+  for (let k = 0; k <= horizon; k++) {
+    const rub = streakReward(nextDay + k)
+    if (rub > 0) return { day: nextDay + k, rub, left: k + 1 }
+  }
+  return null
+}
+
 async function scavengerOf(db: Prisma.TransactionClient | typeof prisma, characterId: string) {
   return db.characterProfession.findUnique({ where: { characterId_professionCode: { characterId, professionCode: SCAVENGER } } })
 }
@@ -85,12 +119,18 @@ export const DumpService = {
   async status(characterId: string) {
     const c = BalanceConfig.dump
     const day = moscowDay()
-    const [scavenger, today, last, recent] = await Promise.all([
+    const [scavenger, today, last, recent, lastFull] = await Promise.all([
       scavengerOf(prisma, characterId),
       prisma.dumpDig.count({ where: { characterId, day } }),
       prisma.dumpDig.findFirst({ where: { characterId }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
       prisma.dumpDig.findMany({ where: { characterId }, orderBy: { createdAt: 'desc' }, take: 8 }),
+      prisma.dumpFullDay.findFirst({ where: { characterId }, orderBy: { day: 'desc' } }),
     ])
+    // Серия жива, если последняя полная норма сегодня или вчера.
+    const alive = lastFull && day.getTime() - lastFull.day.getTime() <= DAY_MS
+    const streakNow = alive ? lastFull.streak : 0
+    const todayFull = !!lastFull && lastFull.day.getTime() === day.getTime()
+
     const { perDay, brokenChance } = rules(scavenger ? scavenger.level : null)
     const codes = [...new Set(Object.values(c.heaps).flatMap(heap => heap.loot.map(row => row.code)))]
     const names = new Map((await prisma.resourceTemplate.findMany({ where: { code: { in: codes } }, select: { code: true, name: true } })).map(row => [row.code, row.name]))
@@ -103,6 +143,14 @@ export const DumpService = {
       brokenChance: Math.round(brokenChance * 1000) / 10,
       scavenger: scavenger ? { level: scavenger.level, exp: scavenger.exp } : null,
       bonusScavenger: c.digsBonusScavenger,
+      streak: {
+        days: streakNow,
+        todayFull,
+        steps: streakSteps(),
+        // Ближайшая премия: следующий полный день (сегодня, если норма не добита,
+        // иначе завтра) будет streak+1-м подряд; left — сколько полных дней до неё.
+        next: nextStreakReward(streakNow + 1),
+      },
       heaps: Object.entries(c.heaps).map(([key, heap]) => {
         const total = heap.loot.reduce((sum, row) => sum + row.weight, 0)
         return { key, name: heap.name, loot: heap.loot.map(row => ({
@@ -155,7 +203,22 @@ export const DumpService = {
         profession = { level, exp, levelUp: level > scavenger.level }
       }
       const used = await tx.dumpDig.count({ where: { characterId, day } })
-      return { digId: dig.id, heap: heapKey, found, profession, left: Math.max(0, perDay - used), readyAt: new Date(dig.createdAt.getTime() + c.cooldownSec * 1000) }
+
+      // Норма дня выкопана — день в серию, на ступени премия.
+      let streak: { days: number; reward: number } | null = null
+      if (used === perDay) {
+        const yesterday = await tx.dumpFullDay.findUnique({
+          where: { characterId_day: { characterId, day: new Date(day.getTime() - DAY_MS) } },
+        })
+        const days = (yesterday?.streak ?? 0) + 1
+        const reward = streakReward(days)
+        const row = await tx.dumpFullDay.create({ data: { characterId, day, streak: days, reward } })
+        if (reward > 0) {
+          await EconomyService.credit(tx, { characterId, amount: reward, reasonCode: 'DUMP_STREAK', refType: 'dump_streak', refId: row.id })
+        }
+        streak = { days, reward }
+      }
+      return { digId: dig.id, heap: heapKey, found, profession, streak, left: Math.max(0, perDay - used), readyAt: new Date(dig.createdAt.getTime() + c.cooldownSec * 1000) }
     } })
   },
 }

@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { randomUUID } from 'crypto'
 import { BalanceConfig } from '../../config/balance.config'
-import { DumpService, pickLoot } from '../../modules/dump/dump.service'
+import { DumpService, nextStreakReward, pickLoot, streakReward } from '../../modules/dump/dump.service'
 import { moscowDay } from '../../modules/tickets/daily-ticket.service'
 import { cleanDatabase, testPrisma, uid } from './helpers'
 
@@ -106,5 +106,43 @@ describe('свалка', () => {
       const sum = heap.loot.reduce((total, row) => total + row.chance, 0) + status.brokenChance
       expect(Math.round(sum)).toBe(100)
     }
+  })
+
+  it('серия (Дима 05.12): 7, 14, 30 дней со всей нормой дают премию, потом по кругу', () => {
+    expect([1, 6, 7, 8, 14, 30, 31, 37, 44, 60].map(streakReward)).toEqual([0, 0, 3000, 0, 5000, 7000, 0, 3000, 5000, 7000])
+    expect(nextStreakReward(1)).toEqual({ day: 7, rub: 3000, left: 7 })
+    expect(nextStreakReward(7)).toEqual({ day: 7, rub: 3000, left: 1 })
+    expect(nextStreakReward(8)).toEqual({ day: 14, rub: 5000, left: 7 })
+    expect(nextStreakReward(31)).toEqual({ day: 37, rub: 3000, left: 7 })
+  })
+
+  it('день со всей нормой идёт в серию, на седьмом подряд премия рублями', async () => {
+    const saved = { brokenChance: c.brokenChance, cooldownSec: c.cooldownSec }
+    c.brokenChance = 0
+    c.cooldownSec = 0
+    try {
+      const p = await player()
+      const yesterday = new Date(moscowDay().getTime() - 86_400_000)
+      await testPrisma.dumpFullDay.create({ data: { characterId: p.id, day: yesterday, streak: 6 } })
+      expect((await DumpService.status(p.id)).streak).toMatchObject({ days: 6, todayFull: false, next: { day: 7, rub: 3000, left: 1 } })
+
+      let last
+      for (let i = 0; i < c.digsPerDay; i++) {
+        last = await DumpService.dig(p.id, 'metal', randomUUID())
+        if (i < c.digsPerDay - 1) expect(last.streak).toBeNull()
+      }
+      expect(last!.streak).toEqual({ days: 7, reward: 3000 })
+      expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.id } })).money).toBe(1000 + 3000)
+      expect(await testPrisma.currencyLog.count({ where: { characterId: p.id, reasonCode: 'DUMP_STREAK', amount: 3000 } })).toBe(1)
+      expect((await DumpService.status(p.id)).streak).toMatchObject({ days: 7, todayFull: true, next: { day: 14, rub: 5000, left: 7 } })
+    } finally {
+      Object.assign(c, saved)
+    }
+  })
+
+  it('пропуск дня обнуляет серию', async () => {
+    const p = await player()
+    await testPrisma.dumpFullDay.create({ data: { characterId: p.id, day: new Date(moscowDay().getTime() - 2 * 86_400_000), streak: 13 } })
+    expect((await DumpService.status(p.id)).streak).toMatchObject({ days: 0, next: { day: 7, left: 7 } })
   })
 })

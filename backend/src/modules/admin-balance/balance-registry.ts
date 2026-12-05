@@ -743,6 +743,11 @@ export function balanceRegistry(): BalanceGroup[] {
             p('dump.brokenChance', B.dump.brokenChance, 'шанс сломанной вещи (0.03 = 3%)'),
             p('dump.brokenChancePerLevel', B.dump.brokenChancePerLevel, 'прибавка к шансу вещи за уровень Мусорщика'),
             p('dump.brokenMaxPrice', B.dump.brokenMaxPrice, 'вещь не дороже, ₽'),
+            ...B.dump.streakRewards.flatMap((row, i) => [
+              p(`dump.streakRewards.${i}.days`, row.days, `серия, ступень ${i + 1}: дней подряд со всей нормой`),
+              p(`dump.streakRewards.${i}.rub`, row.rub, `серия, ступень ${i + 1}: премия, ₽`),
+            ]),
+            p('dump.streakCycle', B.dump.streakCycle, 'серия по кругу после последней ступени'),
           ],
           source: 'modules/dump/dump.service.ts',
         },
