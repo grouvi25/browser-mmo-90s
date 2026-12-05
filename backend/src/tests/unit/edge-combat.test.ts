@@ -5,7 +5,8 @@
  * перевес оберега цели режет шанс до нуля, перекрытый минусом оберег открывает дорогу статам.
  */
 import { describe, expect, it } from 'vitest'
-import { calcCounterAttackChance, calcCritChance, calcHitChance, calcLuckyPierceChance, edgeChance } from '../../modules/battles/battle.formulas'
+import { calcCounterAttack, calcCounterAttackChance, calcCritChance, calcHitChance, calcLuckyPierceChance, edgeChance, resolveZonalAttack } from '../../modules/battles/battle.formulas'
+import { BalanceConfig } from '../../config/balance.config'
 
 const atk = (o: Record<string, number> = {}) => ({ acc: 3, agi: 200, rea: 50, luck: 50, agr: 50, antiDodgeBonus: 0, antiCounterBonus: 0, weaponAccuracy: 0.7, critBonus: 0, blockPierce: 0, ...o })
 const def = (o: Record<string, number> = {}) => ({ agi: 200, rea: 50, luck: 50, agr: 50, dodgeBonus: 0, antiCrit: 0, antiLuck: 0, ...o })
@@ -69,5 +70,37 @@ describe('ровная пуха (Дима 15.11)', () => {
     // мастерства кулачки нет: сила считается как 5-10; огромное антимастерство режет навык
     for (let i = 0; i < 200; i++) expect(calcRawDamage(attacker, 999)).toBeGreaterThanOrEqual(50)
     expect(calcRawDamage({ ...attacker, outgoingDamageMultiplier: 0.1 }, 999)).toBe(50)
+  })
+
+  it('ответка при низкой реакции (Дима 05.12): порог старой формулы не отключает её', () => {
+    // У Admin и Nobody реакция 2: при перевесе это равные статы, шанс 50%.
+    expect(calcCounterAttackChance(def({ rea: 2 }), atk({ rea: 2 }))).toBe(0.5)
+    expect(calcCounterAttack({ rea: 2 }, { rea: 2, luck: 5, antiCounterBonus: 0 }, 100, () => 0).triggered).toBe(true)
+    expect(calcCounterAttack({ rea: 2 }, { rea: 2, luck: 5, antiCounterBonus: 0 }, 100, () => 0.99).triggered).toBe(false)
+  })
+
+  it('удачный, пробивший блок: ответка только с включённым counter.onPiercedBlock', () => {
+    const attacker = {
+      ...atk({ agi: 20, rea: 2, luck: 50, agr: 1 }), str: 50, end: 15, weaponSkillLevel: 10, minDamage: 50, maxDamage: 50,
+      critDamageBonus: 0, flatDamageBonus: 0, equipmentWeight: 0,
+    } as never
+    const defender = { ...def({ agi: 20, rea: 2, luck: 0, agr: 1 }), end: 0, aluck: 0, antiSkillLevel: 0 } as never
+    // rng 0: попал, удачный, ответка срабатывает; крит тоже 0 < шанса.
+    const strike = () => resolveZonalAttack(attacker, defender, { zone: 'HEAD', blockedZones: ['HEAD'], zoneArmor: 0, rng: () => 0 })
+    const C = BalanceConfig.counter as { onPiercedBlock: boolean }
+    const saved = C.onPiercedBlock
+    try {
+      C.onPiercedBlock = false
+      const off = strike()
+      expect(off.blockPierced).toBe(true)
+      expect(off.counterDamage).toBe(0)
+      C.onPiercedBlock = true
+      const on = strike()
+      expect(on.blockPierced).toBe(true)
+      expect(on.finalDamage).toBeGreaterThan(0)
+      expect(on.counterDamage).toBeGreaterThan(0)
+    } finally {
+      C.onPiercedBlock = saved
+    }
   })
 })

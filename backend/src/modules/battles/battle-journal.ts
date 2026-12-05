@@ -84,7 +84,10 @@ export function describeTurn(turn: JournalTurn): { kind: JournalKind; text: stri
   const reflected = turn.logLine?.match(/отражение (\d+)/)?.[1]
   // №199: сколько брони вычлось из удара (зона + половина выносливости цели).
   const armor = turn.logLine?.match(/\(броня (\d+)\)/)?.[1]
+  // Ответка на пробитый блок (counter.onPiercedBlock): удар прошёл, но защитник ответил.
+  const countered = turn.logLine?.match(/ответка (\d+)/)?.[1]
   const tail = (armor ? ` (броня ${armor})` : '') + (strip ? ` — ${strip}` : '') + (reflected ? `, отражено −${reflected} HP` : '')
+    + (countered ? `, ответка −${countered} HP` : '')
   // Дима 15.11: обычный удар серый, крит красный, удачный синий, крито-удачный
   // наполовину красный, наполовину синий. Крит, пробивший блок, раньше писался
   // только «пробил блок», и крит пропадал из журнала. Удачный без блока виден

@@ -150,6 +150,7 @@ export function balanceRegistry(): BalanceGroup[] {
             p('edge.antiFartCap', B.edge.antiFartCap, 'антифарт: предел шанса (0.2 = 20%)'),
             p('edge.dodgePierceCrit', B.edge.dodgePierceCrit, 'шанс крита сквозь уворот ловкача (0.33 = 33%), всегда рандом'),
             p('edge.dodgePierceLuck', B.edge.dodgePierceLuck, 'шанс удачного сквозь уворот ловкача (0.25 = 25%), всегда рандом'),
+            p('counter.onPiercedBlock', B.counter.onPiercedBlock, 'ответка и тогда, когда удачный пробил одиночный блок (удар при этом проходит)'),
             p('counter.maxDistance', B.counter.maxDistance, 'ответка только рукопашным оружием и не дальше стольких клеток (1 — вплотную; 0 — по дальности оружия, и пистолет отвечает)'),
           ],
           source: 'modules/battles/battle.formulas.ts → edgeChance',

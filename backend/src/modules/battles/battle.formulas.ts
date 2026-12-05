@@ -225,7 +225,11 @@ export function calcCounterAttack(
   rng: () => number = Math.random,
 ): CounterAttackResult {
   const C = B.counter
-  if (defender.rea < C.minReaction || rng() >= calcCounterAttackChance(defender, attacker)) return { triggered: false, damage: 0, logParts: [] }
+  // minReaction — порог старой формулы. При перевесе (№76) шанс задаёт только
+  // разница реакций, а порог 5 отключал ответку почти всем: у 33 из 37 бойцов
+  // реакция ниже 5, и блок у них не отвечал никогда (Дима 05.12).
+  if (!B.edge.enabled && defender.rea < C.minReaction) return { triggered: false, damage: 0, logParts: [] }
+  if (rng() >= calcCounterAttackChance(defender, attacker)) return { triggered: false, damage: 0, logParts: [] }
   const ratio = clamp(C.incomingBase + defender.rea * C.reactionDamageBonus, C.incomingBase, C.incomingDamageCap)
   // Кратно 5, как и удар (Дима 28.11); сработавшая ответка — минимум 5.
   const damage = Math.max(DAMAGE_STEP, roundDamage(incomingForce * ratio))
@@ -526,6 +530,13 @@ export function resolveZonalAttack(
   if (zoneBlocked && lucky) {
     blockPierced = true
     log.push(`Удачный! Пробил блок (${zoneName})`)
+    if (B.counter.onPiercedBlock) {
+      const counter = calcCounterAttack(defender, attacker, incomingForce, rng)
+      if (counter.triggered) {
+        counterDamage = counter.damage
+        log.push(`ответка ${counterDamage}`)
+      }
+    }
   } else if (lucky && !forcedLucky) {
     // №136: удачный в открытую зону тоже пишем в строку — журнал боя узнаёт
     // удачный по ней, иначе крито-удачный в просмотре был просто «крит».
