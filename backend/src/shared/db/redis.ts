@@ -231,6 +231,15 @@ export const ChatRedis = {
     return score === null ? null : Number(score)
   },
 
+  /** Когда игроки последний раз были в эфире, одним запросом. */
+  async presenceMany(charIds: string[]): Promise<Map<string, number>> {
+    const out = new Map<string, number>()
+    if (!charIds.length) return out
+    const rows = await getRedis().pipeline(charIds.map(id => ['zscore', CHAT_PRESENCE_KEY, id])).exec()
+    rows?.forEach(([err, score], index) => { if (!err && score !== null && score !== undefined) out.set(charIds[index], Number(score)) })
+    return out
+  },
+
   async presenceLeave(charId: string): Promise<void> {
     await getRedis().zrem(CHAT_PRESENCE_KEY, charId)
   },

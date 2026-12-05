@@ -22,7 +22,7 @@ export function AmbushButton({ player }: { player: OnlinePlayer }) {
   const [open, setOpen] = useState(false)
   // Окно живёт отдельно от значка: после засады бинокля нет и значок пропадает,
   // а итог игрок должен увидеть.
-  const visible = !!pockets.data?.binoculars && !player.resident && player.location === pathname
+  const visible = !!pockets.data?.binoculars && !player.resident && player.ambush !== false && player.location === pathname
   if (!visible && !open) return null
   return <>
     {visible && <button type="button" className="ambush-btn" aria-label={`Засада на ${player.nickname}`} title={`Засада на ${player.nickname}`}

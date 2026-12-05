@@ -5,7 +5,8 @@ import { HospitalService } from '../../modules/battles/hospital.service'
 import { ClansService } from '../../modules/clans/clans.service'
 import { CityService } from '../../modules/city/city.service'
 import { BattleService } from '../../modules/battles/battles.service'
-import { BattleRedis, ChatRedis } from '../../shared/db/redis'
+import { BattleRedis, ChatRedis, getRedis } from '../../shared/db/redis'
+import { ChatService } from '../../modules/chat/chat.service'
 
 const minute = 60_000
 
@@ -29,6 +30,25 @@ describe('травмы v8, этап 2: засада, реанимация, об�
   afterAll(() => testPrisma.$disconnect())
 
   type Live = { roundNumber: number; ambush?: { surprise: boolean }; participants: Array<{ characterId: string; hasActedThisRound: boolean; pendingAction?: string }> }
+
+  it('значок засады в списке онлайн только у тех, на кого она пройдёт (№220)', async () => {
+    const hunter = await player()
+    const fresh = await player()
+    const idle = await player()
+    const busy = await player()
+    await testPrisma.character.update({ where: { id: busy.character.id }, data: { status: 'WORKING' } })
+    // Заходил полчаса назад: в списке онлайн ещё есть (час), а засада требует 10 минут.
+    await getRedis().zadd('chat:online', Date.now() - 30 * minute, idle.character.id)
+    const online = await ChatService.online()
+    const flag = (id: string) => online.find(row => row.characterId === id)?.ambush
+    expect(flag(fresh.character.id)).toBe(true)
+    expect(flag(idle.character.id)).toBe(false)
+    expect(flag(busy.character.id)).toBe(false)
+    await AmbushService.buyBinoculars(hunter.user.id)
+    await expect(AmbushService.ambush(hunter.user.id, idle.character.id, new Date(), 0)).rejects.toThrow('не заходил')
+    await expect(AmbushService.ambush(hunter.user.id, busy.character.id, new Date(), 0)).rejects.toThrow('на смене')
+    expect((await state(hunter.character.id)).pocketBinoculars).toBe(1)
+  })
 
   it('бинокль один; засада — сразу дуэль, при удаче цель первый раунд застигнута врасплох', async () => {
     const hunter = await player()

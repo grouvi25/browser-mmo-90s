@@ -49,6 +49,8 @@ export interface OnlinePlayer {
   clan?: { id: string; name: string; iconVersion: number } | null
   /** Где стоит игрок: значок засады только у тех, кто рядом (травмы v8). */
   location?: string | null
+  /** На него сейчас пройдёт засада: в игре последние минуты, не на смене и не в бою (№220). */
+  ambush?: boolean
 }
 
 export interface ChatBlockEntry { characterId: string; nickname: string; since: string }

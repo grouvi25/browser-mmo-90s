@@ -17,6 +17,7 @@ import { FLOOD, MAX_BODY, chatDayStart, chatRoom, floodKeys, normalizeBody, priv
 import { publish } from '../../shared/realtime/io'
 import { SupportService } from '../support/support.service'
 import { onlineResidents } from './online-residents'
+import { ambushRefusal } from '../battles/ambush-rules'
 
 /**
  * Сколько ник держится в списке онлайн после последнего действия игрока.
@@ -282,8 +283,13 @@ export const ChatService = {
     if (!ids.length) return []
     const rows = await prisma.character.findMany({
       where: { id: { in: ids } },
-      select: { id: true, nickname: true, battleLevel: true, clanId: true, location: true },
+      select: {
+        id: true, nickname: true, battleLevel: true, clanId: true, location: true, status: true, activeEffects: true,
+        injuryTier: true, injuryUntil: true, injuryTreatedAt: true, injuryCriticalAt: true,
+      },
     })
+    const seen = await ChatRedis.presenceMany(ids)
+    const now = new Date()
     const clanIds = [...new Set(rows.map(r => r.clanId).filter(Boolean) as string[])]
     const clans = new Map((await prisma.clan.findMany({
       where: { id: { in: clanIds } }, select: { id: true, name: true, iconVersion: true },
@@ -294,7 +300,9 @@ export const ChatService = {
       const row = byId.get(id)
       // Бригада с иконкой — в списке онлайн рядом с ником (правка 21.10).
       // Место — для засады (травмы v8): значок только у тех, кто стоит рядом. В досье оно и так открыто.
-      return row ? [{ characterId: row.id, nickname: row.nickname, level: row.battleLevel, clan: row.clanId ? clans.get(row.clanId) ?? null : null, location: row.location }] : []
+      // №220: значок засады только у тех, на кого она пройдёт (то же правило, что у сервера).
+      return row ? [{ characterId: row.id, nickname: row.nickname, level: row.battleLevel, clan: row.clanId ? clans.get(row.clanId) ?? null : null, location: row.location,
+        ambush: ambushRefusal(row, seen.get(row.id) ?? null, now) === null }] : []
     })
   },
 
