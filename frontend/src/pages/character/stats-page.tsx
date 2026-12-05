@@ -1,3 +1,4 @@
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
 import { charactersApi } from '../../shared/api/characters.api'
@@ -171,7 +172,7 @@ export function StatsPage() {
             <b>Свитки перераспределения: {scrolls}</b>
             <p className="text-dim">Свиток возвращает все вложенные очки, характеристики — к стартовым. Два свитка выдаются бесплатно, следующие — {RESPEC_PRICE.toLocaleString('ru')} ₽.</p>
             <button className="btn" disabled={scrolls <= 0 || busy}
-              onClick={() => { if (window.confirm('Вернуть все вложенные очки? Будет потрачен один свиток.')) respecMut.mutate() }}>Использовать свиток</button>
+              onClick={async () => { if (await askConfirm('Вернуть все вложенные очки? Будет потрачен один свиток.')) respecMut.mutate() }}>Использовать свиток</button>
             <button className="btn" disabled={busy} onClick={() => buyMut.mutate()}>Купить свиток · {RESPEC_PRICE.toLocaleString('ru')} ₽</button>
           </div>
         </div>

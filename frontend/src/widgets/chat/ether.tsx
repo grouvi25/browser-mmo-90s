@@ -16,7 +16,7 @@ import { ApiError } from '../../shared/api/client'
 import { chatTime } from '../../shared/lib/chat-format'
 import { canEditLine, mentionsMe, type Ether, type EtherMode } from '../../shared/lib/use-ether'
 import { SMILES, SMILE_GROUPS, SmileImage, smileToken, smileUrl, withSmiles, type SmileGroup } from '../../shared/ui/smiles'
-import { askText } from '../ask-text/ask-text'
+import { askConfirm, askText } from '../ask-text/ask-text'
 import './ether-composer.css'
 
 export const EMOJIS = [
@@ -174,9 +174,9 @@ function BlockToggle({ nickname }: { nickname: string }) {
     <button type="button" className={`ether-block${blocked ? ' is-blocked' : ''}`} disabled={blocks.add.isPending || blocks.remove.isPending}
       aria-label={blocked ? `Убрать ${nickname} из чёрного списка` : `В чёрный список: ${nickname}`}
       title={blocked ? 'В чёрном списке. Нажмите, чтобы убрать' : 'В чёрный список: не принимать личку'}
-      onClick={() => {
+      onClick={async () => {
         if (blocked && entry) { blocks.remove.mutate(entry.characterId); return }
-        if (window.confirm(`Добавить ${nickname} в чёрный список? Он не сможет писать вам в личку.`)) blocks.add.mutate(nickname)
+        if (await askConfirm(`Добавить ${nickname} в чёрный список? Он не сможет писать вам в личку.`)) blocks.add.mutate(nickname)
       }}>
       <svg viewBox="0 0 16 16" width="0.95em" height="0.95em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="8" cy="8" r="6" /><path d="M3.8 12.2 12.2 3.8" /></svg>
     </button>
@@ -420,7 +420,7 @@ export function EtherLine({ line, ether, composer, className = '' }: {
       {!mine && <BlockToggle nickname={line.channel === 'PRIVATE' ? partner : line.nickname} />}
       {ether.canModerate && (
         <button type="button" className="ether-remove" aria-label="Удалить сообщение" title="Удалить сообщение"
-          onClick={() => { if (window.confirm(`Удалить сообщение ${line.nickname}?`)) void ether.remove(line.id) }}>
+          onClick={async () => { if (await askConfirm(`Удалить сообщение ${line.nickname}?`)) void ether.remove(line.id) }}>
           ×
         </button>
       )}

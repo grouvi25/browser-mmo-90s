@@ -10,6 +10,7 @@
 // Атакующий может отозвать заявку (взнос не вернётся), обороняющийся —
 // выставить состав, пока не закрылось окно.
 // =============================================================
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useParams, Link } from 'react-router-dom'
@@ -145,8 +146,8 @@ export function ClaimSection() {
           type="button"
           className="s4-ghost"
           disabled={busy}
-          onClick={() => {
-            if (window.confirm('Отозвать заявку? Взнос 10 000 ₽ не вернётся.')) cancel.mutate()
+          onClick={async () => {
+            if (await askConfirm('Отозвать заявку? Взнос 10 000 ₽ не вернётся.')) cancel.mutate()
           }}
         >
           <ShieldAlert size={13} /> Отозвать заявку

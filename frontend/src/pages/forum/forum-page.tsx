@@ -1,3 +1,4 @@
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -98,7 +99,7 @@ function Topic({ id }: { id: string }) {
   })
   const control = (type: 'topics' | 'replies', targetId: string) => detail.data?.canModerate &&
     <button type="button" className="btn" disabled={remove.isPending}
-      onClick={() => { if (window.confirm('Скрыть публикацию с форума?')) remove.mutate({ type, id: targetId }) }}>
+      onClick={async () => { if (await askConfirm('Скрыть публикацию с форума?')) remove.mutate({ type, id: targetId }) }}>
       {type === 'topics' ? 'Скрыть тему' : 'Скрыть ответ'}
     </button>
   const topic = detail.data?.topic

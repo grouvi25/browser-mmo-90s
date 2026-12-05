@@ -37,7 +37,7 @@ import { formatArmor, itemDamageRange, itemHp } from '../../shared/lib/combat-hp
 import { SPRITES } from '../../shared/ui/sprite'
 import { rangeLabel } from '../../shared/lib/weapon-range'
 import { useBattleLoadout } from '../../shared/lib/battle-loadout'
-import { askText } from '../../widgets/ask-text/ask-text'
+import { askConfirm, askText } from '../../widgets/ask-text/ask-text'
 import '../shop/shop.css'
 import './inventory.css'
 
@@ -457,12 +457,12 @@ export function InventoryPage() {
                             {!item.isEquipped && (
                               <>
                                 <button type="button" className="inv-btn" disabled={sellMut.isPending}
-                                  onClick={() => { if (window.confirm(`Продать «${t.name}»${item.sellPrice != null ? ` за ${item.sellPrice.toLocaleString('ru-RU')} ₽` : ''}? Вернуть вещь будет нельзя.`)) sellMut.mutate(item.id) }}>
+                                  onClick={async () => { if (await askConfirm(`Продать «${t.name}»${item.sellPrice != null ? ` за ${item.sellPrice.toLocaleString('ru-RU')} ₽` : ''}? Вернуть вещь будет нельзя.`)) sellMut.mutate(item.id) }}>
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                   <span>Продать</span>
                                 </button>
                                 <button type="button" className="inv-btn" disabled={discardMut.isPending}
-                                  onClick={() => { if (window.confirm(`Выбросить «${t.name}»? Вещь пропадёт насовсем.`)) discardMut.mutate(item.id) }}>
+                                  onClick={async () => { if (await askConfirm(`Выбросить «${t.name}»? Вещь пропадёт насовсем.`)) discardMut.mutate(item.id) }}>
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                   <span>Выбросить</span>
                                 </button>
@@ -522,7 +522,7 @@ export function InventoryPage() {
           {CELLS.map((cell, n) => <DollCell key={cell.slot ?? `empty-${n}`} cell={cell} />)}
           <button type="button" className="inv-doll__all"
             disabled={inBattle || equipped.length === 0 || undressing}
-            onClick={() => { if (window.confirm('Снять все вещи?')) unequipAllMut.mutate(equipped.map(i => i.id)) }}>
+            onClick={async () => { if (await askConfirm('Снять все вещи?')) unequipAllMut.mutate(equipped.map(i => i.id)) }}>
             {unequipAllMut.isPending ? 'Снимаем…' : 'Снять всё'}
           </button>
         </aside>

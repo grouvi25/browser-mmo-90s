@@ -6,6 +6,7 @@
 // документацию. Причину считает сервер, клиент только показывает её
 // словами: любое расхождение выглядело бы как сломанная кнопка.
 // =============================================================
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
@@ -147,8 +148,8 @@ export function TerritoryMapSection() {
                 <button
                   type="button"
                   disabled={!territory.myClan.canClaim || busy || !me.data}
-                  onClick={() => {
-                    if (window.confirm(`Подать заявку на «${territory.name}»? Взнос 10 000 ₽ из общака не возвращается. Вы встанете в нападение, остальные запишутся сами.`)) {
+                  onClick={async () => {
+                    if (await askConfirm(`Подать заявку на «${territory.name}»? Взнос 10 000 ₽ из общака не возвращается. Вы встанете в нападение, остальные запишутся сами.`)) {
                       claim.mutate({ code: territory.code, roster: [me.data!.id] })
                     }
                   }}

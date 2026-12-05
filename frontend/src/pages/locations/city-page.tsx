@@ -1,3 +1,4 @@
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -83,7 +84,7 @@ function School() {
       <button className="btn" data-tutorial-focus={advised === p.code && !p.owned ? 'learn' : undefined} disabled={p.owned || action.isPending} onClick={() => action.mutate(p.code)}>{p.owned ? 'Изучено' : 'Купить профессию'}</button>
       {p.owned && !p.usdSales && usd > 0 && (
         <button className="btn" disabled={level2.isPending}
-          onClick={() => { if (window.confirm(`Открыть продажу ресурсов за доллары по профессии «${p.name}» за ${usd} $? Уровень профессии не меняется.`)) level2.mutate(p.code) }}>
+          onClick={async () => { if (await askConfirm(`Открыть продажу ресурсов за доллары по профессии «${p.name}» за ${usd} $? Уровень профессии не меняется.`)) level2.mutate(p.code) }}>
           Продажа за $ · {usd} $
         </button>
       )}</article>)}</div>

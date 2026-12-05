@@ -10,6 +10,8 @@ interface Request {
   message: string
   value: string
   maxLength?: number
+  /** Только вопрос «да или нет», без поля ввода. */
+  confirm?: boolean
   resolve: (value: string | null) => void
 }
 
@@ -23,10 +25,23 @@ export function askText(message: string, value = '', opts: { maxLength?: number 
   })
 }
 
+/**
+ * Как window.confirm, но внутри игры (05.12): в Android-приложении (WebView)
+ * confirm молча отвечает «нет», и кнопки с подтверждением там просто не
+ * срабатывали, например «Подать заявку» на район.
+ */
+export function askConfirm(message: string): Promise<boolean> {
+  return new Promise(resolve => {
+    if (!show) { resolve(false); return }
+    show({ message, value: '', confirm: true, resolve: value => resolve(value !== null) })
+  })
+}
+
 export function AskTextHost() {
   const [request, setRequest] = useState<Request | null>(null)
   const [value, setValue] = useState('')
   const input = useRef<HTMLInputElement>(null)
+  const yes = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
     show = next => {
@@ -38,8 +53,8 @@ export function AskTextHost() {
 
   useEffect(() => {
     if (!request) return
-    input.current?.focus()
-    input.current?.select()
+    if (request.confirm) yes.current?.focus()
+    else { input.current?.focus(); input.current?.select() }
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') close(null) }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -55,12 +70,16 @@ export function AskTextHost() {
   return createPortal(
     <div className="ask-text" onMouseDown={event => { if (event.target === event.currentTarget) close(null) }}>
       <form className="ask-text__box" role="dialog" aria-modal="true" aria-labelledby="ask-text-message" onSubmit={submit}>
-        <label id="ask-text-message" htmlFor="ask-text-input">{request.message}</label>
-        <input id="ask-text-input" ref={input} value={value} maxLength={request.maxLength}
-          onChange={event => setValue(event.target.value)} autoComplete="off" />
+        {request.confirm
+          ? <p id="ask-text-message" className="ask-text__question">{request.message}</p>
+          : <>
+            <label id="ask-text-message" htmlFor="ask-text-input">{request.message}</label>
+            <input id="ask-text-input" ref={input} value={value} maxLength={request.maxLength}
+              onChange={event => setValue(event.target.value)} autoComplete="off" />
+          </>}
         <div className="ask-text__acts">
           <button type="button" className="ask-text__btn" onClick={() => close(null)}>Отмена</button>
-          <button type="submit" className="ask-text__btn is-main">Готово</button>
+          <button type="submit" ref={yes} className="ask-text__btn is-main">{request.confirm ? 'Да' : 'Готово'}</button>
         </div>
       </form>
     </div>,

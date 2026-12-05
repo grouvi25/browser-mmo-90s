@@ -11,6 +11,7 @@
   box-shadow: 0 8px 28px rgba(23, 19, 15, .35); font: 14px/1.45 Arial, sans-serif;
 }
 .ask-text__box label { font-weight: 700; }
+.ask-text__question { margin: 0; font-weight: 700; white-space: pre-line; }
 .ask-text__box input {
   min-height: 40px; padding: 6px 10px; font: inherit;
   border: 1px solid #6f5f68; background: #fffdf8; color: #241c17;

@@ -1,6 +1,7 @@
 // Библиотека и Кодекс (Дима 19.11): разделы, которые администрация пишет сама.
 // Встроенные разделы Библиотеки с таблицами из игры остаются как есть, эти
 // добавляются после них. Кодекс целиком состоит из таких разделов.
+import { askConfirm } from '../../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi, type AdminContentPage } from '../admin-api'
@@ -76,7 +77,7 @@ export function ContentSection() {
                 <div className="adm-announce-actions">
                   <button type="button" onClick={() => open(page)}>Править</button>
                   <button type="button" className="danger" disabled={remove.isPending}
-                    onClick={() => { if (window.confirm(`Удалить раздел «${page.title}»? Текст пропадет насовсем.`)) remove.mutate(page.id) }}>
+                    onClick={async () => { if (await askConfirm(`Удалить раздел «${page.title}»? Текст пропадет насовсем.`)) remove.mutate(page.id) }}>
                     Удалить
                   </button>
                 </div>

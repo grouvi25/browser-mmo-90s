@@ -8,7 +8,7 @@ import { adminApi } from '../admin-api'
 import type { PayoutStatus } from '../../../shared/api/referral.api'
 import { Skeleton, Fault, Empty, Note, fmt } from '../../stage3/stage3-ui'
 import { when } from '../admin-ui'
-import { askText } from '../../../widgets/ask-text/ask-text'
+import { askConfirm, askText } from '../../../widgets/ask-text/ask-text'
 
 const FILTERS: [PayoutStatus | undefined, string][] = [['PENDING', 'Ждут'], ['PAID', 'Выплачено'], ['REJECTED', 'Отклонено'], [undefined, 'Все']]
 const STATUS: Record<PayoutStatus, string> = { PENDING: 'ждёт выплаты', PAID: 'выплачено', REJECTED: 'отклонено' }
@@ -60,7 +60,7 @@ export function PayoutsSection() {
                 {row.status === 'PENDING' && (
                   <div className="adm-announce-actions">
                     <button type="button" disabled={busy}
-                      onClick={() => { if (window.confirm(`Деньги игроку ${row.nickname} за ${row.amount} $ переведены?`)) paid.mutate(row.id) }}>
+                      onClick={async () => { if (await askConfirm(`Деньги игроку ${row.nickname} за ${row.amount} $ переведены?`)) paid.mutate(row.id) }}>
                       Выплачено
                     </button>
                     <button type="button" className="danger" disabled={busy}

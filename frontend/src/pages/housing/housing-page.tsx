@@ -16,6 +16,7 @@
 // плане сектора мы на улице, там только покупка и налёты; в дом проходят
 // кнопкой «Моё жильё», и туннели ведут только оттуда.
 // =============================================================
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -185,7 +186,7 @@ function LotCard({ lot, data, busy, onBuy, onRaid, onSide }: {
           : <>
               <p className="housing__muted">Налёт: бой ровно через {r.leadHours} ч после заявки, до {r.maxPerSide} человек в нападение и в оборону. Победа снимает {r.durabilityLoss}% прочности; на дом — раз в неделю.</p>
               <button type="button" className="btn" disabled={busy}
-                onClick={() => { if (window.confirm(`Объявить налёт на ${lot.label.toLowerCase()} (${home.owner})? Бой через ${r.leadHours} ч.`)) onRaid(home.id) }}>
+                onClick={async () => { if (await askConfirm(`Объявить налёт на ${lot.label.toLowerCase()} (${home.owner})? Бой через ${r.leadHours} ч.`)) onRaid(home.id) }}>
                 <Swords size={13} /> Объявить налёт
               </button>
             </>}

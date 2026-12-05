@@ -2,6 +2,7 @@
 // общем эфире и в районах, и выгрузить файлом. В игре лента показывает
 // только сегодняшний день, здесь — всё, что лежит в базе. Бригадные и
 // личные сообщения сюда не попадают.
+import { askConfirm } from '../../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi, type ChatLogRow } from '../admin-api'
@@ -75,7 +76,7 @@ export function ChatSection() {
                     {r.original != null && <div className="muted"><small>Сначала было: {r.original}</small></div>}</td>
                   <td>{!r.hidden && (
                     <button type="button" className="danger" disabled={hide.isPending}
-                      onClick={() => { if (window.confirm(`Удалить сообщение ${r.author} из чата?`)) hide.mutate(r.id) }}>
+                      onClick={async () => { if (await askConfirm(`Удалить сообщение ${r.author} из чата?`)) hide.mutate(r.id) }}>
                       Удалить
                     </button>
                   )}</td>

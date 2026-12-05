@@ -2,6 +2,7 @@
 // работала»). Лента «Обновления» и «Новости» в верхнем меню игры была,
 // а писать в неё было неоткуда: ручки на сервере есть, экрана в админке
 // не было — за всё время не вышло ни одного объявления.
+import { askConfirm } from '../../../widgets/ask-text/ask-text'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi } from '../admin-api'
@@ -89,11 +90,11 @@ export function AnnouncementsSection() {
                 <div className="adm-announce-actions">
                   <button type="button" onClick={() => openDraft(item)}>Открыть и править</button>
                   <button type="button" disabled={publishDraft.isPending}
-                    onClick={() => { if (window.confirm(`Опубликовать «${item.title}»? Игроки увидят его в ленте.`)) publishDraft.mutate(item.id) }}>
+                    onClick={async () => { if (await askConfirm(`Опубликовать «${item.title}»? Игроки увидят его в ленте.`)) publishDraft.mutate(item.id) }}>
                     Опубликовать
                   </button>
                   <button type="button" className="danger" disabled={remove.isPending}
-                    onClick={() => { if (window.confirm(`Удалить черновик «${item.title}»?`)) remove.mutate(item.id) }}>
+                    onClick={async () => { if (await askConfirm(`Удалить черновик «${item.title}»?`)) remove.mutate(item.id) }}>
                     Удалить
                   </button>
                 </div>
@@ -147,7 +148,7 @@ export function AnnouncementsSection() {
                     {item.pinned ? 'Открепить' : 'Закрепить'}
                   </button>
                   <button type="button" className="danger" disabled={remove.isPending}
-                    onClick={() => { if (window.confirm(`Снять «${item.title}» из ленты?`)) remove.mutate(item.id) }}>
+                    onClick={async () => { if (await askConfirm(`Снять «${item.title}» из ленты?`)) remove.mutate(item.id) }}>
                     Снять
                   </button>
                 </div>

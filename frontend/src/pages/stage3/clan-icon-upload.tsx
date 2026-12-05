@@ -3,6 +3,7 @@
 // когда создаёт бригаду», видна в списке игроков онлайн. Картинка
 // ужимается в браузере до 64×64 и уходит на сервер.
 // =============================================================
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { clansApi } from '../../shared/api/clans.api'
@@ -53,7 +54,7 @@ export function ClanIconEditor({ clanId, iconVersion }: { clanId: string; iconVe
         {iconVersion > 0
           ? <img src={clansApi.iconUrl(clanId, iconVersion)} alt="Иконка бригады" width={48} height={48} className="clan-icon" />
           : <ClanIconPicker value={draft} onChange={setDraft} />}
-        {draft && iconVersion === 0 && <button type="button" className="btn btn-primary btn-sm" disabled={save.isPending} onClick={() => { if (window.confirm('Иконку ставят один раз — потом её не поменять. Сохранить?')) save.mutate(draft) }}>Сохранить иконку</button>}
+        {draft && iconVersion === 0 && <button type="button" className="btn btn-primary btn-sm" disabled={save.isPending} onClick={async () => { if (await askConfirm('Иконку ставят один раз — потом её не поменять. Сохранить?')) save.mutate(draft) }}>Сохранить иконку</button>}
       </div>
       <small className="muted">{iconVersion > 0 ? 'Иконка ставится один раз, поменять её нельзя.' : 'Иконку ставят один раз — потом её не поменять.'}</small>
       {save.error && <p role="alert" className="alert alert-error">{save.error instanceof ApiError ? save.error.message : 'Не сохранилось'}</p>}

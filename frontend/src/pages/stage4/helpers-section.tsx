@@ -9,6 +9,7 @@
 // Без подписки помощник остаётся в профиле, но не работает. Экран это
 // показывает прямо, а не прячет кнопку.
 // =============================================================
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { UserPlus, Hammer, Moon, Trash2 } from 'lucide-react'
@@ -243,7 +244,7 @@ function HelperCard({
         type="button"
         className="s4-ghost s4-helper__dismiss"
         disabled={busy || !!shift}
-        onClick={() => { if (window.confirm(`Уволить ${helper.name}? Весь его прогресс пропадёт: новый помощник начнёт с нуля.`)) onDismiss() }}
+        onClick={async () => { if (await askConfirm(`Уволить ${helper.name}? Весь его прогресс пропадёт: новый помощник начнёт с нуля.`)) onDismiss() }}
         title={shift ? 'Сначала закройте смену' : 'Уволить'}
       >
         <Trash2 size={12} /> Уволить

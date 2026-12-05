@@ -1,3 +1,4 @@
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Factory, Wrench, PackageOpen, Play, Banknote, Repeat, Users } from 'lucide-react'
@@ -332,7 +333,7 @@ function ObjectControls({ object, busy, onRepair, onTransfer, onSell, onUpgrade,
         <legend>Объект</legend>
         <button onClick={onRepair} disabled={busy}><Wrench size={15} /> Ремонт</button>
         {object.upgradeUsd != null && (
-          <button onClick={() => { if (window.confirm(`Улучшить «${object.name}» до 2 уровня за ${fmt(object.upgradeUsd ?? 0)} $? Цех будет вести до трёх рецептов сразу, без смены профиля.`)) onUpgrade() }} disabled={busy}>
+          <button onClick={async () => { if (await askConfirm(`Улучшить «${object.name}» до 2 уровня за ${fmt(object.upgradeUsd ?? 0)} $? Цех будет вести до трёх рецептов сразу, без смены профиля.`)) onUpgrade() }} disabled={busy}>
             2 уровень · {fmt(object.upgradeUsd)} $
           </button>
         )}
@@ -340,7 +341,7 @@ function ObjectControls({ object, busy, onRepair, onTransfer, onSell, onUpgrade,
           <>
             <button
               className="danger"
-              onClick={() => { if (window.confirm('Продать объект государству за 50% цены?')) onSell() }}
+              onClick={async () => { if (await askConfirm('Продать объект государству за 50% цены?')) onSell() }}
               disabled={busy}
             >
               Продать за {resale}
@@ -445,7 +446,7 @@ function TransferToClan({
   const data = preview.data
   if (!data) return null
 
-  const confirm = () => {
+  const confirm = async () => {
     const text = [
       `Передать «${data.objectName}» бригаде?`,
       '',
@@ -454,7 +455,7 @@ function TransferToClan({
       '',
       'Вернуть объект в личную собственность будет НЕЛЬЗЯ.',
     ].join(String.fromCharCode(10))
-    if (window.confirm(text)) onTransfer()
+    if (await askConfirm(text)) onTransfer()
   }
 
   return (

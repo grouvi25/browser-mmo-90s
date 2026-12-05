@@ -1,3 +1,4 @@
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { ProfileLink } from '../../shared/lib/profile-link'
@@ -90,7 +91,7 @@ export function ClanSection({ embedded = false }: { embedded?: boolean } = {}) {
         <div className="clan-leave">
           <button
             className="danger"
-            onClick={() => { if (window.confirm('Выйти из бригады? Вернуться можно будет через 48 часов.')) leave.mutate() }}
+            onClick={async () => { if (await askConfirm('Выйти из бригады? Вернуться можно будет через 48 часов.')) leave.mutate() }}
             disabled={leave.isPending}
           >
             <LogOut size={15} /> Выйти из бригады
@@ -275,8 +276,8 @@ function MemberRow({ member, roles, isSelf, canAssign, canKick, onDone, onFail }
               <button key={role.id} type="button" aria-pressed={role.id === member.role.id}
                 className={role.id === member.role.id ? 'is-current' : ''}
                 disabled={role.id === member.role.id || assign.isPending}
-                onClick={() => {
-                  if (window.confirm(`Назначить ${member.character?.nickname ?? 'бойца'} на должность «${role.name}»?`)) assign.mutate(role.id)
+                onClick={async () => {
+                  if (await askConfirm(`Назначить ${member.character?.nickname ?? 'бойца'} на должность «${role.name}»?`)) assign.mutate(role.id)
                 }}>
                 {role.name}
               </button>

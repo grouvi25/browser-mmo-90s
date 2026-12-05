@@ -6,6 +6,7 @@
 //
 // Здесь же итог всего надетого: те же группы, только считать ничего не надо.
 // =============================================================
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -225,7 +226,7 @@ export function ItemSetupDialog({ item, disabled, tutorial, onClose, onMessage }
       <footer className="inv-setup__foot">
         {offer && (item.namedLevel ?? 0) < offer.maxLevel && (
           <button type="button" className="btn btn-sm" disabled={busy}
-            onClick={() => { if (window.confirm(`Поднять уровень вещи за ${offer.priceUsd.toLocaleString('ru')} $? Добавится ${offer.points} очков.`)) levelUp.mutate() }}>
+            onClick={async () => { if (await askConfirm(`Поднять уровень вещи за ${offer.priceUsd.toLocaleString('ru')} $? Добавится ${offer.points} очков.`)) levelUp.mutate() }}>
             {levelUp.isPending ? 'Поднимаем…' : `Уровень ${(item.namedLevel ?? 0) + 1}: +${offer.points} очков за ${offer.priceUsd.toLocaleString('ru')} $`}
           </button>
         )}

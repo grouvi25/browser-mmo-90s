@@ -6,6 +6,7 @@
 // зам, бой ровно через 72 часа, нападения — раз в неделю, до 10 на сторону;
 // взятый дом теряет прочность и стоит разгромленным, гости пишут на стене.
 // =============================================================
+import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { ProfileLink } from '../../shared/lib/profile-link'
@@ -228,7 +229,7 @@ function SiegeForm({ house, onDone, onFail }: { house: BrigadeHouse; onDone: (te
     </p>
     <div className="house-siege__fields">
       <button type="button" className="btn btn-primary" disabled={file.isPending}
-        onClick={() => { if (window.confirm(`Объявить осаду дома «${house.name}»? Бой начнётся через ${r.leadHours} ч.`)) file.mutate() }}>
+        onClick={async () => { if (await askConfirm(`Объявить осаду дома «${house.name}»? Бой начнётся через ${r.leadHours} ч.`)) file.mutate() }}>
         {file.isPending ? 'Объявляем…' : 'Объявить осаду'}
       </button>
     </div>
