@@ -456,6 +456,12 @@ export function BattlePage() {
       }
       setActionSnapshot({ ...data, receivedAt: Date.now(), targetId: variables.opts?.targetParticipantId ?? ePart?.participantId })
 
+      // После замены в руке и в списке «Переодеться» должна быть новая вещь.
+      if (variables.opts?.swapWeapon || variables.opts?.swapArmor) {
+        void qc.invalidateQueries({ queryKey: ['inventory'] })
+        void qc.invalidateQueries({ queryKey: ['battle', battleId], exact: true })
+      }
+
       // Fix 1.1: аптечка пропадает сразу после использования
       if (variables.action === 'use_item') {
         qc.invalidateQueries({ queryKey: ['inventory'] })
