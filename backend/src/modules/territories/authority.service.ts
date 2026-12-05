@@ -19,21 +19,23 @@ import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
 import { BalanceConfig } from '../../config/balance.config'
 
-const A = BalanceConfig.strategy.authority
+const A = () => BalanceConfig.strategy.authority
 
+// Читаются из баланса при каждом обращении: правка в админке действует сразу,
+// без перезапуска (раньше числа запоминались при старте сервера).
 export const AUTHORITY_COSTS = {
-  claim: A.claimCost,
-  sabotage: A.sabotageCost,
-  robbery: A.robberyCost,
-} as const
+  get claim() { return A().claimCost },
+  get sabotage() { return A().sabotageCost },
+  get robbery() { return A().robberyCost },
+}
 
 export const AUTHORITY_GAINS = {
-  territoryWon: A.territoryWon,
-  territoryDefended: A.territoryDefended,
-  cycleCompleted: A.cycleCompleted,
-  shiftCompleted: A.shiftCompleted,
-  territoryHeldDay: A.territoryHeldDay,
-} as const
+  get territoryWon() { return A().territoryWon },
+  get territoryDefended() { return A().territoryDefended },
+  get cycleCompleted() { return A().cycleCompleted },
+  get shiftCompleted() { return A().shiftCompleted },
+  get territoryHeldDay() { return A().territoryHeldDay },
+}
 
 /**
  * Начисление и списание авторитета.

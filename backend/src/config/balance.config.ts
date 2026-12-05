@@ -37,7 +37,7 @@ export const BalanceConfig = {
       cycleCompleted: 1,
       shiftCompleted: 0.2,         // дробное намеренно: целое округлило бы в ноль
       territoryHeldDay: 2,
-      claimCost: 20,               // дороже победы: одних побед не хватает
+      claimCost: 0,                // Дима 04.12: «выключите авторитет для захвата территорий»; вернуть — 20 в админке
       sabotageCost: 12,
       robberyCost: 25,
     },

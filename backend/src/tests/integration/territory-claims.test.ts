@@ -4,6 +4,7 @@ import { AuthorityService, AUTHORITY_COSTS, AUTHORITY_GAINS } from '../../module
 import { runTerritoryClaims } from '../../workers/territory-claims.worker'
 import { TERRITORIES } from '../../../prisma/economy-data'
 import { cleanDatabase, testPrisma, uid, paidClan } from './helpers'
+import { BalanceConfig } from '../../config/balance.config'
 
 const HOUR_MS = 3_600_000
 
@@ -41,8 +42,10 @@ async function seedTerritories() {
 
 describe('заявки на территорию', () => {
   beforeAll(async () => testPrisma.$connect())
-  beforeEach(async () => { await cleanDatabase(); await seedTerritories() })
-  afterAll(async () => testPrisma.$disconnect())
+  // Механика авторитета проверяется включённой: по умолчанию с 04.12 цена заявки 0 (Дима).
+  const claimCostDefault = BalanceConfig.strategy.authority.claimCost
+  beforeEach(async () => { BalanceConfig.strategy.authority.claimCost = 20; await cleanDatabase(); await seedTerritories() })
+  afterAll(async () => { BalanceConfig.strategy.authority.claimCost = claimCostDefault; await testPrisma.$disconnect() })
 
   it('заявка на ничейный район списывает взнос и авторитет, район становится спорным', async () => {
     const { boss, clan, roster } = await warClan('att')
@@ -176,6 +179,14 @@ describe('заявки на территорию', () => {
     const after = await testPrisma.clan.findUniqueOrThrow({ where: { id: clan.id } })
     expect(after.treasury).toBe(100_000)
     expect(await testPrisma.territoryClaim.count()).toBe(0)
+  })
+
+  it('цена заявки 0 — подаётся без авторитета, авторитет не трогается (Дима 04.12)', async () => {
+    BalanceConfig.strategy.authority.claimCost = 0
+    const { boss, clan, roster } = await warClan('free', 5, 100_000, 0)
+    await ClaimsService.file(boss.id, 'center', roster)
+    expect(await testPrisma.territoryClaim.count()).toBe(1)
+    expect((await testPrisma.clan.findUniqueOrThrow({ where: { id: clan.id } })).authority).toBe(0)
   })
 
   it('состав атакующего виден обороне с момента подачи', async () => {

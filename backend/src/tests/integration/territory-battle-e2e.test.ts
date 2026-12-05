@@ -18,6 +18,7 @@ import { runTerritoryClaims } from '../../workers/territory-claims.worker'
 import { AUTHORITY_GAINS } from '../../modules/territories/authority.service'
 import { TERRITORIES } from '../../../prisma/economy-data'
 import { cleanDatabase, testPrisma, uid, paidClan } from './helpers'
+import { BalanceConfig } from '../../config/balance.config'
 
 type LiveState = {
   participants: Array<{
@@ -82,8 +83,10 @@ async function seedTerritories() {
 
 describe('война за район целиком', () => {
   beforeAll(async () => testPrisma.$connect())
-  beforeEach(async () => { await cleanDatabase(); await seedTerritories() })
-  afterAll(async () => testPrisma.$disconnect())
+  // Механика авторитета проверяется включённой: по умолчанию с 04.12 цена заявки 0 (Дима).
+  const claimCostDefault = BalanceConfig.strategy.authority.claimCost
+  beforeEach(async () => { BalanceConfig.strategy.authority.claimCost = 20; await cleanDatabase(); await seedTerritories() })
+  afterAll(async () => { BalanceConfig.strategy.authority.claimCost = claimCostDefault; await testPrisma.$disconnect() })
 
   it('от заявки до перехода района: пять на пять, бой играется, владение меняется', async () => {
     // Нападение крепче обороны с огромным запасом: исход обязан быть
