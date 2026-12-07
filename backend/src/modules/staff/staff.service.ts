@@ -20,6 +20,7 @@ import { codeEmail } from '../../shared/mail/templates'
 import { logger } from '../../shared/logger/logger'
 import { AuthRepository } from '../auth/auth.repository'
 import { RegistrationGuard } from '../auth/registration-guard'
+import { env } from '../../config/env'
 
 export const STAFF = {
   codeMinutes: 10,
@@ -57,9 +58,15 @@ async function staffAccount(userId: string) {
   })
 }
 
-async function grant(staffId: string, userId: string, role: StaffRole, label: string, via: 'code' | 'device', ip?: string, deviceToken?: string): Promise<SessionGrant> {
+/** Тестовые аккаунты из STAFF_NO_CODE_LOGINS входят по паролю, без письма (07.12). */
+export function skipsLoginCode(login: string, list = env.STAFF_NO_CODE_LOGINS): boolean {
+  const wanted = login.trim().toLowerCase()
+  return (list ?? '').split(',').some(item => item.trim().toLowerCase() === wanted && wanted !== '')
+}
+
+async function grant(staffId: string, userId: string, role: StaffRole, label: string, via: 'code' | 'device' | 'password', ip?: string, deviceToken?: string): Promise<SessionGrant> {
   await prisma.staffMember.update({ where: { id: staffId }, data: { lastLoginAt: new Date() } })
-  await log({ userId, label, action: 'login', details: { via: via === 'device' ? 'device' : deviceToken ? 'code+remember' : 'code' }, ip })
+  await log({ userId, label, action: 'login', details: { via: via === 'code' ? (deviceToken ? 'code+remember' : 'code') : via }, ip })
   return { kind: 'session', staffId, role, label, ...(deviceToken ? { deviceToken } : {}) }
 }
 
@@ -94,6 +101,8 @@ export const StaffService = {
         return grant(staff.id, userId, staff.role, label, 'device', input.ip)
       }
     }
+
+    if (skipsLoginCode(staff.user.login)) return grant(staff.id, userId, staff.role, label, 'password', input.ip)
 
     // Код уже ушёл меньше минуты назад — отвечаем тем же, письмо не шлём.
     const recent = await prisma.staffLoginCode.findFirst({

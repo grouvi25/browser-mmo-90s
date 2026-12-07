@@ -17,6 +17,7 @@ import { cleanDatabase, testPrisma, uid } from './helpers'
 import { getRedis, disconnectRedis } from '../../shared/db/redis'
 import { AuthService } from '../../modules/auth/auth.service'
 import { CharactersService } from '../../modules/characters/characters.service'
+import { env } from '../../config/env'
 
 let app: FastifyInstance
 
@@ -81,6 +82,26 @@ describe('Вход сотрудника в админку', () => {
       expect(res.json().message).toBe('Неверный ник или пароль')
     }
     expect(mail.sent).toHaveLength(0)
+  })
+
+  it('тестовый аккаунт из STAFF_NO_CODE_LOGINS входит по паролю без письма, остальные с кодом', async () => {
+    const tester = await member('ADMIN'), other = await member('ADMIN')
+    const login = (await testPrisma.user.findUniqueOrThrow({ where: { id: tester.userId } })).login
+    const saved = env.STAFF_NO_CODE_LOGINS
+    env.STAFF_NO_CODE_LOGINS = ` ${login.toUpperCase()} , someone_else`
+    try {
+      const quick = await app.inject({ method: 'POST', url: '/api/admin/auth/staff/login', payload: { nickname: tester.nick, password: 'staff-pass-1' } })
+      expect(quick.json()).toMatchObject({ step: 'done', staffRole: 'ADMIN' })
+      expect((await app.inject({ url: '/api/admin/auth/me', headers: auth(quick.json().token) })).statusCode).toBe(200)
+      const wrong = await app.inject({ method: 'POST', url: '/api/admin/auth/staff/login', payload: { nickname: tester.nick, password: 'wrong' } })
+      expect(wrong.statusCode).toBe(401)
+      const coded = await app.inject({ method: 'POST', url: '/api/admin/auth/staff/login', payload: { nickname: other.nick, password: 'staff-pass-1' } })
+      expect(coded.json()).toMatchObject({ step: 'code' })
+      expect(mail.sent).toHaveLength(1)
+      expect(await testPrisma.staffEvent.findFirst({ where: { userId: tester.userId, action: 'login' }, select: { details: true } })).toEqual({ details: { via: 'password' } })
+    } finally {
+      env.STAFF_NO_CODE_LOGINS = saved
+    }
   })
 
   it('запомненное устройство входит без кода; «выйти везде» его забывает', async () => {
