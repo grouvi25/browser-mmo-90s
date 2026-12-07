@@ -220,7 +220,8 @@ describe('Stage 2 repair and upgrade races', () => {
     })
     expect(repaired.durabilityCurrent).toBe(100)
     expect(owner.money).toBeLessThan(10_000)
-    expect(stack.amount).toBe(8)
+    // 60 из 100 на 2-м уровне = 1,2 комплекта: один комплектом, 0,2 рублями (№222).
+    expect(stack.amount).toBe(9)
     expect(await testPrisma.repairLog.count({ where: { itemId: item.id } })).toBe(1)
     expect(await testPrisma.currencyLog.count({ where: { refId: item.id, reasonCode: 'REPAIR_COST' } })).toBe(1)
     expect(await testPrisma.resourceLog.count({ where: { refId: item.id, reasonCode: 'REPAIR_USE' } })).toBe(1)

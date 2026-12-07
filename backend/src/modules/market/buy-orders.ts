@@ -207,9 +207,11 @@ export async function runBuyOrderExpire(buyerCharacterId?: string): Promise<numb
       if (changed.count !== 1) return false
       await refundReserve(tx, order, order.reservedMoney)
       if (order.reservedMoney > 0) {
+        // Обращение №223: заявок бывает несколько, без названия не понять, какая закрылась.
+        const resource = await tx.resourceTemplate.findUnique({ where: { id: order.resourceTemplateId }, select: { name: true } })
         await tx.gameNotice.create({ data: {
           characterId: order.buyerCharacterId,
-          text: `Срок заявки скупки вышел: собрано ${order.amountFilled} из ${order.amountTotal} шт., ${order.reservedMoney.toLocaleString('ru-RU')} ₽ вернулись вам.`,
+          text: `Срок заявки скупки «${resource?.name ?? 'ресурс'}» вышел: собрано ${order.amountFilled} из ${order.amountTotal} шт., ${order.reservedMoney.toLocaleString('ru-RU')} ₽ вернулись вам.`,
         } })
       }
       return true

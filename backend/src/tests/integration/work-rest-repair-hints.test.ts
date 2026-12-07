@@ -104,9 +104,42 @@ describe('подсказки работы и ремонта', () => {
 
     expect(res.statusCode).toBe(200)
     const [row] = res.json() as Array<Record<string, unknown>>
+    // 72 из 100 на вещи 2-го уровня = 1,44 комплекта: один целиком, 0,44 рублями по цене лавки (№222).
     expect(row).toMatchObject({
-      needsParts: true, partsName: 'Оружейная деталь', requiredPartsAmount: 2, partsAvailable: 0, partsEnough: false,
+      needsParts: true, partsName: 'Оружейная деталь', requiredPartsAmount: 1, partsAvailable: 0, partsEnough: false,
       partsSoldAt: [{ shopCode: 'armory_garage', shopName: 'Оружейный гараж', price: 90 }],
+      repairCost: 300 + 40,
     })
+  })
+
+  it('царапина чинится без ремкомплекта: доля комплекта рублями (№222)', async () => {
+    const login = uid('rrs')
+    const { id: userId } = await AuthService.register({ login, email: `${login}@test.local`, password: 'pass_for_test_1' })
+    const character = await testPrisma.character.create({
+      data: { userId, nickname: login, archetype: 'WORKER', hpCurrent: 80, hpMax: 80, money: 5000 },
+    })
+    const part = await testPrisma.resourceTemplate.create({
+      data: { code: uid('part'), name: 'Ремкомплект', category: 'REPAIR_PART', basePrice: 200, isRepairMaterial: true },
+    })
+    await testPrisma.privateShopItem.create({ data: { shopCode: 'kommersant', resourceTemplateId: part.id, price: 90 } })
+    const template = await testPrisma.itemTemplate.create({
+      data: { code: uid('cloak'), name: 'Дорожный плащ', type: 'ARMOR', weight: 1, durabilityMax: 100, priceBase: 1000, itemTier: 2, repairResourceCode: part.code, isSellable: true },
+    })
+    const item = await testPrisma.itemInstance.create({
+      data: { templateId: template.id, ownerId: character.id, durabilityCurrent: 99, durabilityMax: 100, weight: 1, sourceType: 'CRAFTED' },
+    })
+
+    const app = await buildApp()
+    const { token } = (await app.inject({ method: 'POST', url: '/api/auth/login', payload: { login, password: 'pass_for_test_1' } })).json() as { token: string }
+    const headers = { authorization: `Bearer ${token}` }
+    const preview = (await app.inject({ method: 'POST', url: '/api/repair/preview', headers, payload: { itemInstanceId: item.id } })).json()
+    const commit = await app.inject({ method: 'POST', url: '/api/repair/commit', headers, payload: { itemInstanceId: item.id } })
+    await app.close()
+
+    // 1 прочность: 1000/240 = 5 ₽ ремонта и 0,02 комплекта = 2 ₽ вместо целого комплекта за 90.
+    expect(preview).toMatchObject({ needsParts: false, requiredParts: [], partsEnough: true, repairCost: 7, canRepair: true })
+    expect(commit.statusCode).toBe(200)
+    expect(commit.json()).toMatchObject({ cost: 7, partsSpent: null })
+    expect((await testPrisma.character.findUniqueOrThrow({ where: { id: character.id } })).money).toBe(4993)
   })
 })

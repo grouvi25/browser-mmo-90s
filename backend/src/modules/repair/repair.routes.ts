@@ -11,7 +11,9 @@ import { audit } from '../../shared/logger/audit-logger'
 import { z } from 'zod'
 import { EconomyService } from '../economy/economy.service'
 import { ResourcesService } from '../resources/resources.service'
-import { calcRequiredRepairParts, needsRepairParts, repairPartsCode } from './repair.formulas'
+import { needsRepairParts, repairPartsCode, splitRepairParts } from './repair.formulas'
+import { BalanceConfig } from '../../config/balance.config'
+import type { Prisma } from '@prisma/client'
 import { prisma } from '../../shared/db/prisma'
 import { PrivateShopsService } from '../private-shops/private-shops.service'
 
@@ -28,19 +30,31 @@ function quoteRepair(item: NonNullable<Awaited<ReturnType<typeof ItemsRepository
   )
 }
 
-async function repairPartsPreview(characterId: string, item: Awaited<ReturnType<typeof ItemsRepository.findInstanceById>>) {
-  if (!item) return { needsParts: false, requiredParts: [], partsEnough: true }
-  const lost = item.durabilityMax - item.durabilityCurrent
-  const needsParts = needsRepairParts(item.template.itemTier, item.upgradeLevel)
-  if (!needsParts) return { needsParts, requiredParts: [], partsEnough: true }
+type RepairItem = { durabilityMax: number; durabilityCurrent: number; upgradeLevel: number; template: { itemTier: number; repairResourceCode: string | null } }
+
+/** Ремкомплекты на ремонт: сколько целых и сколько рублей за неполный (№222). */
+async function repairParts(db: Prisma.TransactionClient | typeof prisma, item: RepairItem) {
+  if (!needsRepairParts(item.template.itemTier, item.upgradeLevel)) return null
   const code = repairPartsCode(item.template.repairResourceCode)
-  const template = await prisma.resourceTemplate.findUnique({ where: { code } })
-  if (!template || !template.isActive || !template.isRepairMaterial) throw AppError.internal(`Repair resource misconfigured: ${code}`)
-  const stack = await prisma.resourceStack.findUnique({ where: { characterId_resourceTemplateId: { characterId, resourceTemplateId: template.id } } })
-  const amount = calcRequiredRepairParts(lost, item.durabilityMax, item.template.itemTier, item.upgradeLevel)
+  const resource = await db.resourceTemplate.findUnique({ where: { code } })
+  if (!resource || !resource.isActive || !resource.isRepairMaterial) throw AppError.internal(`Repair resource misconfigured: ${code}`)
+  // Цена неполного комплекта: самая дешёвая лавка, где он продаётся, иначе базовая.
+  const shop = await db.privateShopItem.findFirst({ where: { resourceTemplateId: resource.id, isActive: true }, orderBy: { price: 'asc' }, select: { price: true } })
+  const split = splitRepairParts(item.durabilityMax - item.durabilityCurrent, item.durabilityMax, item.template.itemTier, item.upgradeLevel,
+    shop?.price ?? resource.basePrice, BalanceConfig.repair.partsFractionInRub)
+  return { code, resource, ...split }
+}
+
+async function repairPartsPreview(characterId: string, item: Awaited<ReturnType<typeof ItemsRepository.findInstanceById>>) {
+  const none = { needsParts: false, requiredParts: [] as { resourceCode: string; resourceName: string; amount: number; available: number; enough: boolean }[], partsEnough: true, partsRub: 0 }
+  if (!item) return none
+  const parts = await repairParts(prisma, item)
+  if (!parts) return none
+  if (parts.kits === 0) return { ...none, partsRub: parts.rub }
+  const stack = await prisma.resourceStack.findUnique({ where: { characterId_resourceTemplateId: { characterId, resourceTemplateId: parts.resource.id } } })
   const available = Math.max(0, (stack?.amount ?? 0) - (stack?.reservedAmount ?? 0))
-  const requiredParts = [{ resourceCode: code, resourceName: template.name, amount, available, enough: available >= amount }]
-  return { needsParts, requiredParts, partsEnough: requiredParts.every(part => part.enough) }
+  const requiredParts = [{ resourceCode: parts.code, resourceName: parts.resource.name, amount: parts.kits, available, enough: available >= parts.kits }]
+  return { needsParts: true, requiredParts, partsEnough: requiredParts.every(part => part.enough), partsRub: parts.rub }
 }
 
 /** Где купить детали для ремонта: считаем по витринам лавок, а не списком в коде. */
@@ -90,7 +104,7 @@ export async function repairRoutes(fastify: FastifyInstance): Promise<void> {
         const part = parts.requiredParts[0]
         return {
           ...i,
-          repairCost: quoteRepair(i, repairDiscount),
+          repairCost: quoteRepair(i, repairDiscount) + parts.partsRub,
           needsParts: parts.needsParts,
           partsResourceCode: part?.resourceCode ?? null,
           requiredPartsAmount: part?.amount ?? 0,
@@ -121,8 +135,8 @@ export async function repairRoutes(fastify: FastifyInstance): Promise<void> {
 
       const lostDur = item.durabilityMax - item.durabilityCurrent
       const discount = (await TerritoriesService.bonusesForCharacter(char.id)).REPAIR_COST ?? 0
-      const cost = quoteRepair(item, discount)
       const parts = await repairPartsPreview(char.id, item)
+      const cost = quoteRepair(item, discount) + parts.partsRub
       return reply.send({
         item,
         durabilityCurrent: item.durabilityCurrent,
@@ -160,15 +174,12 @@ export async function repairRoutes(fastify: FastifyInstance): Promise<void> {
           throw new AppError(ErrorCode.REPAIR_NOT_NEEDED, 'Вещь целая, ремонт не нужен', 400)
         }
 
-        const lostDur = item.durabilityMax - item.durabilityCurrent
         const discount = (await TerritoriesService.bonusesForCharacter(char.id)).REPAIR_COST ?? 0
-        const cost = quoteRepair(item, discount)
+        const parts = await repairParts(tx, item)
+        const cost = quoteRepair(item, discount) + (parts?.rub ?? 0)
         let partsSpent: { resourceCode: string; amount: number } | null = null
-        if (needsRepairParts(item.template.itemTier, item.upgradeLevel)) {
-          const code = repairPartsCode(item.template.repairResourceCode)
-          const resource = await tx.resourceTemplate.findUnique({ where: { code } })
-          if (!resource || !resource.isActive || !resource.isRepairMaterial) throw AppError.internal(`Repair resource misconfigured: ${code}`)
-          const amount = calcRequiredRepairParts(lostDur, item.durabilityMax, item.template.itemTier, item.upgradeLevel)
+        if (parts && parts.kits > 0) {
+          const { code, resource, kits: amount } = parts
           // Причина отказа словами (обращение №59): детали могли быть заняты
           // в начатой смене госцеха, и ремонт падал непонятной ошибкой.
           const stack = await tx.resourceStack.findUnique({ where: { characterId_resourceTemplateId: { characterId: char.id, resourceTemplateId: resource.id } } })

@@ -595,6 +595,7 @@ export function balanceRegistry(): BalanceGroup[] {
             p('repair.baseCostDivider', B.repair.baseCostDivider, 'делитель цены за единицу прочности'),
             p('repair.qualityCoeff', B.repair.qualityCoeff, 'надбавка по качеству'),
             p('economy.production.repairDurabilityPerKit', B.economy.production.repairDurabilityPerKit, 'прочности за один ремкомплект'),
+            p('repair.partsFractionInRub', B.repair.partsFractionInRub, 'неполный ремкомплект брать рублями по цене лавки (иначе целый комплект)'),
             p('durability.weaponLossPerBattle', B.durability.weaponLossPerBattle, 'износ оружия за атаку'),
             p('durability.armorLossPerHit', B.durability.armorLossPerHit, 'износ брони за попадание'),
           ],

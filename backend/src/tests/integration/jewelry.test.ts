@@ -15,6 +15,7 @@ import { PremiumService } from '../../modules/premium/premium.service'
 import { engraveRing, spouseOf, WEDDING_EXP_BONUS, WEDDING_RING_CODE } from '../../modules/items/wedding'
 import { seedEconomyTable } from '../../../prisma/seed-economy-table'
 import { JEWELRY_ITEMS, JEWELRY_TOOLS, SMALL_LICENSE_CODE, SMALL_LICENSE_USES, LICENSE_USES, WEDDING_EXP_BONUS as SEED_BONUS, WEDDING_RING_CODE as SEED_RING, seedJewelry } from '../../../prisma/jewelry-table'
+import { retireGearRecipes } from '../../../prisma/craft-lineup'
 import { GovernmentShopService } from '../../modules/government-shop/government-shop.service'
 
 async function player(professions: string[]) {
@@ -48,6 +49,7 @@ describe('Ювелир и драгметаллы', () => {
     await cleanDatabase(); await getRedis().flushdb()
     await seedEconomyTable(testPrisma)
     await seedJewelry(testPrisma)
+    await retireGearRecipes(testPrisma)
   })
   afterAll(async () => { await testPrisma.$disconnect(); await disconnectRedis() })
 
@@ -128,16 +130,20 @@ describe('Ювелир и драгметаллы', () => {
   it('ювелир делает кольцо из своего сырья, очки по таблице', async () => {
     const jeweler = await player(['jeweler'])
     await tool(jeweler.id, 'tool_tb_u09', 100)
-    await give(jeweler.id, 'tb_bronze_blank', 2)
-    await give(jeweler.id, 'tb_copper_blank', 1)
+    await give(jeweler.id, 'tb_gold_blank', 2)
+    await give(jeweler.id, 'tb_silver_blank', 1)
     const workshop = await object('obj_jwl_workshop')
-    const recipe = await testPrisma.productionRecipe.findUniqueOrThrow({ where: { code: 'rcp_tb_jwl_r1' } })
+    // Дима 07.12: из колец крафтятся только Золотое и Обручальное, бронза и серебро сняты.
+    const bronze = await testPrisma.productionRecipe.findUniqueOrThrow({ where: { code: 'rcp_tb_jwl_r1' } })
+    expect(bronze.isActive).toBe(false)
+    await expect(WorkService.start(jeweler.id, workshop.id, bronze.id)).rejects.toMatchObject({ statusCode: 422 })
+    const recipe = await testPrisma.productionRecipe.findUniqueOrThrow({ where: { code: 'rcp_tb_jwl_r3' } })
     const { shift } = await WorkService.start(jeweler.id, workshop.id, recipe.id)
     await finish(shift.id)
     const claimed = await WorkService.claim(jeweler.id, shift.id, uid('key'))
-    expect(claimed).toMatchObject({ crafted: { kind: 'item', name: 'Бронзовое кольцо' } })
-    const ring = await testPrisma.itemInstance.findFirstOrThrow({ where: { ownerId: jeweler.id, template: { code: 'tb_jwl_r1' } }, include: { template: true } })
-    expect(ring.freePoints).toBe(40)
+    expect(claimed).toMatchObject({ crafted: { kind: 'item', name: 'Золотое кольцо' } })
+    const ring = await testPrisma.itemInstance.findFirstOrThrow({ where: { ownerId: jeweler.id, template: { code: 'tb_jwl_r3' } }, include: { template: true } })
+    expect(ring.freePoints).toBe(60)
     expect(ring.template).toMatchObject({ type: 'ACCESSORY', armorSlot: 'RING', allocationMode: 'PLAYER', upgradeAllowed: true, privateShopAllowed: true, craftProfessionCode: 'jeweler' })
     const gold = await testPrisma.itemTemplate.findUniqueOrThrow({ where: { code: 'tb_jwl_r3' } })
     expect(gold).toMatchObject({ statBudget: 60, levelReq: 8 })

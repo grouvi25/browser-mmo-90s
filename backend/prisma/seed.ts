@@ -7,6 +7,7 @@ import { RESOURCES, PREMIUM_TOOLS, PRODUCTION_OBJECTS, PRODUCTION_RECIPES, OBJEC
 import { BAR_OFFERS, BAR_RECIPES, BAR_RESOURCES } from './bar-data'
 import { seedEconomyTable } from './seed-economy-table'
 import { seedJewelry } from './jewelry-table'
+import { retireGearRecipes } from './craft-lineup'
 import { seedAmbushShield } from './ambush-shield'
 
 const prisma = new PrismaClient()
@@ -578,6 +579,7 @@ async function main() {
 
   await seedCity(prisma)
   await seedCraftPoints()
+  await retireGearRecipes(prisma)
   console.log('\n✅ Seed complete!')
 }
 

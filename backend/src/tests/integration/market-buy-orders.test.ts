@@ -82,6 +82,9 @@ describe('Скупка на рынке', () => {
       await testPrisma.marketBuyOrder.update({ where: { id: order.id }, data: { expiresAt: new Date(Date.now() - 1000) } })
       expect(await runMarketExpire()).toBe(1)
       expect(await runMarketExpire()).toBe(0)
+      // №223: в уведомлении видно, какая именно заявка закрылась.
+      expect(await testPrisma.gameNotice.findFirst({ where: { characterId: buyer.id, text: { startsWith: 'Срок заявки' } }, select: { text: true } }))
+        .toEqual({ text: 'Срок заявки скупки «Металлолом» вышел: собрано 4 из 10 шт., 150 ₽ вернулись вам.' })
     }
     expect(await money(buyer.id)).toBe(900)
     expect(await amountOf(buyer.id, res.id)).toBe(4)

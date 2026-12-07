@@ -613,6 +613,8 @@ export const BalanceConfig = {
   // --- Repair ---
   repair: {
     baseCostDivider: 240,      // basePrice / 240 за единицу прочности (было 120, Дима 13.11 №102: ремонт вдвое дешевле)
+    // Обращение №222: неполный ремкомплект оплачивается рублями по цене комплекта в лавке, целые берутся комплектами.
+    partsFractionInRub: true,
     qualityCoeff: {
       JUNK:   0.8,
       COMMON: 1.0,
