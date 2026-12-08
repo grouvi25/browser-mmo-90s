@@ -8,6 +8,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { buildApp } from '../../app'
 import { armorListFromEquipped, BattleService, buildAttackerSnapshotAsync, buildDefenderSnapshot, executeStrikes, tickBattleEffects, type LiveBattleState, type LiveParticipant } from '../../modules/battles/battles.service'
 import { EMPTY_GEAR } from '../../modules/items/gear-bonuses'
+import { roundDamage } from '../../modules/battles/combat-hp'
 import { BattleJournal } from '../../modules/battles/battle-journal'
 import { CharactersService } from '../../modules/characters/characters.service'
 import { disconnectRedis, getRedis } from '../../shared/db/redis'
@@ -250,7 +251,7 @@ describe('эффект доходит до расчёта удара', () => {
     expect(strike(plain).counterToAttacker).toBe(0)
     const reflected = strike(fighter([{ stat: 'reflect', value: 0.1 }]))
     expect(reflected.damageToDefender).toBeGreaterThan(0)
-    expect(reflected.counterToAttacker).toBe(Math.floor(reflected.damageToDefender * 0.1))
+    expect(reflected.counterToAttacker).toBe(roundDamage(reflected.damageToDefender * 0.1))
   })
 
   it('начало раунда отсекает кончившийся свиток и лечит настойкой', () => {
