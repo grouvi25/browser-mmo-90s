@@ -319,7 +319,8 @@ export const BalanceConfig = {
   //   уворот = CLAMP(0,05 + 0,25 × (Лвкз − Мткa)/(Лвкз + Мткa + 20); 0,01; 0,35).
   strike: {
     strCoeff:       1.5,
-    endArmor:       0.5,
+    // Дима 08.12: «броня только в шмоте», выносливость брони не даёт (было 0,5).
+    endArmor:       0,
     armorK:         40,
     armorKGrowth:   1.3,
     statSoftener:   20,

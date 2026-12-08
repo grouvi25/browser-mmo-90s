@@ -36,9 +36,11 @@ function makeDefender(overrides: Partial<DefenderSnapshot> = {}): DefenderSnapsh
 // Initiative
 // ---------------------------------------------------------------
 // Эти тесты проверяют прежние формулы книги; схема перевеса №76 — в edge-combat.test.ts.
+// Броня от выносливости выключена (Дима 08.12), формулы книги проверяем на прежних 0,5.
 const edgeWas = BalanceConfig.edge.enabled
-beforeAll(() => { BalanceConfig.edge.enabled = false })
-afterAll(() => { BalanceConfig.edge.enabled = edgeWas })
+const endArmorWas = BalanceConfig.strike.endArmor
+beforeAll(() => { BalanceConfig.edge.enabled = false; BalanceConfig.strike.endArmor = 0.5 })
+afterAll(() => { BalanceConfig.edge.enabled = edgeWas; BalanceConfig.strike.endArmor = endArmorWas })
 
 describe('calcInitiative', () => {
   it('returns at least 1', () => {

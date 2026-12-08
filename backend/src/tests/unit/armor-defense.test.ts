@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest'
+import { BalanceConfig } from '../../config/balance.config'
 import { calcArmorFlat, resolveZonalAttack, type AttackerSnapshot, type DefenderSnapshot } from '../../modules/battles/battle.formulas'
 
 // Дима 15.11: броня единицами вычитается из удара; мастерство защиты 250% — урон в ноль.
@@ -18,8 +19,10 @@ const avg = (d: DefenderSnapshot, zoneArmor: number) => {
 }
 
 describe('броня единицами и мастерство защиты', () => {
-  it('броня зоны плюс половина выносливости', () => {
-    expect(calcArmorFlat(34, 18)).toBe(43)
+  it('броня только от вещей: выносливость брони не даёт (Дима 08.12)', () => {
+    expect(BalanceConfig.strike.endArmor).toBe(0)
+    expect(calcArmorFlat(34, 18)).toBe(34)
+    expect(calcArmorFlat(0, 200)).toBe(0)
     expect(calcArmorFlat(-5, 0)).toBe(0)
   })
   it('больше брони — меньше урона, броня больше удара — урон 0', () => {
