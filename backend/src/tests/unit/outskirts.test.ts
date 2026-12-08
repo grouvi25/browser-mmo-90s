@@ -1,6 +1,6 @@
 // Пригород (Дима 08.12): геометрия карты и правила, которые не трогают базу.
 import { describe, expect, it } from 'vitest'
-import { MAP, exitAt, pathLength, positionAlong, randomSpot, segmentWalkable, walkable } from '../../modules/outskirts/outskirts-map'
+import { MAP, exitAt, pathLength, positionAlong, randomSpot, reachable, segmentWalkable, walkable } from '../../modules/outskirts/outskirts-map'
 import { chooseBot, pathRefusal, pickWeighted } from '../../modules/outskirts/outskirts.service'
 import { BalanceConfig } from '../../config/balance.config'
 
@@ -44,6 +44,14 @@ describe('карта пригорода', () => {
     expect(positionAlong([], 0, 100)).toEqual(MAP.spawn)
   })
 
+  it('за забором у входа стоять можно, а дойти нельзя (Дима 09.12)', () => {
+    // Клетка 48-го ряда у левого края: проходима, но отрезана забором от ворот.
+    const behind = { x: 2 * MAP.cell + 8, y: 50 * MAP.cell + 8 }
+    expect(walkable(behind.x, behind.y)).toBe(true)
+    expect(reachable(behind.x, behind.y)).toBe(false)
+    expect(reachable(MAP.spawn.x, MAP.spawn.y)).toBe(true)
+  })
+
   it('случайные места проходимы, не у входа и не друг на друге', () => {
     const random = seeded(7)
     const taken: Array<{ x: number; y: number }> = []
@@ -51,6 +59,7 @@ describe('карта пригорода', () => {
       const spot = randomSpot(random, taken, 72)
       expect(spot).not.toBeNull()
       expect(walkable(spot!.x, spot!.y)).toBe(true)
+      expect(reachable(spot!.x, spot!.y)).toBe(true)
       expect(Math.hypot(spot!.x - MAP.spawn.x, spot!.y - MAP.spawn.y)).toBeGreaterThanOrEqual(160)
       expect(taken.every(p => Math.hypot(p.x - spot!.x, p.y - spot!.y) >= 72)).toBe(true)
       taken.push(spot!)

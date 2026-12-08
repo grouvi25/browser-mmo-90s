@@ -127,6 +127,20 @@ describe('Ювелир и драгметаллы', () => {
     await expect(HelpersService.startShift(miner.id, helper.id, (await object('obj_jwl_silver')).id)).rejects.toThrow('только сам игрок')
   })
 
+  it('Столяру вернули снаряжение: шлем, брюки, ботинки; у Портного осталось три (Дима 09.12)', async () => {
+    const gear = await testPrisma.productionRecipe.findMany({
+      where: { isActive: true, outputItemTemplateCode: { not: null }, requiredProfessionCode: { in: ['carpenter', 'tailor'] } },
+      select: { code: true, requiredProfessionCode: true, productionObjectCode: true },
+    })
+    const of = (prof: string) => gear.filter(row => row.requiredProfessionCode === prof).map(row => row.code).sort()
+    expect(of('carpenter')).toEqual(['rcp_tb_c05', 'rcp_tb_c08', 'rcp_tb_c10'])
+    expect(of('tailor')).toEqual(['rcp_tb_c06', 'rcp_tb_c11', 'rcp_tb_c12'])
+    expect(gear.filter(row => row.requiredProfessionCode === 'carpenter').every(row => row.productionObjectCode === 'obj_textile')).toBe(true)
+    // Повторный сид ничего не ломает.
+    await retireGearRecipes(testPrisma)
+    expect((await testPrisma.productionRecipe.findUniqueOrThrow({ where: { code: 'rcp_tb_c08' } })).requiredProfessionCode).toBe('carpenter')
+  })
+
   it('ювелир делает кольцо из своего сырья, очки по таблице', async () => {
     const jeweler = await player(['jeweler'])
     await tool(jeweler.id, 'tool_tb_u09', 100)

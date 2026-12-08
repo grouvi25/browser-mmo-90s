@@ -23,7 +23,8 @@ test('city locations, return controls, readable fonts and resume after login', a
   await expect(page.locator('.top-nav')).toHaveCount(0)
   // В Центре внизу — локации; в локации — ЦЕНТР первой кнопкой и её
   // разделы, а локаций Центра там уже нет (переходы только через Центр).
-  for (const location of CITY_LOCATIONS.filter(item => item.key !== 'center')) {
+  // Пригород без нижней полосы: оттуда только «В город» у ворот или «Выйти» (Дима 09.12).
+  for (const location of CITY_LOCATIONS.filter(item => item.key !== 'center' && item.key !== 'outskirts')) {
     const button = page.locator(`[data-stage-nav="${location.key}"]`)
     await button.scrollIntoViewIfNeeded(); await button.click()
     await expect.poll(() => new URL(page.url()).pathname).toBe(location.to)

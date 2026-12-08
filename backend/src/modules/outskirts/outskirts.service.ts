@@ -25,7 +25,7 @@ import { BattleService } from '../battles/battles.service'
 import { ambushRefusal } from '../battles/ambush-rules'
 import { blocksCombat, combatReady } from '../battles/injuries.formulas'
 import { moscowDay } from '../tickets/daily-ticket.service'
-import { MAP, positionAlong, randomSpot, segmentWalkable, pathLength, walkable, type Path, type Point } from './outskirts-map'
+import { MAP, positionAlong, randomSpot, reachable, segmentWalkable, pathLength, walkable, type Path, type Point } from './outskirts-map'
 import { BAG_KEY, addToBag, bagOf, bagSize, forgetSpot, markDuel, rememberSpot, takeBag, type Bag } from './outskirts-bag'
 
 export const OUTSKIRTS_ROOM = 'outskirts'
@@ -193,8 +193,17 @@ export async function refill(now = Date.now()) {
     const due = await redis.zrangebyscore(KEY.respawn, 0, now)
     const pending = await redis.zrangebyscore(KEY.respawn, now + 1, '+inf')
     if (due.length) await redis.zrem(KEY.respawn, ...due)
-    const nodes = parse<Find>(await redis.hgetall(KEY.nodes))
-    const mobs = parse<Mob>(await redis.hgetall(KEY.mobs))
+    // Насыпанное раньше туда, куда не дойти (за забор у входа), убираем.
+    const all = parse<Find>(await redis.hgetall(KEY.nodes))
+    const allMobs = parse<Mob>(await redis.hgetall(KEY.mobs))
+    for (const node of all.filter(n => !reachable(n.x, n.y))) {
+      if (await redis.hdel(KEY.nodes, node.id)) publish(OUTSKIRTS_ROOM, 'outskirts:taken', { id: node.id, by: null })
+    }
+    for (const mob of allMobs.filter(m => !reachable(m.x, m.y))) {
+      if (await redis.hdel(KEY.mobs, mob.id)) publish(OUTSKIRTS_ROOM, 'outskirts:mob-gone', { id: mob.id, by: null })
+    }
+    const nodes = all.filter(n => reachable(n.x, n.y))
+    const mobs = allMobs.filter(m => reachable(m.x, m.y))
     const taken: Point[] = [...nodes, ...mobs]
     const waiting = (kind: string) => pending.filter(m => m.startsWith(`${kind}:`)).length
     // Сверх нормы не кладём: если норму в админке снизили, лишнее просто не вернётся.

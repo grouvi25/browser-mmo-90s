@@ -148,7 +148,7 @@ describe('пригород', () => {
     expect((await OutskirtsService.state(rival.character.id)).nodes.find(n => n.id === node.id)?.busyBy).toBe(p.character.id)
     expect('mining' in await OutskirtsService.collect(p.user.id, node.id)).toBe(true)
     // Пошёл — добыча брошена, находка свободна.
-    await OutskirtsService.walk(p.character.id, [field, { x: field.x + 20, y: field.y }])
+    await OutskirtsService.walk(p.character.id, [field, { x: field.x + 200, y: field.y }])
     expect(await getRedis().exists(`outskirts:claim:${node.id}`)).toBe(0)
     await place(p, field)
     await OutskirtsService.leave(rival.character.id)

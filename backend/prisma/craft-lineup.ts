@@ -21,6 +21,29 @@ export const RETIRED_GEAR_RECIPES = [
   'rcp_tb_jwl_a1', 'rcp_tb_jwl_a2', 'rcp_craft_chain',
 ]
 
+// Дима 09.12: «у столяра забрали шмот весь производство? надо вернуть в эту профу
+// производство шмота, если что, забрать у тех, кто уже делает, чтобы равномерно было».
+// После отбора 07.12 у Столяра не осталось ни одной вещи, у Портного было шесть слотов.
+// Три из них переходят Столяру в Швейный цех: у Портного остаются грудь, спина и руки,
+// у Столяра голова, штаны и ноги, у Ювелира кольцо, обручальное кольцо и медальон.
+export const MOVED_TO_CARPENTER = ['rcp_tb_c08', 'rcp_tb_c05', 'rcp_tb_c10']
+const CARPENTER_OBJECT = 'obj_textile'
+
+async function moveToCarpenter(prisma: PrismaClient) {
+  const moved = await prisma.productionRecipe.findMany({ where: { code: { in: MOVED_TO_CARPENTER } }, select: { id: true, productionObjectCode: true } })
+  await prisma.productionRecipe.updateMany({
+    where: { code: { in: MOVED_TO_CARPENTER } },
+    data: { productionObjectCode: CARPENTER_OBJECT, requiredProfessionCode: 'carpenter' },
+  })
+  // Цех Портного, у которого выбран ушедший рецепт, переключается на свой живой.
+  for (const recipe of moved) {
+    if (recipe.productionObjectCode === CARPENTER_OBJECT) continue
+    const live = await prisma.productionRecipe.findFirst({ where: { productionObjectCode: recipe.productionObjectCode, isActive: true }, orderBy: { code: 'asc' }, select: { id: true } })
+    await prisma.productionObject.updateMany({ where: { code: recipe.productionObjectCode, activeRecipeId: recipe.id }, data: { activeRecipeId: live?.id ?? null } })
+    await prisma.productionObject.updateMany({ where: { code: recipe.productionObjectCode, pendingRecipeId: recipe.id }, data: { pendingRecipeId: null } })
+  }
+}
+
 // Идёт после всех таблиц рецептов: они при каждом сиде ставят is_active заново.
 export async function retireGearRecipes(prisma: PrismaClient) {
   await prisma.productionRecipe.updateMany({ where: { code: { in: RETIRED_GEAR_RECIPES } }, data: { isActive: false } })
@@ -30,5 +53,6 @@ export async function retireGearRecipes(prisma: PrismaClient) {
     const live = await prisma.productionRecipe.findFirst({ where: { productionObjectCode: recipe.productionObjectCode, isActive: true }, orderBy: { code: 'asc' }, select: { id: true } })
     await prisma.productionObject.updateMany({ where: { activeRecipeId: recipe.id }, data: { activeRecipeId: live?.id ?? null } })
   }
-  console.log(`  ✓ Craft gear lineup: ${RETIRED_GEAR_RECIPES.length} recipes retired`)
+  await moveToCarpenter(prisma)
+  console.log(`  ✓ Craft gear lineup: ${RETIRED_GEAR_RECIPES.length} recipes retired, ${MOVED_TO_CARPENTER.length} moved to carpenter`)
 }
