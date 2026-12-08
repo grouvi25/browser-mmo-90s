@@ -5,6 +5,10 @@
 // игроков видно вживую: маршруты приходят через сокет, каждый кадр
 // персонаж рисуется там, где он по маршруту сейчас.
 //
+// Найденное ложится в мешок и попадает на склад, только когда игрок подошёл к
+// воротам и нажал «В город» (Дима 08.12): до этого мешок можно отобрать
+// нападением. У ворот тихий пятачок, там не нападают.
+//
 // Карта рисуется на canvas: 121 предмет декора, находки, боты и игроки
 // сортируются по глубине (ниже на экране — ближе), лежащее на земле
 // рисуется под всеми.
@@ -14,7 +18,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Socket } from 'socket.io-client'
 import { holdSocket, onChatConnect } from '../../shared/lib/chat-socket'
-import { outskirtsApi, type OutskirtsMob, type OutskirtsNode, type OutskirtsState, type OutskirtsWalker } from '../../shared/api/outskirts.api'
+import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMob, type OutskirtsNode, type OutskirtsState, type OutskirtsWalker } from '../../shared/api/outskirts.api'
 import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { MAP, exitAt, findPath, positionAlong, trimEnd, type Point } from './outskirts-geo'
 import ground from './assets/ground.webp'
@@ -29,16 +33,21 @@ const DECOR_BY_ID = new Map(DECOR.map(d => [d.id, d]))
 const FRAME = 96
 const ANCHOR = { x: 48, y: 82 }
 const FRAME_MS = 120
+/** Кадр стойки: ноги вместе (нулевой — широкий шаг). */
+const STAND_COL = 1
 const MOB_HEIGHT = 84
 /** Сколько карты по высоте видно на экране: ближе — крупнее персонажи. */
 const VIEW_HEIGHT = 620
 const PING_MS = 30_000
+/** После входа — несколько быстрых пульсов, чтобы точнее поймать время сервера. */
+const SYNC_BURST = [400, 1200, 2500]
+/** Запас к радиусу ворот на задержку сети (на сервере — так же). */
+const GATE_SLACK = 40
 
 type Target =
   | { type: 'node'; id: string }
   | { type: 'mob'; id: string }
   | { type: 'player'; id: string }
-  | { type: 'exit' }
 type Pending = { target: Target; tries: number }
 
 const images = new Map<string, HTMLImageElement>()
@@ -63,6 +72,19 @@ function direction(dir: Point) {
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : 'Не получилось'
 
+/** Расстояние до ворот: до точки въезда или до проёма в заборе. Та же формула, что на сервере. */
+function gateDistance(p: Point) {
+  const toSpawn = Math.hypot(p.x - MAP.spawn.x, p.y - MAP.spawn.y)
+  const toExit = Math.min(...MAP.exits.map(e => Math.hypot(
+    p.x - Math.max(e.x, Math.min(p.x, e.x + e.w)),
+    p.y - Math.max(e.y, Math.min(p.y, e.y + e.h)),
+  )))
+  return Math.min(toSpawn, toExit)
+}
+
+const samePath = (a: Point[], b: Point[]) => a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) <= 2 && Math.abs(p.y - b[i].y) <= 2)
+const bagText = (bag: OutskirtsBagItem[]) => bag.map(item => `${item.name}${item.amount > 1 ? ` ×${item.amount}` : ''}`).join(', ')
+
 export function OutskirtsPage() {
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -74,6 +96,10 @@ export function OutskirtsPage() {
     speed: 140,
     reach: 72,
     offset: 0,
+    /** Самая быстрая из замеренных пересылок: по ней время сервера точнее всего. */
+    bestRtt: Infinity,
+    gate: { x: MAP.spawn.x, y: MAP.spawn.y, radius: 120, safeRadius: 220 },
+    atGate: false,
     walkers: new Map<string, OutskirtsWalker>(),
     facing: new Map<string, number>(),
     nodes: new Map<string, OutskirtsNode>(),
@@ -88,6 +114,9 @@ export function OutskirtsPage() {
   const [quota, setQuota] = useState<OutskirtsState['quota'] | null>(null)
   const [note, setNote] = useState<{ text: string; tone: 'ok' | 'bad' } | null>(null)
   const [online, setOnline] = useState(0)
+  const [bag, setBag] = useState<OutskirtsBagItem[]>([])
+  const [atGate, setAtGate] = useState(false)
+  const [leaving, setLeaving] = useState(false)
   const [hoverLabel, setHoverLabel] = useState('')
 
   const say = useCallback((text: string, tone: 'ok' | 'bad' = 'ok') => setNote({ text, tone }), [])
@@ -100,20 +129,34 @@ export function OutskirtsPage() {
   const serverNow = () => Date.now() + world.current.offset
   const whereIs = useCallback((w: OutskirtsWalker) => positionAlong(w.path, serverNow() - w.at, world.current.speed), [])
 
-  const accept = useCallback((state: OutskirtsState) => {
+  /** Время сервера: now пришло примерно посередине между отправкой и ответом. */
+  const syncClock = useCallback((now: number, sentAt: number) => {
+    const w = world.current
+    const back = Date.now()
+    const rtt = back - sentAt
+    // Медленный ответ врёт сильнее быстрого: берём лучший замер (с допуском).
+    if (rtt > w.bestRtt * 1.5 + 20) return
+    w.bestRtt = Math.min(w.bestRtt, rtt)
+    w.offset = now - (sentAt + back) / 2
+  }, [])
+
+  const accept = useCallback((state: OutskirtsState, sentAt?: number) => {
     const w = world.current
     w.me = state.me
     w.speed = state.speed
     w.reach = state.reach
-    w.offset = state.now - Date.now()
+    w.gate = state.gate
+    if (sentAt !== undefined) syncClock(state.now, sentAt)
+    else if (!Number.isFinite(w.bestRtt)) w.offset = state.now - Date.now()
     w.walkers = new Map(state.players.map(p => [p.id, p]))
     w.nodes = new Map(state.nodes.map(n => [n.id, n]))
     w.mobs = new Map(state.mobs.map(m => [m.id, m]))
     w.pending = null
     setQuota(state.quota)
+    setBag(state.bag)
     setOnline(state.players.length)
     setStatus('ready')
-  }, [])
+  }, [syncClock])
 
   // ── Сокет: вход, события, пульс, выход ──────────────────
   useEffect(() => {
@@ -125,11 +168,30 @@ export function OutskirtsPage() {
       return release
     }
     const w = world.current
-    const join = () => sock.emit('outskirts:join', (ack: { ok: boolean; error?: string; state?: OutskirtsState }) => {
-      if (ack.ok && ack.state) accept(ack.state)
-      else { setStatus('error'); setError(ack.error ?? 'Не пустили в пригород') }
-    })
-    const onMoved = (walker: OutskirtsWalker) => { w.walkers.set(walker.id, walker); setOnline(w.walkers.size) }
+    const ping = () => {
+      const sentAt = Date.now()
+      sock.emit('outskirts:ping', (ack: { ok: boolean; now?: number }) => {
+        if (ack.now) syncClock(ack.now, sentAt)
+        if (!ack.ok && !w.busy) join()
+      })
+    }
+    const burst: number[] = []
+    const join = () => {
+      const sentAt = Date.now()
+      sock.emit('outskirts:join', (ack: { ok: boolean; error?: string; state?: OutskirtsState }) => {
+        if (ack.ok && ack.state) {
+          accept(ack.state, sentAt)
+          for (const ms of SYNC_BURST) burst.push(window.setTimeout(ping, ms))
+        } else { setStatus('error'); setError(ack.error ?? 'Не пустили в пригород') }
+      })
+    }
+    const onMoved = (walker: OutskirtsWalker) => {
+      // Своё эхо с тем же маршрутом не берём: у себя мы уже идём, иначе персонаж дёрнется назад.
+      const mine = walker.id === w.me ? w.walkers.get(w.me) : undefined
+      if (mine && samePath(mine.path, walker.path)) return
+      w.walkers.set(walker.id, walker)
+      setOnline(w.walkers.size)
+    }
     const onGone = ({ id }: { id: string }) => {
       w.walkers.delete(id)
       setOnline(w.walkers.size)
@@ -154,11 +216,10 @@ export function OutskirtsPage() {
     sock.on('outskirts:attacked', onAttacked)
     const offConnect = onChatConnect(join)
     if (sock.connected) join()
-    const ping = window.setInterval(() => {
-      sock.emit('outskirts:ping', (ack: { ok: boolean }) => { if (!ack.ok && !w.busy) join() })
-    }, PING_MS)
+    const pulse = window.setInterval(ping, PING_MS)
     return () => {
-      window.clearInterval(ping)
+      window.clearInterval(pulse)
+      for (const timer of burst) window.clearTimeout(timer)
       offConnect()
       sock.off('outskirts:moved', onMoved)
       sock.off('outskirts:gone', onGone)
@@ -171,7 +232,7 @@ export function OutskirtsPage() {
       release()
       socket.current = null
     }
-  }, [accept, navigate, qc, say])
+  }, [accept, navigate, qc, say, syncClock])
 
   // ── Ходьба ──────────────────────────────────────────────
   const walkTo = useCallback((to: Point, stop = 0): boolean => {
@@ -187,8 +248,11 @@ export function OutskirtsPage() {
     const next = { ...me, path, at: serverNow() }
     w.walkers.set(w.me, next)
     sock.emit('outskirts:walk', path, (ack: { ok: boolean; error?: string; walker?: OutskirtsWalker }) => {
-      if (ack.ok && ack.walker) w.walkers.set(w.me, ack.walker)
-      else {
+      if (ack.ok && ack.walker) {
+        // Сервер принял тот же путь — оставляем свой отсчёт, без рывка.
+        const mine = w.walkers.get(w.me)
+        if (!mine || !samePath(mine.path, ack.walker.path)) w.walkers.set(w.me, ack.walker)
+      } else {
         say(ack.error ?? 'Не получилось пройти', 'bad')
         w.pending = null
         // Сервер не принял путь — встаём там, где он нас считает.
@@ -219,8 +283,8 @@ export function OutskirtsPage() {
         const found = await outskirtsApi.collect(target.id)
         w.nodes.delete(target.id)
         setQuota(q => q ? { ...q, left: found.left } : q)
-        say(`Подобрал: ${found.name}${found.amount > 1 ? ` ×${found.amount}` : ''}`)
-        void qc.invalidateQueries({ queryKey: ['resources'] })
+        setBag(found.bag)
+        say(`В мешок: ${found.name}${found.amount > 1 ? ` ×${found.amount}` : ''}`)
         w.busy = false
         return
       }
@@ -237,7 +301,7 @@ export function OutskirtsPage() {
       if (target.type === 'player') {
         const p = w.walkers.get(target.id)
         if (!p) { w.busy = false; return }
-        const yes = await askConfirm(`Напасть на ${p.nick} (${p.level} ур.)? Начнётся дуэль.`)
+        const yes = await askConfirm(`Напасть на ${p.nick} (${p.level} ур.)? Начнётся дуэль. Проигравший отдаёт мешок.`)
         if (!yes) { w.busy = false; return }
         const result = await outskirtsApi.attack(target.id)
         void qc.invalidateQueries({ queryKey: ['character', 'me'] })
@@ -250,12 +314,31 @@ export function OutskirtsPage() {
     }
   }, [navigate, qc, say])
 
+  /** У ворот: мешок на склад и в город. */
+  const goHome = useCallback(async () => {
+    const w = world.current
+    if (w.busy) return
+    w.busy = true
+    w.pending = null
+    setLeaving(true)
+    try {
+      const result = await outskirtsApi.home()
+      if (result.total) {
+        say(`На склад: ${bagText(result.stored)}`)
+        void qc.invalidateQueries({ queryKey: ['resources'] })
+      }
+      navigate('/')
+    } catch (err) {
+      say(errorText(err), 'bad')
+      w.busy = false
+      setLeaving(false)
+    }
+  }, [navigate, qc, say])
+
   const handleClick = useCallback((event: React.MouseEvent<HTMLCanvasElement>) => {
     const w = world.current
     if (status !== 'ready' || w.busy) return
-    const view = viewRef.current
-    const rect = event.currentTarget.getBoundingClientRect()
-    const p = { x: view.x + (event.clientX - rect.left) / view.zoom, y: view.y + (event.clientY - rect.top) / view.zoom }
+    const p = mapPoint(event)
     const hit = hitTest(p)
     w.marker = { at: p, t: performance.now() }
     if (hit) {
@@ -265,10 +348,23 @@ export function OutskirtsPage() {
       walkTo(at, w.reach * 0.6)
       return
     }
-    const exit = exitAt(p)
-    w.pending = exit ? { target: { type: 'exit' }, tries: 0 } : null
-    walkTo(exit ? { x: exit.x + exit.w / 2, y: exit.y + exit.h / 2 } : p)
+    // Клик по проёму в заборе — к воротам: там появится «В город».
+    w.pending = null
+    walkTo(exitAt(p) ? w.gate : p)
   }, [status, targetPoint, walkTo]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /**
+   * Точка карты под мышью. Сцена игры целиком масштабируется под окно
+   * (transform: scale), поэтому экранные пиксели переводим в пиксели холста.
+   */
+  const mapPoint = (event: React.MouseEvent<HTMLCanvasElement>): Point => {
+    const view = viewRef.current
+    const el = event.currentTarget
+    const rect = el.getBoundingClientRect()
+    const sx = rect.width ? el.clientWidth / rect.width : 1
+    const sy = rect.height ? el.clientHeight / rect.height : 1
+    return { x: view.x + (event.clientX - rect.left) * sx / view.zoom, y: view.y + (event.clientY - rect.top) * sy / view.zoom }
+  }
 
   // ── Попадание по объектам ───────────────────────────────
   const hitTest = (p: Point): Target | null => {
@@ -290,9 +386,7 @@ export function OutskirtsPage() {
   }
 
   const handleMove = (event: React.MouseEvent<HTMLCanvasElement>) => {
-    const view = viewRef.current
-    const rect = event.currentTarget.getBoundingClientRect()
-    const p = { x: view.x + (event.clientX - rect.left) / view.zoom, y: view.y + (event.clientY - rect.top) / view.zoom }
+    const p = mapPoint(event)
     const hit = hitTest(p)
     const w = world.current
     w.hover = hit
@@ -300,8 +394,11 @@ export function OutskirtsPage() {
     let label = ''
     if (hit?.type === 'node') label = `${w.nodes.get(hit.id)?.name ?? ''}: подобрать`
     else if (hit?.type === 'mob') { const m = w.mobs.get(hit.id); label = m ? `${m.name}${m.stronger ? ' (сильнее вас)' : ''}: подраться` : '' }
-    else if (hit?.type === 'player') { const pl = w.walkers.get(hit.id); label = pl ? `${pl.nick}, ${pl.level} ур.: напасть` : '' }
-    else if (exitAt(p)) label = 'В город'
+    else if (hit?.type === 'player') {
+      const pl = w.walkers.get(hit.id)
+      const quiet = pl && gateDistance(whereIs(pl).at) <= w.gate.safeRadius
+      label = pl ? `${pl.nick}, ${pl.level} ур.${quiet ? ' (у ворот не нападают)' : ': напасть'}` : ''
+    } else if (exitAt(p)) label = 'Ворота'
     setHoverLabel(label)
   }
 
@@ -349,6 +446,17 @@ export function OutskirtsPage() {
         const img = image(decorSrc(d.file))
         if (ready(img)) ctx.drawImage(img, d.x, d.y, d.w, d.h)
       }
+
+      // Тихий пятачок у ворот: еле заметный круг на земле.
+      ctx.fillStyle = 'rgba(255, 240, 190, .08)'
+      ctx.strokeStyle = 'rgba(255, 244, 210, .5)'
+      ctx.lineWidth = 2
+      ctx.setLineDash([6, 8])
+      ctx.beginPath()
+      ctx.ellipse(w.gate.x, w.gate.y, w.gate.safeRadius, w.gate.safeRadius * 0.62, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      ctx.setLineDash([])
 
       // Метка, куда кликнули.
       if (w.marker && t - w.marker.t < 600) {
@@ -404,7 +512,7 @@ export function OutskirtsPage() {
         const pos = walker.id === w.me && myPos ? myPos : whereIs(walker)
         let row = w.facing.get(walker.id) ?? 0
         if (pos.dir.x || pos.dir.y) { row = direction(pos.dir); w.facing.set(walker.id, row) }
-        const col = pos.moving ? Math.floor(t / FRAME_MS) % 4 : 0
+        const col = pos.moving ? Math.floor(t / FRAME_MS) % 4 : STAND_COL
         const lit = w.hover?.type === 'player' && w.hover.id === walker.id
         const mine = walker.id === w.me
         labels.push({ x: pos.at.x, y: pos.at.y - 86, text: `${walker.nick} [${walker.level}]`, mine })
@@ -436,30 +544,29 @@ export function OutskirtsPage() {
         ctx.fillText(label.text, sx, sy)
       }
 
+      // У ворот — показать «В город».
+      const nowAtGate = !!myPos && !myPos.moving && gateDistance(myPos.at) <= w.gate.radius + GATE_SLACK / 2
+      if (nowAtGate !== w.atGate) { w.atGate = nowAtGate; setAtGate(nowAtGate) }
+
       // Дошли до цели — действуем; цель ушла — догоняем (до трёх раз).
       const pending = w.pending
       if (pending && myPos && !myPos.moving && !w.busy) {
-        if (pending.target.type === 'exit') {
+        const at = targetPoint(pending.target)
+        if (!at) { w.pending = null; return }
+        if (Math.hypot(at.x - myPos.at.x, at.y - myPos.at.y) <= w.reach + 10) {
           w.pending = null
-          if (exitAt(myPos.at)) navigate('/')
+          void act(pending.target)
+        } else if (pending.tries < 3) {
+          pending.tries += 1
+          walkTo(at, w.reach * 0.6)
         } else {
-          const at = targetPoint(pending.target)
-          if (!at) { w.pending = null; return }
-          if (Math.hypot(at.x - myPos.at.x, at.y - myPos.at.y) <= w.reach + 10) {
-            w.pending = null
-            void act(pending.target)
-          } else if (pending.tries < 3) {
-            pending.tries += 1
-            walkTo(at, w.reach * 0.6)
-          } else {
-            w.pending = null
-          }
+          w.pending = null
         }
       }
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [status, act, navigate, targetPoint, walkTo, whereIs])
+  }, [status, act, targetPoint, walkTo, whereIs])
 
   if (status === 'error') {
     return (
@@ -477,8 +584,19 @@ export function OutskirtsPage() {
       <div className="outskirts-hud">
         <h1 className="outskirts-hud__title">Пригород</h1>
         {quota && <span>Находок сегодня: {quota.left} из {quota.perDay}</span>}
+        <span>В мешке: {bag.length ? bagText(bag) : 'пусто'}</span>
         <span>Здесь сейчас: {online}</span>
-        <Link to="/" className="outskirts-home">В город</Link>
+        {/* Дима 08.12: выход только у ворот — там и появляется кнопка. */}
+        <button
+          type="button"
+          className={`outskirts-home${atGate ? '' : ' is-away'}`}
+          onClick={() => void goHome()}
+          disabled={!atGate || leaving}
+          aria-hidden={!atGate}
+          tabIndex={atGate ? 0 : -1}
+        >
+          {leaving ? 'Идём в город…' : 'В город'}
+        </button>
       </div>
       <div className="outskirts-map" ref={box}>
         <canvas

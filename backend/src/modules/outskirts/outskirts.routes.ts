@@ -10,7 +10,7 @@ const id = (value: unknown) => {
   return value
 }
 
-/** Пригород: /api/outskirts — карта; collect / fight / attack — поднять, бот, игрок. Ходьба — через сокет. */
+/** Пригород: /api/outskirts — карта; collect / fight / attack / home — поднять, бот, игрок, у ворот в город. Ходьба — через сокет. */
 export async function outskirtsRoutes(fastify: FastifyInstance) {
   fastify.get('/', { preHandler: authenticate }, async (req, reply) => {
     const character = await prisma.character.findUnique({ where: { userId: req.authUser.userId }, select: { id: true } })
@@ -28,5 +28,9 @@ export async function outskirtsRoutes(fastify: FastifyInstance) {
 
   fastify.post<{ Body: { characterId?: string } }>('/attack', { preHandler: authenticate }, async (req, reply) => {
     return reply.send(await OutskirtsService.attack(req.authUser.userId, id(req.body?.characterId)))
+  })
+
+  fastify.post('/home', { preHandler: authenticate }, async (req, reply) => {
+    return reply.send(await OutskirtsService.goHome(req.authUser.userId))
   })
 }

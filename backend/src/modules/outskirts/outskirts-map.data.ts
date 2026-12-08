@@ -95,14 +95,6 @@ export const OUTSKIRTS_MAP = {
    "w": 40,
    "h": 140,
    "to": "/"
-  },
-  {
-   "key": "north",
-   "x": 1430,
-   "y": 0,
-   "w": 100,
-   "h": 36,
-   "to": "/"
   }
  ],
  "spawn": {

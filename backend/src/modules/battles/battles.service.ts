@@ -20,6 +20,7 @@ import { ErrorCode } from '../../shared/errors/error-codes'
 import { withTransaction } from '../../shared/db/transaction'
 import { audit } from '../../shared/logger/audit-logger'
 import { logger } from '../../shared/logger/logger'
+import { settleDuel } from '../outskirts/outskirts-bag'
 import {
   resolveZonalAttack,
   calcInitiative,
@@ -3127,7 +3128,7 @@ export const BattleService = {
     const wskExp1 = wskEntries1.reduce((sum, entry) => sum + entry.exp, 0)
     const wskExp2 = wskEntries2.reduce((sum, entry) => sum + entry.exp, 0)
 
-    return withTransaction(async (tx) => {
+    const finished = await withTransaction(async (tx) => {
       // Повторный бой той же пары за сутки даёт четверть опыта. Основная и
       // самая мягкая мера против договорных боёв: друзья, честно
       // подравшиеся дважды, теряют немного, а пара, гоняющая двадцать боёв
@@ -3227,6 +3228,9 @@ export const BattleService = {
         rounds: state.roundNumber,
       }
     })
+    // Пригород (Дима 08.12): проигравший отдаёт мешок победителю.
+    await settleDuel(battleId, winnerId).catch(err => logger.warn({ err, battleId }, '[outskirts] мешок после дуэли не поделён'))
+    return finished
   },
 
   async _finishBattle(battleId: string, state: LiveBattleState, winnerId: string | null) {

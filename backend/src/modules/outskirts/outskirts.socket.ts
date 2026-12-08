@@ -42,7 +42,7 @@ export function registerOutskirtsSocket(socket: Socket) {
 
   socket.on('outskirts:ping', safe(async ack => {
     const characterId = await characterOf(socket)
-    ack?.({ ok: !!characterId && await OutskirtsService.ping(characterId) })
+    ack?.({ ok: !!characterId && await OutskirtsService.ping(characterId), now: Date.now() })
   }))
 
   socket.on('outskirts:leave', safe(async ack => {

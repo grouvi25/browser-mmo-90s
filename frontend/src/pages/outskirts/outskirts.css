@@ -15,10 +15,13 @@
 .outskirts-home {
   margin-left: auto; padding: 3px 12px;
   background: rgba(250, 234, 221, .92); border: 1px solid #2b2b2b; color: #2b2b2b;
-  font-weight: 700; text-decoration: none; transition: background-color .15s ease, box-shadow .15s ease;
+  font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; transition: background-color .15s ease, box-shadow .15s ease;
 }
-.outskirts-home:hover { background: #fff3d6; box-shadow: 0 0 0 2px rgba(255, 220, 140, .8); }
-.outskirts-home:active { background: #ead2b8; }
+.outskirts-home:disabled { cursor: progress; background: #e9dccd; box-shadow: none; }
+/* Вдали от ворот кнопки не видно, но место за ней держим: полоса не прыгает. */
+.outskirts-home.is-away { visibility: hidden; }
+.outskirts-home:hover:not(:disabled) { background: #fff3d6; box-shadow: 0 0 0 2px rgba(255, 220, 140, .8); }
+.outskirts-home:active:not(:disabled) { background: #ead2b8; }
 .outskirts-home:focus-visible { outline: 2px dashed #2b2b2b; outline-offset: 2px; }
 
 .outskirts-hint {

@@ -26,6 +26,7 @@ import { ambushRefusal } from '../battles/ambush-rules'
 import { blocksCombat, combatReady } from '../battles/injuries.formulas'
 import { moscowDay } from '../tickets/daily-ticket.service'
 import { MAP, positionAlong, randomSpot, segmentWalkable, pathLength, walkable, type Path, type Point } from './outskirts-map'
+import { BAG_KEY, addToBag, bagOf, bagSize, forgetSpot, markDuel, rememberSpot, takeBag, type Bag } from './outskirts-bag'
 
 export const OUTSKIRTS_ROOM = 'outskirts'
 export const OUTSKIRTS_LOCATION = '/outskirts'
@@ -36,10 +37,9 @@ const KEY = {
   mobs: 'outskirts:mobs',
   respawn: 'outskirts:respawn',
   lock: 'outskirts:refill',
-  /** Где игрок стоял, когда ушёл: обрыв связи или бой не возвращают его к въезду. */
-  last: (id: string) => `outskirts:last:${id}`,
+  /** Сколько поднял за московские сутки. */
+  picked: (id: string, day: string) => `outskirts:picked:${id}:${day}`,
 }
-const LAST_TTL_SEC = 180
 /** Игрок без пульса дольше этого считается ушедшим (закрыл вкладку без прощания). */
 export const STALE_MS = 90_000
 const MAX_POINTS = 80
@@ -48,7 +48,6 @@ const MAX_LENGTH = 5000
 const START_SLACK = 64
 /** Запас на задержку сети, когда проверяем «подошёл ли». */
 const REACH_SLACK = 40
-const MSK_OFFSET_MS = 3 * 3_600_000
 
 export type Walker = { id: string; nick: string; level: number; path: Path; at: number; seen: number; sid?: string }
 export type Find = { id: string; kind: string; x: number; y: number; sprite: number }
@@ -105,10 +104,20 @@ export function walkerAt(w: Walker, now = Date.now()): Point {
 
 const near = (a: Point, b: Point, reach = C().reach) => Math.hypot(a.x - b.x, a.y - b.y) <= reach + REACH_SLACK
 
-/** Начало текущих московских суток — момент, с которого считаем норму находок. */
-function dayStart(now = new Date()) {
-  return new Date(moscowDay(now).getTime() - MSK_OFFSET_MS)
+/** Ворота: въезд у западного проёма. Расстояние — до точки въезда или до самого проёма. */
+export function gateDistance(p: Point) {
+  const toSpawn = Math.hypot(p.x - MAP.spawn.x, p.y - MAP.spawn.y)
+  const toExit = Math.min(...MAP.exits.map(e => Math.hypot(
+    p.x - Math.max(e.x, Math.min(p.x, e.x + e.w)),
+    p.y - Math.max(e.y, Math.min(p.y, e.y + e.h)),
+  )))
+  return Math.min(toSpawn, toExit)
 }
+const gatePoint = () => ({ x: MAP.spawn.x, y: MAP.spawn.y })
+/** Стоит у ворот — можно в город и сдать мешок. */
+export const nearGate = (p: Point) => gateDistance(p) <= C().gateRadius + REACH_SLACK
+/** Тихий пятачок у ворот: тут не нападают (Дима 08.12). */
+export const inSafeZone = (p: Point) => gateDistance(p) <= C().safeRadius
 
 const parse = <T>(raw: Record<string, string>): T[] => Object.values(raw).flatMap(v => {
   try { return [JSON.parse(v) as T] } catch { return [] }
@@ -197,19 +206,22 @@ async function me(userId: string) {
   return character
 }
 
-async function pickedToday(characterId: string, now = new Date()) {
-  return prisma.resourceLog.count({ where: { characterId, reasonCode: 'OUTSKIRTS', createdAt: { gte: dayStart(now) } } })
+/** Московские сутки строкой — ключ суточной нормы. */
+const mskDay = (now = new Date()) => moscowDay(now).toISOString().slice(0, 10)
+
+async function pickedToday(characterId: string) {
+  return Number(await getRedis().get(KEY.picked(characterId, mskDay())) ?? 0)
 }
 
 async function leaveMap(characterId: string, w?: Walker | null) {
   const redis = getRedis()
   const before = w ?? await walker(characterId)
-  if (before) await redis.set(KEY.last(characterId), JSON.stringify(walkerAt(before)), 'EX', LAST_TTL_SEC)
+  if (before) await rememberSpot(characterId, walkerAt(before))
   if (await redis.hdel(KEY.players, characterId)) publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: characterId })
 }
 
 async function lastSpot(characterId: string): Promise<Point | null> {
-  const raw = await getRedis().get(KEY.last(characterId))
+  const raw = await getRedis().get(BAG_KEY.last(characterId))
   if (!raw) return null
   try {
     const p = JSON.parse(raw) as Point
@@ -217,35 +229,52 @@ async function lastSpot(characterId: string): Promise<Point | null> {
   } catch { return null }
 }
 
+/** Мешок с названиями — для экрана. */
+async function bagView(bag: Bag) {
+  const codes = Object.keys(bag)
+  if (!codes.length) return []
+  const names = new Map((await prisma.resourceTemplate.findMany({ where: { code: { in: codes } }, select: { code: true, name: true } })).map(row => [row.code, row.name]))
+  return codes.map(code => ({ code, name: names.get(code) ?? code, amount: bag[code] }))
+}
+
 export const OutskirtsService = {
-  /** Всё, что нужно нарисовать: ходоки, находки, боты, своя норма. */
+  /** Всё, что нужно нарисовать: ходоки, находки, боты, своя норма и мешок. */
   async state(characterId: string) {
     await refill()
     const redis = getRedis()
-    const [players, nodes, mobs, picked] = await Promise.all([
+    const [players, nodes, mobs, picked, bag] = await Promise.all([
       walkers(),
       redis.hgetall(KEY.nodes),
       redis.hgetall(KEY.mobs),
       pickedToday(characterId),
+      bagOf(characterId),
     ])
     const c = C()
     return {
       now: Date.now(),
       speed: c.speed,
       reach: c.reach,
+      gate: { ...gatePoint(), radius: c.gateRadius, safeRadius: c.safeRadius },
       me: characterId,
       players: players.map(publicWalker),
       nodes: parse<Find>(nodes).map(n => ({ ...n, name: c.finds[n.kind]?.name ?? n.kind })),
       mobs: parse<Mob>(mobs).map(m => ({ ...m, name: c.mobs[m.kind]?.name ?? m.kind, stronger: !!c.mobs[m.kind]?.stronger })),
       quota: { perDay: c.pickupsPerDay, left: Math.max(0, c.pickupsPerDay - picked) },
+      bag: await bagView(bag),
     }
   },
 
-  /** Вход на карту: ставим на дорогу у въезда (или оставляем, где стоял, если вернулся быстро). */
+  /**
+   * Вход на карту: у ворот, или там же, где стоял, если ушёл в бой или
+   * потерял связь (с полным мешком место помнится сутки — иначе мешок можно
+   * было бы унести через меню, минуя ворота).
+   */
   async join(userId: string, sid?: string) {
     const character = await me(userId)
     if (character.battleLevel < C().minLevel) refuse(`В пригород — с ${C().minLevel} боевого уровня`)
     if (character.status === 'IN_BATTLE') refuse('Вы в бою')
+    // Дима 08.12: «когда на смене, выйти нельзя в пригород».
+    if (character.status === 'WORKING') refuse('Вы на смене: в пригород — после смены')
     const now = Date.now()
     const before = await walker(character.id, now)
     const here = before ? walkerAt(before, now) : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
@@ -271,7 +300,7 @@ export const OutskirtsService = {
     return publicWalker(next)
   },
 
-  /** Пульс открытой вкладки: без него через STALE_MS игрок пропадёт с карты. */
+  /** Пульс открытой вкладки: без него через STALE_MS игрок пропадёт с карты. Отдаёт время сервера. */
   async ping(characterId: string) {
     const w = await walker(characterId)
     if (!w) return false
@@ -287,7 +316,7 @@ export const OutskirtsService = {
     await leaveMap(characterId, w)
   },
 
-  /** Поднять находку: надо стоять рядом, и норма на сутки не выбрана. */
+  /** Поднять находку в мешок: надо стоять рядом, и норма на сутки не выбрана. */
   async collect(userId: string, nodeId: string) {
     const character = await me(userId)
     const w = await walker(character.id)
@@ -299,32 +328,58 @@ export const OutskirtsService = {
     if (!near(walkerAt(w!), node)) refuse('Подойдите ближе')
     const find = C().finds[node.kind]
     if (!find) refuse('Это уже не поднять')
-    if (await pickedToday(character.id) >= C().pickupsPerDay) refuse('На сегодня хватит: руки больше не унесут. Приходите завтра')
+    const dayKey = KEY.picked(character.id, mskDay())
+    if (Number(await redis.get(dayKey) ?? 0) >= C().pickupsPerDay) refuse('На сегодня хватит: руки больше не унесут. Приходите завтра')
+    const [, row] = pickWeighted(Object.fromEntries(find!.loot.map(r => [r.code, r])))
+    const template = await prisma.resourceTemplate.findUnique({ where: { code: row.code }, select: { name: true } })
+    if (!template) refuse('Это уже не поднять')
     // Кто первый удалил находку из Redis, тот и поднял.
     if (!await redis.hdel(KEY.nodes, nodeId)) refuse('Уже подобрали')
-    try {
-      const found = await withTransaction(async tx => {
-        await tx.$executeRaw`SELECT id FROM characters WHERE id = ${character.id} FOR UPDATE`
-        const used = await tx.resourceLog.count({ where: { characterId: character.id, reasonCode: 'OUTSKIRTS', createdAt: { gte: dayStart() } } })
-        if (used >= C().pickupsPerDay) refuse('На сегодня хватит: руки больше не унесут. Приходите завтра')
-        const [, row] = pickWeighted(Object.fromEntries(find!.loot.map(r => [r.code, r])))
-        const template = await tx.resourceTemplate.findUnique({ where: { code: row.code } })
-        if (!template) refuse('Это уже не поднять')
-        const amount = between(row.min, row.max) || 1
-        await ResourcesService.add(tx, { characterId: character.id, resourceTemplateId: template!.id, amount, reasonCode: 'OUTSKIRTS', refType: 'outskirts', refId: node.kind })
-        return { code: row.code, name: template!.name, amount, left: Math.max(0, C().pickupsPerDay - used - 1) }
-      })
-      await scheduleRespawn('node')
-      publish(OUTSKIRTS_ROOM, 'outskirts:taken', { id: nodeId, by: character.id })
-      return { nodeId, ...found }
-    } catch (error) {
-      // Не вышло — кладём находку обратно, чтобы она не пропала с карты.
-      await redis.hset(KEY.nodes, nodeId, raw!)
-      throw error
+    const used = await redis.incr(dayKey)
+    await redis.expire(dayKey, 2 * 86_400)
+    const amount = between(row.min, row.max) || 1
+    await addToBag(character.id, { [row.code]: amount })
+    await scheduleRespawn('node')
+    publish(OUTSKIRTS_ROOM, 'outskirts:taken', { id: nodeId, by: character.id })
+    return {
+      nodeId, code: row.code, name: template!.name, amount,
+      left: Math.max(0, C().pickupsPerDay - used),
+      bag: await bagView(await bagOf(character.id)),
     }
   },
 
-  /** Напасть на бота: бот уходит с карты, игрок — в бой. */
+  /**
+   * У ворот — в город (Дима 08.12): мешок ложится на склад, игрок уходит с
+   * карты и в следующий раз входит у ворот.
+   */
+  async goHome(userId: string) {
+    const character = await me(userId)
+    const w = await walker(character.id)
+    if (!w) refuse('Вы не в пригороде')
+    if (!nearGate(walkerAt(w!))) refuse('В город — через ворота: подойдите к ним')
+    const bag = await takeBag(character.id)
+    const codes = Object.keys(bag)
+    try {
+      if (codes.length) {
+        await withTransaction(async tx => {
+          const templates = await tx.resourceTemplate.findMany({ where: { code: { in: codes } }, select: { id: true, code: true } })
+          for (const t of templates) {
+            await ResourcesService.add(tx, { characterId: character.id, resourceTemplateId: t.id, amount: bag[t.code], reasonCode: 'OUTSKIRTS', refType: 'outskirts', refId: 'gate' })
+          }
+        })
+      }
+    } catch (error) {
+      // Склад не принял — мешок обратно, ничего не пропало.
+      await addToBag(character.id, bag)
+      throw error
+    }
+    await getRedis().hdel(KEY.players, character.id)
+    publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: character.id })
+    await forgetSpot(character.id)
+    return { stored: await bagView(bag), total: bagSize(bag) }
+  },
+
+  /** Напасть на бота: бот уходит с карты, игрок — в бой. Мешок остаётся при нём. */
   async fight(userId: string, mobId: string) {
     const character = await me(userId)
     const w = await walker(character.id)
@@ -348,12 +403,12 @@ export const OutskirtsService = {
     }
     await scheduleRespawn('mob')
     publish(OUTSKIRTS_ROOM, 'outskirts:mob-gone', { id: mobId, by: character.id })
-    await leaveMap(character.id)
+    await leaveMap(character.id, w)
     audit('outskirts.fight', { characterId: character.id, mob: mob.kind, bot: bot!.code, battleId: started.battleId })
     return { battleId: started.battleId, bot: { code: bot!.code, name: bot!.name, level: bot!.battleLevel } }
   },
 
-  /** Напасть на игрока рядом: обычная дуэль, как на Стрелках. */
+  /** Напасть на игрока рядом: обычная дуэль; проигравший отдаёт мешок (outskirts-bag.settleDuel). */
   async attack(userId: string, targetId: string) {
     const attacker = await me(userId)
     if (targetId === attacker.id) refuse('На себя не нападают')
@@ -361,7 +416,9 @@ export const OutskirtsService = {
     const [mine, theirs] = await Promise.all([walker(attacker.id, now), walker(targetId, now)])
     if (!mine) refuse('Вы не в пригороде')
     if (!theirs) refuse('Его уже нет в пригороде')
-    if (!near(walkerAt(mine!, now), walkerAt(theirs!, now))) refuse('Подойдите ближе')
+    const myPos = walkerAt(mine!, now), theirPos = walkerAt(theirs!, now)
+    if (!near(myPos, theirPos)) refuse('Подойдите ближе')
+    if (inSafeZone(myPos) || inSafeZone(theirPos)) refuse('У ворот не нападают')
     if (attacker.status !== 'ACTIVE') refuse('Сейчас вы заняты: закончите бой или смену')
     if (blocksCombat(attacker)) refuse('С такой травмой не нападают')
     const target = await prisma.character.findUnique({
@@ -383,12 +440,14 @@ export const OutskirtsService = {
         { battleId: battle.id, characterId: attacker.id, side: 1, hpMax: attacker.hpMax, hpCurrent: attacker.hpCurrent },
         { battleId: battle.id, characterId: target!.id, side: 2, hpMax: target!.hpMax, hpCurrent: target!.hpCurrent },
       ] })
-      await tx.gameNotice.create({ data: { characterId: target!.id, text: `⚠️ В пригороде на вас напал ${attacker.nickname}! Бой уже идёт.` } })
+      await tx.gameNotice.create({ data: { characterId: target!.id, text: `⚠️ В пригороде на вас напал ${attacker.nickname}! Бой уже идёт. Проиграете — мешок достанется ему.` } })
       return battle.id
     })
+    await markDuel(battleId, attacker.id, target!.id)
     try {
       await BattleService.beginDuelState(battleId)
     } catch (error) {
+      await getRedis().del(BAG_KEY.duel(battleId))
       await withTransaction(async tx => {
         await tx.battle.update({ where: { id: battleId }, data: { status: 'CANCELLED', finishedAt: new Date() } })
         await tx.character.updateMany({ where: { id: { in: [attacker.id, target!.id] }, status: 'IN_BATTLE' }, data: { status: 'ACTIVE' } })
@@ -396,8 +455,8 @@ export const OutskirtsService = {
       throw error
     }
     publish(privateRoom(target!.id), 'outskirts:attacked', { battleId, by: attacker.nickname })
-    await leaveMap(attacker.id)
-    await leaveMap(target!.id)
+    await leaveMap(attacker.id, mine)
+    await leaveMap(target!.id, theirs)
     audit('outskirts.attack', { attackerId: attacker.id, targetId: target!.id, battleId })
     return { battleId, target: target!.nickname }
   },

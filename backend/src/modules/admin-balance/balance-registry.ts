@@ -756,7 +756,7 @@ export function balanceRegistry(): BalanceGroup[] {
         {
           id: 'outskirts',
           title: 'Пригород',
-          formula: 'находки и боты появляются в случайных местах карты и возвращаются через случайное время; находка — сырьё по весам вида; бот Б — по уровню игрока, бандит В — ступенью сильнее',
+          formula: 'находки и боты появляются в случайных местах карты и возвращаются через случайное время; находка — сырьё по весам вида в мешок, на склад — у ворот; проигравший в нападении отдаёт мешок победителю; бот Б — по уровню игрока, бандит В — ступенью сильнее',
           what: 'Сколько всего лежит и бродит в Пригороде, как быстро возвращается и сколько можно поднять за сутки.',
           affects: 'Доход сырьём, бои с ботами за город и нападения игроков друг на друга.',
           inputs: ['боевой уровень игрока', 'вид находки', 'вид бота'],
@@ -772,6 +772,8 @@ export function balanceRegistry(): BalanceGroup[] {
             p('outskirts.botRespawnMinSec', B.outskirts.botRespawnMinSec, 'бот вернётся не раньше, сек'),
             p('outskirts.botRespawnMaxSec', B.outskirts.botRespawnMaxSec, 'бот вернётся не позже, сек'),
             p('outskirts.attackMaxLevelGap', B.outskirts.attackMaxLevelGap, 'на сколько уровней младше себя можно напасть'),
+            p('outskirts.safeRadius', B.outskirts.safeRadius, 'у ворот не нападают: радиус от въезда, px'),
+            p('outskirts.gateRadius', B.outskirts.gateRadius, 'у ворот можно уйти в город и сдать мешок: радиус, px'),
             ...Object.entries(B.outskirts.finds).flatMap(([key, find]) => [
               p(`outskirts.finds.${key}.weight`, find.weight, `${find.name}: как часто появляется (вес)`),
               ...find.loot.flatMap((row, i) => [

@@ -1,12 +1,14 @@
 /**
- * Пригород (Дима 08.12): вход с уровня, ходьба только по проходимому, находка
- * поднимается рядом и один раз, норма в сутки; бот уводит в бой и пропадает с
- * карты до возврата; нападение на игрока рядом — дуэль.
+ * Пригород (Дима 08.12): вход с уровня и не со смены, ходьба только по
+ * проходимому, находка поднимается рядом и один раз в мешок, норма в сутки;
+ * мешок на склад только у ворот; бот уводит в бой; нападение на игрока рядом —
+ * дуэль, но не у ворот; проигравший отдаёт мешок победителю.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BalanceConfig } from '../../config/balance.config'
 import { OutskirtsService, type Find, type Mob } from '../../modules/outskirts/outskirts.service'
 import { MAP } from '../../modules/outskirts/outskirts-map'
+import { BattleService } from '../../modules/battles/battles.service'
 import { ChatRedis, getRedis } from '../../shared/db/redis'
 import { cleanDatabase, testPrisma, uid } from './helpers'
 
@@ -25,8 +27,10 @@ async function player(level = 5) {
 async function wipe() {
   const redis = getRedis()
   await redis.del('outskirts:players', 'outskirts:nodes', 'outskirts:mobs', 'outskirts:respawn', 'outskirts:refill')
-  const last = await redis.keys('outskirts:last:*')
-  if (last.length) await redis.del(...last)
+  for (const pattern of ['outskirts:last:*', 'outskirts:bag:*', 'outskirts:picked:*', 'outskirts:duel:*']) {
+    const keys = await redis.keys(pattern)
+    if (keys.length) await redis.del(...keys)
+  }
 }
 
 /** Положить находку или бота в известное место рядом со входом. */
@@ -35,6 +39,15 @@ async function put(kind: 'nodes' | 'mobs', item: Find | Mob) {
 }
 
 const spot = { x: MAP.spawn.x + 30, y: MAP.spawn.y }
+/** Подальше от ворот: тут нападать можно. */
+const field = { x: 1500, y: 500 }
+
+/** Поставить игрока в точку (будто дошёл). */
+async function place(p: { character: { id: string; nickname: string } }, at: { x: number; y: number }) {
+  await getRedis().hset('outskirts:players', p.character.id, JSON.stringify({
+    id: p.character.id, nick: p.character.nickname, level: 5, path: [at, at], at: Date.now(), seen: Date.now(),
+  }))
+}
 
 describe('пригород', () => {
   beforeAll(async () => {
@@ -52,12 +65,16 @@ describe('пригород', () => {
   it('вход: с уровня, у въезда, на карте лежат находки и бродят боты', async () => {
     const rookie = await player(1)
     await expect(OutskirtsService.join(rookie.user.id)).rejects.toThrow('боевого уровня')
+    const worker = await player()
+    await testPrisma.character.update({ where: { id: worker.character.id }, data: { status: 'WORKING' } })
+    await expect(OutskirtsService.join(worker.user.id)).rejects.toThrow('на смене')
     const p = await player()
     const state = await OutskirtsService.join(p.user.id, 'sock-1')
     expect(state.players.find(w => w.id === p.character.id)?.path[0]).toEqual(MAP.spawn)
     expect(state.nodes).toHaveLength(c.nodes)
     expect(state.mobs).toHaveLength(c.bots)
     expect(state.quota).toEqual({ perDay: c.pickupsPerDay, left: c.pickupsPerDay })
+    expect(state.bag).toEqual([])
     expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.character.id } })).location).toBe('/outskirts')
     // Повторный вход ничего не досыпает.
     const again = await OutskirtsService.state(p.character.id)
@@ -85,22 +102,42 @@ describe('пригород', () => {
     expect(at).toEqual(spot)
   })
 
-  it('находка: только рядом, один раз, в журнал сырья, потом вернётся', async () => {
+  it('находка: только рядом, один раз, в мешок; на склад — только у ворот', async () => {
     const p = await player()
     await OutskirtsService.join(p.user.id)
-    const node: Find = { id: crypto.randomUUID(), kind: 'wood', x: spot.x, y: spot.y, sprite: 42 }
-    const far: Find = { id: crypto.randomUUID(), kind: 'wood', x: 1500, y: 500, sprite: 42 }
+    const node: Find = { id: crypto.randomUUID(), kind: 'wood', x: field.x, y: field.y, sprite: 42 }
+    const far: Find = { id: crypto.randomUUID(), kind: 'wood', x: spot.x, y: spot.y, sprite: 42 }
     await put('nodes', node)
     await put('nodes', far)
+    await place(p, field)
     await expect(OutskirtsService.collect(p.user.id, far.id)).rejects.toThrow('ближе')
     const got = await OutskirtsService.collect(p.user.id, node.id)
     expect(c.finds.wood.loot.map(row => row.code)).toContain(got.code)
     expect(got.left).toBe(c.pickupsPerDay - 1)
+    expect(got.bag).toEqual([{ code: got.code, name: `Сырьё ${got.code}`, amount: got.amount }])
     await expect(OutskirtsService.collect(p.user.id, node.id)).rejects.toThrow('Уже подобрали')
+    expect(await getRedis().zcard('outskirts:respawn')).toBe(1)
+    // Пока не у ворот — на складе пусто.
+    expect(await testPrisma.resourceStack.count({ where: { characterId: p.character.id } })).toBe(0)
+    await expect(OutskirtsService.goHome(p.user.id)).rejects.toThrow('ворота')
+    // Ушёл в меню и вернулся — мешок при нём, стоит там же.
+    await OutskirtsService.leave(p.character.id)
+    const back = await OutskirtsService.join(p.user.id)
+    expect(back.players.find(w => w.id === p.character.id)!.path[0]).toEqual(field)
+    expect(back.bag).toHaveLength(1)
+    // Дошёл до ворот — мешок на склад, с карты ушёл, в следующий раз у въезда.
+    await place(p, spot)
+    const home = await OutskirtsService.goHome(p.user.id)
+    expect(home.total).toBe(got.amount)
     const stacks = await testPrisma.resourceStack.findMany({ where: { characterId: p.character.id } })
     expect(stacks.reduce((sum, row) => sum + row.amount, 0)).toBe(got.amount)
     expect(await testPrisma.resourceLog.count({ where: { characterId: p.character.id, reasonCode: 'OUTSKIRTS' } })).toBe(1)
-    expect(await getRedis().zcard('outskirts:respawn')).toBe(1)
+    expect(await getRedis().hexists('outskirts:players', p.character.id)).toBe(0)
+    await expect(OutskirtsService.goHome(p.user.id)).rejects.toThrow('не в пригороде')
+    const again = await OutskirtsService.join(p.user.id)
+    expect(again.players.find(w => w.id === p.character.id)!.path[0]).toEqual(MAP.spawn)
+    expect(again.bag).toEqual([])
+    expect(again.quota.left).toBe(c.pickupsPerDay - 1)
   })
 
   it('норма в сутки: сверх нормы не поднять, находка остаётся на карте', async () => {
@@ -143,23 +180,26 @@ describe('пригород', () => {
     expect(second.bot.level).toBeGreaterThan(5)
   })
 
-  it('нападение: только рядом, на того, кто на карте; дуэль, оба уходят с карты', async () => {
+  it('нападение: только рядом и не у ворот; дуэль; проигравший отдаёт мешок и уходит в город', async () => {
     const hunter = await player(6)
     const victim = await player(5)
     const baby = await player(2)
     for (const p of [hunter, victim, baby]) await OutskirtsService.join(p.user.id)
     await expect(OutskirtsService.attack(hunter.user.id, hunter.character.id)).rejects.toThrow('На себя')
     // Младше больше чем на attackMaxLevelGap — не по понятиям.
+    await place(hunter, field)
+    await place(baby, field)
     await expect(OutskirtsService.attack(hunter.user.id, baby.character.id)).rejects.toThrow('не по понятиям')
-    // Жертва ушла далеко.
-    await getRedis().hset('outskirts:players', victim.character.id, JSON.stringify({
-      id: victim.character.id, nick: victim.character.nickname, level: 5, path: [{ x: 1500, y: 500 }, { x: 1500, y: 500 }], at: Date.now(), seen: Date.now(),
-    }))
+    // Жертва далеко, у ворот.
+    await place(victim, spot)
     await expect(OutskirtsService.attack(hunter.user.id, victim.character.id)).rejects.toThrow('ближе')
-    // Вернулся к въезду (повторный вход оставил бы его там, где стоял).
-    await getRedis().hdel('outskirts:players', victim.character.id)
-    await getRedis().del(`outskirts:last:${victim.character.id}`)
-    await OutskirtsService.join(victim.user.id)
+    // Оба у ворот — тут не нападают.
+    await place(hunter, spot)
+    await place(victim, spot)
+    await expect(OutskirtsService.attack(hunter.user.id, victim.character.id)).rejects.toThrow('У ворот не нападают')
+    // Оба в поле.
+    await place(hunter, field)
+    await place(victim, { x: field.x + 10, y: field.y })
     // На смене не трогают.
     await testPrisma.character.update({ where: { id: victim.character.id }, data: { status: 'WORKING' } })
     await expect(OutskirtsService.attack(hunter.user.id, victim.character.id)).rejects.toThrow('на смене')
@@ -174,5 +214,22 @@ describe('пригород', () => {
       expect(await getRedis().hexists('outskirts:players', id)).toBe(0)
     }
     expect(await testPrisma.gameNotice.count({ where: { characterId: victim.character.id, text: { contains: 'пригороде' } } })).toBe(1)
+
+    // У жертвы мешок, у охотника свой. Жертва сдаётся — мешок к охотнику.
+    await getRedis().hset(`outskirts:bag:${victim.character.id}`, 'WOOD', 3)
+    await getRedis().hset(`outskirts:bag:${hunter.character.id}`, 'WOOD', 1)
+    await BattleService.submitAction(victim.user.id, result.battleId, { action: 'surrender' })
+    expect(await getRedis().hgetall(`outskirts:bag:${victim.character.id}`)).toEqual({})
+    expect(await getRedis().hgetall(`outskirts:bag:${hunter.character.id}`)).toEqual({ WOOD: '4' })
+    expect(await getRedis().exists(`outskirts:duel:${result.battleId}`)).toBe(0)
+    // Конец боя пересчитал уровень из опыта (у тестовых его нет) — вернём.
+    await testPrisma.character.updateMany({ where: { id: { in: [hunter.character.id, victim.character.id] } }, data: { battleLevel: 5 } })
+    // Проигравший вернулся в город: следующий вход — у въезда; победитель — там, где стоял.
+    const loser = await OutskirtsService.join(victim.user.id)
+    expect(loser.players.find(w => w.id === victim.character.id)!.path[0]).toEqual(MAP.spawn)
+    const winner = await OutskirtsService.join(hunter.user.id)
+    expect(winner.players.find(w => w.id === hunter.character.id)!.path[0]).toEqual(field)
+    expect(winner.bag).toEqual([{ code: 'WOOD', name: 'WOOD', amount: 4 }])
+    expect(await testPrisma.gameNotice.count({ where: { characterId: hunter.character.id, text: { contains: 'в ваш мешок' } } })).toBe(1)
   })
 })
