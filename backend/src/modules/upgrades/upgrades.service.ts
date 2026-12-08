@@ -6,7 +6,6 @@ import { ErrorCode } from '../../shared/errors/error-codes'
 import { EconomyService } from '../economy/economy.service'
 import { ResourcesService } from '../resources/resources.service'
 import { craftProfessionForItem } from '../professions/professions'
-import { upgradePriceBase, type UpgradeBaseTemplate } from './upgrades.price-base'
 import { applyUpgradeModifiers, calcUpgradeCost, calcUpgradeSuccessChance, isUpgradeCompatible, requiredUpgradeResource, type UpgradeKind } from './upgrades.formulas'
 import { BalanceConfig } from '../../config/balance.config'
 import type { Prisma } from '@prisma/client'
@@ -72,7 +71,7 @@ export const UpgradesService = {
     if (item.status === 'BROKEN' || item.status === 'ON_MARKET') throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Item cannot be upgraded', 409)
     if (item.upgradeLevel >= MAX_LEVEL) throw new AppError(ErrorCode.UPG_MAX_LEVEL, 'Maximum upgrade level reached', 400)
     const next = item.upgradeLevel + 1
-    const cost = calcUpgradeCost(await upgradePriceBase(prisma, item.template), next)
+    const cost = calcUpgradeCost(item.template.priceBase, next)
     const craft = await professionLevel(characterId, item.template.type, item.template.craftProfessionCode)
     const chance = calcUpgradeSuccessChance(item.upgradeLevel, craft.level)
     const required = requiredUpgradeResource(item.template.type, next)
@@ -94,13 +93,13 @@ export const UpgradesService = {
   /** Предпросмотр улучшения крафтовой вещи: +upgradePoints очков за ресурсы её рецепта. */
   async previewPoints(
     character: { id: string; money: number },
-    item: { id: string; upgradeLevel: number; extraPoints: number; status: string; template: UpgradeBaseTemplate & { code: string; statBudget: number; upgradeAllowed: boolean; craftProfessionCode: string | null } },
+    item: { id: string; upgradeLevel: number; extraPoints: number; status: string; template: { code: string; type: string; priceBase: number; statBudget: number; upgradeAllowed: boolean; craftProfessionCode: string | null } },
   ) {
     if (!item.template.upgradeAllowed) throw new AppError(ErrorCode.UPG_INVALID_TYPE, 'Эту вещь улучшать нельзя', 400)
     if (item.status === 'BROKEN' || item.status === 'ON_MARKET') throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Item cannot be upgraded', 409)
     if (item.upgradeLevel >= MAX_LEVEL) throw new AppError(ErrorCode.UPG_MAX_LEVEL, 'Maximum upgrade level reached', 400)
     const next = item.upgradeLevel + 1
-    const cost = calcUpgradeCost(await upgradePriceBase(prisma, item.template), next)
+    const cost = calcUpgradeCost(item.template.priceBase, next)
     const craft = await professionLevel(character.id, item.template.type, item.template.craftProfessionCode)
     const chance = calcUpgradeSuccessChance(item.upgradeLevel, craft.level)
     const required = await resourceAvailability(prisma, character.id, await craftUpgradeResources(prisma, item.template.code, next))
@@ -127,7 +126,7 @@ export const UpgradesService = {
         if (item.status === 'BROKEN' || item.status === 'ON_MARKET') throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Item cannot be upgraded', 409)
         if (item.upgradeLevel >= MAX_LEVEL) throw new AppError(ErrorCode.UPG_MAX_LEVEL, 'Maximum upgrade level reached', 400)
         const next = item.upgradeLevel + 1
-        const cost = calcUpgradeCost(await upgradePriceBase(tx, item.template), next)
+        const cost = calcUpgradeCost(item.template.priceBase, next)
         const professionCode = item.template.craftProfessionCode ?? craftProfessionForItem(item.template.type)
         const owned = await tx.characterProfession.findUnique({ where: { characterId_professionCode: { characterId, professionCode } } })
         const chance = calcUpgradeSuccessChance(item.upgradeLevel, owned?.level ?? 0)
@@ -157,7 +156,7 @@ export const UpgradesService = {
       if (item.status === 'BROKEN' || item.status === 'ON_MARKET') throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Item cannot be upgraded', 409)
       if (item.upgradeLevel >= MAX_LEVEL) throw new AppError(ErrorCode.UPG_MAX_LEVEL, 'Maximum upgrade level reached', 400)
       const next = item.upgradeLevel + 1
-      const cost = calcUpgradeCost(await upgradePriceBase(tx, item.template), next)
+      const cost = calcUpgradeCost(item.template.priceBase, next)
       const professionCode = item.template.craftProfessionCode ?? craftProfessionForItem(item.template.type)
       // Только читаем: улучшение не должно выдавать профессию даром — она
       // покупается в Училище. Без профессии шанс считается с нулевого уровня.
