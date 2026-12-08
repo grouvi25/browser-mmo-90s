@@ -521,25 +521,28 @@ export const BalanceConfig = {
     // иначе их можно отобрать; возле ворот нападать нельзя на небольшом участке».
     safeRadius: 220,             // у ворот не нападают: столько px от въезда
     gateRadius: 120,             // кнопка «В город» и сдача мешка: столько px от ворот
+    // Дима 09.12: «подойти и 3 минуты добывать каждый, а не просто подбирать.
+    // И инструмент нужен: кирка для камней, топор для дерева, перчатки для металлолома».
+    mineSec: 180,                // сколько секунд добывать одну находку
     // Что лежит на земле: вид находки (вес — как часто появляется), картинки из
     // декора художника и что из неё выпадает (вес — шанс внутри вида).
     finds: {
-      wood: { name: 'Доски', weight: 40, sprites: [42, 43, 44, 46, 47, 52], loot: [
+      wood: { name: 'Доски', tool: 'tool_outskirts_axe', weight: 40, sprites: [42, 43, 44, 46, 47, 52], loot: [
         { code: 'res_wood', min: 1, max: 2, weight: 60 },
         { code: 'tb_wood', min: 1, max: 1, weight: 40 },
       ] },
-      scrap: { name: 'Железо', weight: 30, sprites: [18, 19, 20], loot: [
+      scrap: { name: 'Железо', tool: 'tool_outskirts_gloves', weight: 30, sprites: [18, 19, 20], loot: [
         { code: 'res_scrap_metal', min: 1, max: 1, weight: 40 },
         { code: 'tb_scrap', min: 1, max: 2, weight: 35 },
         { code: 'res_spare_parts', min: 1, max: 1, weight: 25 },
       ] },
-      stone: { name: 'Камни', weight: 30, sprites: [71, 74, 75, 78, 80, 81, 30, 31], loot: [
+      stone: { name: 'Камни', tool: 'tool_outskirts_pickaxe', weight: 30, sprites: [71, 74, 75, 78, 80, 81, 30, 31], loot: [
         { code: 'tb_iron_ore', min: 1, max: 1, weight: 30 },
         { code: 'tb_copper_ore', min: 1, max: 1, weight: 20 },
         { code: 'tb_coal', min: 1, max: 2, weight: 30 },
         { code: 'tb_sand', min: 1, max: 3, weight: 20 },
       ] },
-    } as Record<string, { name: string; weight: number; sprites: number[]; loot: Array<{ code: string; min: number; max: number; weight: number }> }>,
+    } as Record<string, { name: string; tool: string; weight: number; sprites: number[]; loot: Array<{ code: string; min: number; max: number; weight: number }> }>,
     // Боты (Дима 08.12: «сильные, аналогичные по рейту»). Рисунки Б — работяги,
     // бьются на уровне игрока; В — бандиты, на уровень (ступень ботов) сильнее.
     mobs: {

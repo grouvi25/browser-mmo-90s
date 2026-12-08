@@ -145,6 +145,9 @@ export function locationMenu(pathname: string, search = ''): LocationMenu {
   if (pathname === '/clan-houses' && new URLSearchParams(search).get('brigade') !== 'mine') {
     return { key: 'clans', tabs: [CENTER_TAB] }
   }
+  // Пригород (Дима 09.12: «кнопка центр осталась»): уходят только через ворота
+  // или «Выйти» на самой карте.
+  if (startsWithPath(pathname, '/outskirts')) return { key: 'outskirts', tabs: [] }
   const place = PLACES.find(item => item.match.some(prefix => startsWithPath(pathname, prefix)))
   return { key: place?.key ?? 'other', tabs: [CENTER_TAB, ...(place?.tabs ?? [])] }
 }

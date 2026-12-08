@@ -27,7 +27,7 @@ async function player(level = 5) {
 async function wipe() {
   const redis = getRedis()
   await redis.del('outskirts:players', 'outskirts:nodes', 'outskirts:mobs', 'outskirts:respawn', 'outskirts:refill')
-  for (const pattern of ['outskirts:last:*', 'outskirts:bag:*', 'outskirts:picked:*', 'outskirts:duel:*']) {
+  for (const pattern of ['outskirts:last:*', 'outskirts:bag:*', 'outskirts:picked:*', 'outskirts:duel:*', 'outskirts:mining:*', 'outskirts:claim:*']) {
     const keys = await redis.keys(pattern)
     if (keys.length) await redis.del(...keys)
   }
@@ -41,6 +41,30 @@ async function put(kind: 'nodes' | 'mobs', item: Find | Mob) {
 const spot = { x: MAP.spawn.x + 30, y: MAP.spawn.y }
 /** Подальше от ворот: тут нападать можно. */
 const field = { x: 1500, y: 500 }
+
+/** Инструмент на склад: по одному на каждый вид находки, uses — сколько добыч. */
+async function giveTools(p: { character: { id: string } }, uses = 5) {
+  for (const find of Object.values(c.finds)) {
+    const template = await testPrisma.itemTemplate.upsert({
+      where: { code: find.tool }, update: {},
+      create: { code: find.tool, name: `Инструмент ${find.tool}`, type: 'TOOL', priceBase: 100, weight: 1, usesMax: 30 },
+    })
+    await testPrisma.itemInstance.create({ data: { templateId: template.id, ownerId: p.character.id, durabilityCurrent: 100, durabilityMax: 100, weight: 1, usesLeft: uses, sourceType: 'GOVERNMENT' } })
+  }
+}
+
+/** Добыть целиком: начать и (будто прошло время) забрать. */
+async function mine(userId: string, nodeId: string) {
+  const started = await OutskirtsService.collect(userId, nodeId)
+  if (!('mining' in started)) throw new Error('добыча не началась')
+  for (const k of await getRedis().keys('outskirts:mining:*')) {
+    const row = JSON.parse((await getRedis().get(k))!)
+    if (row.nodeId === nodeId) await getRedis().set(k, JSON.stringify({ ...row, until: Date.now() - 1 }))
+  }
+  const done = await OutskirtsService.collect(userId, nodeId)
+  if (!('code' in done)) throw new Error('добыча не закончилась')
+  return done
+}
 
 /** Поставить игрока в точку (будто дошёл). */
 async function place(p: { character: { id: string; nickname: string } }, at: { x: number; y: number }) {
@@ -111,9 +135,30 @@ describe('пригород', () => {
     await put('nodes', far)
     await place(p, field)
     await expect(OutskirtsService.collect(p.user.id, far.id)).rejects.toThrow('ближе')
-    const got = await OutskirtsService.collect(p.user.id, node.id)
+    // Без инструмента не добыть.
+    await expect(OutskirtsService.collect(p.user.id, node.id)).rejects.toThrow('Нужен инструмент')
+    await giveTools(p, 1)
+    // Начал — находка занята, второй её не возьмёт; пока не прошло время — ещё добывает.
+    const started = await OutskirtsService.collect(p.user.id, node.id)
+    expect('mining' in started && started.mining.until).toBeGreaterThan(Date.now() + (c.mineSec - 5) * 1000)
+    const rival = await player()
+    await giveTools(rival)
+    await place(rival, { x: field.x + 10, y: field.y })
+    await expect(OutskirtsService.collect(rival.user.id, node.id)).rejects.toThrow('уже добывает другой')
+    expect((await OutskirtsService.state(rival.character.id)).nodes.find(n => n.id === node.id)?.busyBy).toBe(p.character.id)
+    expect('mining' in await OutskirtsService.collect(p.user.id, node.id)).toBe(true)
+    // Пошёл — добыча брошена, находка свободна.
+    await OutskirtsService.walk(p.character.id, [field, { x: field.x + 20, y: field.y }])
+    expect(await getRedis().exists(`outskirts:claim:${node.id}`)).toBe(0)
+    await place(p, field)
+    await OutskirtsService.leave(rival.character.id)
+    const got = await mine(p.user.id, node.id)
     expect(c.finds.wood.loot.map(row => row.code)).toContain(got.code)
     expect(got.left).toBe(c.pickupsPerDay - 1)
+    // Инструмент на одну добычу кончился.
+    expect(got.tool.usesLeft).toBe(0)
+    const axe = await testPrisma.itemInstance.findFirstOrThrow({ where: { ownerId: p.character.id, template: { code: c.finds.wood.tool } } })
+    expect(axe.status).toBe('CONSUMED')
     expect(got.bag).toEqual([{ code: got.code, name: `Сырьё ${got.code}`, amount: got.amount }])
     await expect(OutskirtsService.collect(p.user.id, node.id)).rejects.toThrow('Уже подобрали')
     expect(await getRedis().zcard('outskirts:respawn')).toBe(1)
@@ -145,17 +190,32 @@ describe('пригород', () => {
     c.pickupsPerDay = 1
     try {
       const p = await player()
+      await giveTools(p)
       await OutskirtsService.join(p.user.id)
       const a: Find = { id: crypto.randomUUID(), kind: 'stone', x: spot.x, y: spot.y, sprite: 71 }
       const b: Find = { id: crypto.randomUUID(), kind: 'scrap', x: spot.x, y: spot.y + 10, sprite: 18 }
       await put('nodes', a)
       await put('nodes', b)
-      await OutskirtsService.collect(p.user.id, a.id)
+      await mine(p.user.id, a.id)
       await expect(OutskirtsService.collect(p.user.id, b.id)).rejects.toThrow('На сегодня хватит')
       expect(await getRedis().hexists('outskirts:nodes', b.id)).toBe(1)
     } finally {
       c.pickupsPerDay = original
     }
+  })
+
+  it('выйти откуда угодно: мешок пропадает, в следующий раз — у ворот', async () => {
+    const p = await player()
+    await OutskirtsService.join(p.user.id)
+    await place(p, field)
+    await getRedis().hset(`outskirts:bag:${p.character.id}`, 'tb_wood', 2)
+    const out = await OutskirtsService.abandon(p.user.id)
+    expect(out.lost).toEqual([{ code: 'tb_wood', name: 'Сырьё tb_wood', amount: 2 }])
+    expect(await testPrisma.resourceStack.count({ where: { characterId: p.character.id } })).toBe(0)
+    expect(await getRedis().hexists('outskirts:players', p.character.id)).toBe(0)
+    const again = await OutskirtsService.join(p.user.id)
+    expect(again.players.find(w => w.id === p.character.id)!.path[0]).toEqual(MAP.spawn)
+    expect(again.bag).toEqual([])
   })
 
   it('бот: работяга — бот по уровню, бандит — сильнее; бот пропадает с карты, игрок в бою', async () => {

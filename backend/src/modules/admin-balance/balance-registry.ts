@@ -774,6 +774,7 @@ export function balanceRegistry(): BalanceGroup[] {
             p('outskirts.attackMaxLevelGap', B.outskirts.attackMaxLevelGap, 'на сколько уровней младше себя можно напасть'),
             p('outskirts.safeRadius', B.outskirts.safeRadius, 'у ворот не нападают: радиус от въезда, px'),
             p('outskirts.gateRadius', B.outskirts.gateRadius, 'у ворот можно уйти в город и сдать мешок: радиус, px'),
+            p('outskirts.mineSec', B.outskirts.mineSec, 'сколько секунд добывать одну находку'),
             ...Object.entries(B.outskirts.finds).flatMap(([key, find]) => [
               p(`outskirts.finds.${key}.weight`, find.weight, `${find.name}: как часто появляется (вес)`),
               ...find.loot.flatMap((row, i) => [

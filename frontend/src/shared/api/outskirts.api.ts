@@ -2,7 +2,7 @@ import { api } from './client'
 
 export type OutskirtsPoint = { x: number; y: number }
 export type OutskirtsWalker = { id: string; nick: string; level: number; path: OutskirtsPoint[]; at: number }
-export type OutskirtsNode = { id: string; kind: string; x: number; y: number; sprite: number; name: string }
+export type OutskirtsNode = { id: string; kind: string; x: number; y: number; sprite: number; name: string; busyBy?: string | null }
 export type OutskirtsMob = { id: string; kind: string; x: number; y: number; name: string; stronger: boolean }
 export type OutskirtsState = {
   now: number
@@ -16,14 +16,25 @@ export type OutskirtsState = {
   /** Ворота: у них кнопка «В город», в safeRadius не нападают. */
   gate: { x: number; y: number; radius: number; safeRadius: number }
   bag: OutskirtsBagItem[]
+  /** Сколько секунд добывать одну находку. */
+  mineSec: number
+  mining: OutskirtsMining | null
+  /** Инструмент под каждую находку и сколько добыч им осталось. */
+  tools: OutskirtsTool[]
 }
+export type OutskirtsMining = { nodeId: string; until: number }
+export type OutskirtsTool = { kind: string; find: string; code: string; name: string; usesLeft: number }
 export type OutskirtsBagItem = { code: string; name: string; amount: number }
-export type OutskirtsFound = { nodeId: string; code: string; name: string; amount: number; left: number; bag: OutskirtsBagItem[] }
+export type OutskirtsFound = { nodeId: string; code: string; name: string; amount: number; left: number; bag: OutskirtsBagItem[]; tool: { name: string; usesLeft: number } }
+/** Добыча: либо началась / ещё идёт, либо готова. */
+export type OutskirtsCollect = { mining: OutskirtsMining; now: number } | OutskirtsFound
 
 /** Пригород (Дима 08.12): ходьба — через сокет, подобрать и подраться — здесь. */
 export const outskirtsApi = {
   state: () => api.get<OutskirtsState>('/api/outskirts'),
-  collect: (nodeId: string) => api.post<OutskirtsFound>('/api/outskirts/collect', { nodeId }),
+  collect: (nodeId: string) => api.post<OutskirtsCollect>('/api/outskirts/collect', { nodeId }),
+  /** Выйти откуда угодно: мешок пропадает. */
+  abandon: () => api.post<{ lost: OutskirtsBagItem[] }>('/api/outskirts/abandon'),
   fight: (mobId: string) => api.post<{ battleId: string; bot: { code: string; name: string; level: number } }>('/api/outskirts/fight', { mobId }),
   /** У ворот: мешок на склад и в город. */
   home: () => api.post<{ stored: OutskirtsBagItem[]; total: number }>('/api/outskirts/home'),

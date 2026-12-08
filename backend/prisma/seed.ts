@@ -9,6 +9,7 @@ import { seedEconomyTable } from './seed-economy-table'
 import { seedJewelry } from './jewelry-table'
 import { retireGearRecipes } from './craft-lineup'
 import { seedAmbushShield } from './ambush-shield'
+import { seedOutskirtsTools } from './outskirts-tools'
 
 const prisma = new PrismaClient()
 
@@ -477,6 +478,7 @@ async function main() {
   await seedJewelry(prisma)
   // Охранная грамота (Дима 30.11): 3 часа без нападений, госмагазин 300 ₽.
   await seedAmbushShield(prisma)
+  await seedOutskirtsTools(prisma)
 
   // ── Территории Этапа 4 ───────────────────────────────────────
   // Сеются ПОСЛЕ объектов: связь идёт от объекта к району через

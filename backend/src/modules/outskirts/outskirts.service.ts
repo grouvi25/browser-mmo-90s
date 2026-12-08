@@ -39,7 +39,15 @@ const KEY = {
   lock: 'outskirts:refill',
   /** Сколько поднял за московские сутки. */
   picked: (id: string, day: string) => `outskirts:picked:${id}:${day}`,
+  /** Что игрок сейчас добывает: { nodeId, until }. */
+  mining: (id: string) => `outskirts:mining:${id}`,
+  /** Кто добывает находку: двое одну и ту же не добывают. */
+  claim: (nodeId: string) => `outskirts:claim:${nodeId}`,
 }
+/** Запас на сеть: клиент может спросить «готово?» чуть раньше сервера. */
+const MINE_SLACK_MS = 1500
+
+type Mining = { nodeId: string; until: number }
 /** Игрок без пульса дольше этого считается ушедшим (закрыл вкладку без прощания). */
 export const STALE_MS = 90_000
 const MAX_POINTS = 80
@@ -213,8 +221,34 @@ async function pickedToday(characterId: string) {
   return Number(await getRedis().get(KEY.picked(characterId, mskDay())) ?? 0)
 }
 
+async function miningOf(characterId: string): Promise<Mining | null> {
+  const raw = await getRedis().get(KEY.mining(characterId))
+  if (!raw) return null
+  try { return JSON.parse(raw) as Mining } catch { return null }
+}
+
+/** Бросил добычу (ушёл, ввязался в бой, вышел): находка свободна для других. */
+async function stopMining(characterId: string) {
+  const redis = getRedis()
+  const mining = await miningOf(characterId)
+  if (!mining) return
+  await redis.del(KEY.mining(characterId))
+  await redis.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, KEY.claim(mining.nodeId), characterId)
+  publish(OUTSKIRTS_ROOM, 'outskirts:mining', { id: mining.nodeId, by: null })
+}
+
+/** Целый инструмент со склада под эту находку, самый потрёпанный — первым. */
+async function toolFor(characterId: string, code: string) {
+  return prisma.itemInstance.findFirst({
+    where: { ownerId: characterId, status: 'NORMAL', usesLeft: { gt: 0 }, template: { code } },
+    orderBy: { usesLeft: 'asc' },
+    select: { id: true, usesLeft: true, template: { select: { name: true } } },
+  })
+}
+
 async function leaveMap(characterId: string, w?: Walker | null) {
   const redis = getRedis()
+  await stopMining(characterId)
   const before = w ?? await walker(characterId)
   if (before) await rememberSpot(characterId, walkerAt(before))
   if (await redis.hdel(KEY.players, characterId)) publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: characterId })
@@ -242,14 +276,24 @@ export const OutskirtsService = {
   async state(characterId: string) {
     await refill()
     const redis = getRedis()
-    const [players, nodes, mobs, picked, bag] = await Promise.all([
+    const [players, nodes, mobs, picked, bag, mining] = await Promise.all([
       walkers(),
       redis.hgetall(KEY.nodes),
       redis.hgetall(KEY.mobs),
       pickedToday(characterId),
       bagOf(characterId),
+      miningOf(characterId),
     ])
     const c = C()
+    const finds = parse<Find>(nodes)
+    const claims = finds.length ? await redis.mget(...finds.map(n => KEY.claim(n.id))) : []
+    const toolCodes = [...new Set(Object.values(c.finds).map(f => f.tool))]
+    const owned = await prisma.itemInstance.groupBy({
+      by: ['templateId'],
+      where: { ownerId: characterId, status: 'NORMAL', usesLeft: { gt: 0 }, template: { code: { in: toolCodes } } },
+      _sum: { usesLeft: true },
+    })
+    const templates = await prisma.itemTemplate.findMany({ where: { code: { in: toolCodes } }, select: { id: true, code: true, name: true } })
     return {
       now: Date.now(),
       speed: c.speed,
@@ -257,10 +301,17 @@ export const OutskirtsService = {
       gate: { ...gatePoint(), radius: c.gateRadius, safeRadius: c.safeRadius },
       me: characterId,
       players: players.map(publicWalker),
-      nodes: parse<Find>(nodes).map(n => ({ ...n, name: c.finds[n.kind]?.name ?? n.kind })),
+      nodes: finds.map((n, i) => ({ ...n, name: c.finds[n.kind]?.name ?? n.kind, busyBy: claims[i] ?? null })),
       mobs: parse<Mob>(mobs).map(m => ({ ...m, name: c.mobs[m.kind]?.name ?? m.kind, stronger: !!c.mobs[m.kind]?.stronger })),
       quota: { perDay: c.pickupsPerDay, left: Math.max(0, c.pickupsPerDay - picked) },
       bag: await bagView(bag),
+      mineSec: c.mineSec,
+      mining,
+      /** Инструмент под каждую находку: сколько добыч осталось на складе. */
+      tools: Object.entries(c.finds).map(([kind, find]) => {
+        const t = templates.find(row => row.code === find.tool)
+        return { kind, find: find.name, code: find.tool, name: t?.name ?? find.tool, usesLeft: owned.find(row => row.templateId === t?.id)?._sum.usesLeft ?? 0 }
+      }),
     }
   },
 
@@ -294,6 +345,13 @@ export const OutskirtsService = {
     const why = pathRefusal(path, from)
     if (why) refuse(why)
     const points = (path as Path).map(p => ({ x: Math.round(p.x), y: Math.round(p.y) }))
+    // Ушёл от находки — добыча брошена. Шаг на месте или к ней же её не сбивает.
+    const mining = await miningOf(characterId)
+    if (mining) {
+      const raw = await getRedis().hget(KEY.nodes, mining.nodeId)
+      const node = raw ? JSON.parse(raw) as Find : null
+      if (!node || !near(points[points.length - 1], node)) await stopMining(characterId)
+    }
     const next: Walker = { ...w!, path: points, at: now, seen: now, sid: sid ?? w!.sid }
     await getRedis().hset(KEY.players, characterId, JSON.stringify(next))
     publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(next))
@@ -316,26 +374,66 @@ export const OutskirtsService = {
     await leaveMap(characterId, w)
   },
 
-  /** Поднять находку в мешок: надо стоять рядом, и норма на сутки не выбрана. */
+  /**
+   * Добыча (Дима 09.12): первый вызов начинает — надо стоять рядом, иметь
+   * инструмент и не выбрать норму; находку занимаем, чтобы двое её не
+   * добывали. Повторный вызов через mineSec забирает добычу в мешок и тратит
+   * одно использование инструмента. Ушёл с места — добыча брошена.
+   */
   async collect(userId: string, nodeId: string) {
     const character = await me(userId)
-    const w = await walker(character.id)
+    const now = Date.now()
+    const w = await walker(character.id, now)
     if (!w) refuse('Вы не в пригороде')
     const redis = getRedis()
     const raw = await redis.hget(KEY.nodes, nodeId)
     if (!raw) refuse('Уже подобрали')
     const node = JSON.parse(raw!) as Find
-    if (!near(walkerAt(w!), node)) refuse('Подойдите ближе')
+    if (!near(walkerAt(w!, now), node)) refuse('Подойдите ближе')
     const find = C().finds[node.kind]
     if (!find) refuse('Это уже не поднять')
     const dayKey = KEY.picked(character.id, mskDay())
     if (Number(await redis.get(dayKey) ?? 0) >= C().pickupsPerDay) refuse('На сегодня хватит: руки больше не унесут. Приходите завтра')
+    const tool = await toolFor(character.id, find!.tool)
+    if (!tool) {
+      const template = await prisma.itemTemplate.findUnique({ where: { code: find!.tool }, select: { name: true } })
+      refuse(`Нужен инструмент: ${template?.name ?? find!.tool}. Продаётся в Гос магазине`)
+    }
+
+    const mining = await miningOf(character.id)
+    if (mining?.nodeId !== nodeId) {
+      // Начать: бросить прежнюю добычу и занять эту находку.
+      if (mining) await stopMining(character.id)
+      const until = now + C().mineSec * 1000
+      if (await redis.set(KEY.claim(nodeId), character.id, 'EX', C().mineSec + 120, 'NX') !== 'OK') refuse('Это уже добывает другой')
+      await redis.set(KEY.mining(character.id), JSON.stringify({ nodeId, until }), 'EX', C().mineSec + 120)
+      publish(OUTSKIRTS_ROOM, 'outskirts:mining', { id: nodeId, by: character.id })
+      return { mining: { nodeId, until }, now }
+    }
+    if (now < mining.until - MINE_SLACK_MS) return { mining, now }
+
+    // Готово: забрать.
+    if (await redis.get(KEY.claim(nodeId)) !== character.id) refuse('Это уже добывает другой')
     const [, row] = pickWeighted(Object.fromEntries(find!.loot.map(r => [r.code, r])))
     const template = await prisma.resourceTemplate.findUnique({ where: { code: row.code }, select: { name: true } })
     if (!template) refuse('Это уже не поднять')
-    // Кто первый удалил находку из Redis, тот и поднял.
     if (!await redis.hdel(KEY.nodes, nodeId)) refuse('Уже подобрали')
-    const used = await redis.incr(dayKey)
+    await redis.del(KEY.mining(character.id), KEY.claim(nodeId))
+    let toolLeft: number
+    try {
+      toolLeft = await withTransaction(async tx => {
+        const used = await tx.itemInstance.updateMany({ where: { id: tool!.id, status: 'NORMAL', usesLeft: { gt: 0 } }, data: { usesLeft: { decrement: 1 } } })
+        if (!used.count) refuse('Инструмент сломался')
+        const left = (tool!.usesLeft ?? 1) - 1
+        if (left <= 0) await tx.itemInstance.update({ where: { id: tool!.id }, data: { status: 'CONSUMED' } })
+        await tx.itemLog.create({ data: { itemId: tool!.id, characterId: character.id, actionCode: 'TOOL_USE', details: { outskirts: node.kind, usesLeft: left } } })
+        return left
+      })
+    } catch (error) {
+      await redis.hset(KEY.nodes, nodeId, raw!)
+      throw error
+    }
+    const usedToday = await redis.incr(dayKey)
     await redis.expire(dayKey, 2 * 86_400)
     const amount = between(row.min, row.max) || 1
     await addToBag(character.id, { [row.code]: amount })
@@ -343,9 +441,21 @@ export const OutskirtsService = {
     publish(OUTSKIRTS_ROOM, 'outskirts:taken', { id: nodeId, by: character.id })
     return {
       nodeId, code: row.code, name: template!.name, amount,
-      left: Math.max(0, C().pickupsPerDay - used),
+      left: Math.max(0, C().pickupsPerDay - usedToday),
       bag: await bagView(await bagOf(character.id)),
+      tool: { name: tool!.template.name, usesLeft: toolLeft! },
     }
+  },
+
+  /** Выйти откуда угодно (Дима 09.12): мешок пропадает, в следующий раз — у ворот. */
+  async abandon(userId: string) {
+    const character = await me(userId)
+    const lost = await takeBag(character.id)
+    await stopMining(character.id)
+    if (await getRedis().hdel(KEY.players, character.id)) publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: character.id })
+    await forgetSpot(character.id)
+    if (bagSize(lost)) audit('outskirts.abandon', { characterId: character.id, lost })
+    return { lost: await bagView(lost) }
   },
 
   /**
@@ -357,6 +467,7 @@ export const OutskirtsService = {
     const w = await walker(character.id)
     if (!w) refuse('Вы не в пригороде')
     if (!nearGate(walkerAt(w!))) refuse('В город — через ворота: подойдите к ним')
+    await stopMining(character.id)
     const bag = await takeBag(character.id)
     const codes = Object.keys(bag)
     try {

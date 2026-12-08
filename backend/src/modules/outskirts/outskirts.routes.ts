@@ -30,6 +30,10 @@ export async function outskirtsRoutes(fastify: FastifyInstance) {
     return reply.send(await OutskirtsService.attack(req.authUser.userId, id(req.body?.characterId)))
   })
 
+  fastify.post('/abandon', { preHandler: authenticate }, async (req, reply) => {
+    return reply.send(await OutskirtsService.abandon(req.authUser.userId))
+  })
+
   fastify.post('/home', { preHandler: authenticate }, async (req, reply) => {
     return reply.send(await OutskirtsService.goHome(req.authUser.userId))
   })

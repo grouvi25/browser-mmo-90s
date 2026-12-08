@@ -9,6 +9,10 @@
 // воротам и нажал «В город» (Дима 08.12): до этого мешок можно отобрать
 // нападением. У ворот тихий пятачок, там не нападают.
 //
+// Находку добывают (Дима 09.12): подойти, 3 минуты стоять рядом, нужен свой
+// инструмент — топор, кирка или рукавицы. Пошёл — добыча брошена. «Выйти» —
+// откуда угодно, но мешок пропадает.
+//
 // Карта рисуется на canvas: 121 предмет декора, находки, боты и игроки
 // сортируются по глубине (ниже на экране — ближе), лежащее на земле
 // рисуется под всеми.
@@ -18,7 +22,8 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import type { Socket } from 'socket.io-client'
 import { holdSocket, onChatConnect } from '../../shared/lib/chat-socket'
-import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMob, type OutskirtsNode, type OutskirtsState, type OutskirtsWalker } from '../../shared/api/outskirts.api'
+import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMining, type OutskirtsMob, type OutskirtsNode, type OutskirtsState, type OutskirtsTool, type OutskirtsWalker } from '../../shared/api/outskirts.api'
+import { OutskirtsSatchel } from './outskirts-satchel'
 import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { MAP, exitAt, findPath, positionAlong, trimEnd, type Point } from './outskirts-geo'
 import ground from './assets/ground.webp'
@@ -83,6 +88,8 @@ function gateDistance(p: Point) {
 }
 
 const samePath = (a: Point[], b: Point[]) => a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) <= 2 && Math.abs(p.y - b[i].y) <= 2)
+const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
+const bagCount = (bag: OutskirtsBagItem[]) => bag.reduce((sum, item) => sum + item.amount, 0)
 const bagText = (bag: OutskirtsBagItem[]) => bag.map(item => `${item.name}${item.amount > 1 ? ` ×${item.amount}` : ''}`).join(', ')
 
 export function OutskirtsPage() {
@@ -100,6 +107,11 @@ export function OutskirtsPage() {
     bestRtt: Infinity,
     gate: { x: MAP.spawn.x, y: MAP.spawn.y, radius: 120, safeRadius: 220 },
     atGate: false,
+    mining: null as OutskirtsMining | null,
+    mineSec: 180,
+    tools: [] as OutskirtsTool[],
+    /** Последнее показанное «осталось секунд» добычи: обновляем экран раз в секунду. */
+    mineShown: -1,
     walkers: new Map<string, OutskirtsWalker>(),
     facing: new Map<string, number>(),
     nodes: new Map<string, OutskirtsNode>(),
@@ -117,6 +129,9 @@ export function OutskirtsPage() {
   const [bag, setBag] = useState<OutskirtsBagItem[]>([])
   const [atGate, setAtGate] = useState(false)
   const [leaving, setLeaving] = useState(false)
+  const [tools, setTools] = useState<OutskirtsTool[]>([])
+  const [mineLeft, setMineLeft] = useState<{ name: string; sec: number; total: number } | null>(null)
+  const [satchel, setSatchel] = useState(false)
   const [hoverLabel, setHoverLabel] = useState('')
 
   const say = useCallback((text: string, tone: 'ok' | 'bad' = 'ok') => setNote({ text, tone }), [])
@@ -152,6 +167,12 @@ export function OutskirtsPage() {
     w.nodes = new Map(state.nodes.map(n => [n.id, n]))
     w.mobs = new Map(state.mobs.map(m => [m.id, m]))
     w.pending = null
+    w.mining = state.mining
+    w.mineSec = state.mineSec
+    w.tools = state.tools
+    w.mineShown = -1
+    if (!state.mining) setMineLeft(null)
+    setTools(state.tools)
     setQuota(state.quota)
     setBag(state.bag)
     setOnline(state.players.length)
@@ -201,6 +222,10 @@ export function OutskirtsPage() {
     const onTaken = ({ id }: { id: string }) => { w.nodes.delete(id) }
     const onMob = (mob: OutskirtsMob) => { w.mobs.set(mob.id, mob) }
     const onMobGone = ({ id }: { id: string }) => { w.mobs.delete(id) }
+    const onMining = ({ id, by }: { id: string; by: string | null }) => {
+      const node = w.nodes.get(id)
+      if (node) w.nodes.set(id, { ...node, busyBy: by })
+    }
     const onAttacked = ({ battleId, by }: { battleId: string; by: string }) => {
       w.busy = true
       void qc.invalidateQueries({ queryKey: ['character', 'me'] })
@@ -213,6 +238,7 @@ export function OutskirtsPage() {
     sock.on('outskirts:taken', onTaken)
     sock.on('outskirts:mob', onMob)
     sock.on('outskirts:mob-gone', onMobGone)
+    sock.on('outskirts:mining', onMining)
     sock.on('outskirts:attacked', onAttacked)
     const offConnect = onChatConnect(join)
     if (sock.connected) join()
@@ -227,6 +253,7 @@ export function OutskirtsPage() {
       sock.off('outskirts:taken', onTaken)
       sock.off('outskirts:mob', onMob)
       sock.off('outskirts:mob-gone', onMobGone)
+      sock.off('outskirts:mining', onMining)
       sock.off('outskirts:attacked', onAttacked)
       sock.emit('outskirts:leave')
       release()
@@ -247,6 +274,10 @@ export function OutskirtsPage() {
     if (path.length < 2) path = [here, here]
     const next = { ...me, path, at: serverNow() }
     w.walkers.set(w.me, next)
+    // Ушёл от находки — добыча брошена (сервер её тоже снимет).
+    const mined = w.mining && w.nodes.get(w.mining.nodeId)
+    const end = path[path.length - 1]
+    if (w.mining && (!mined || Math.hypot(end.x - mined.x, end.y - mined.y) > w.reach + 40)) { w.mining = null; w.mineShown = -1; setMineLeft(null) }
     sock.emit('outskirts:walk', path, (ack: { ok: boolean; error?: string; walker?: OutskirtsWalker }) => {
       if (ack.ok && ack.walker) {
         // Сервер принял тот же путь — оставляем свой отсчёт, без рывка.
@@ -280,11 +311,13 @@ export function OutskirtsPage() {
     w.busy = true
     try {
       if (target.type === 'node') {
-        const found = await outskirtsApi.collect(target.id)
-        w.nodes.delete(target.id)
-        setQuota(q => q ? { ...q, left: found.left } : q)
-        setBag(found.bag)
-        say(`В мешок: ${found.name}${found.amount > 1 ? ` ×${found.amount}` : ''}`)
+        const result = await outskirtsApi.collect(target.id)
+        if ('mining' in result) {
+          w.mining = result.mining
+          w.mineShown = -1
+        } else {
+          finished(result)
+        }
         w.busy = false
         return
       }
@@ -308,11 +341,64 @@ export function OutskirtsPage() {
         navigate(`/battle/${result.battleId}`)
       }
     } catch (err) {
-      say(errorText(err), 'bad')
-      if (target.type === 'node') w.nodes.delete(target.id)
+      const text = errorText(err)
+      say(text, 'bad')
+      // Находку убираем с экрана, только если её правда больше нет.
+      if (target.type === 'node' && /подобрали|не поднять/.test(text)) w.nodes.delete(target.id)
       w.busy = false
     }
-  }, [navigate, qc, say])
+  }, [navigate, qc, say]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Добыча готова: в мешок. */
+  const finished = (found: Extract<Awaited<ReturnType<typeof outskirtsApi.collect>>, { code: string }>) => {
+    const w = world.current
+    w.nodes.delete(found.nodeId)
+    w.mining = null
+    w.mineShown = -1
+    setMineLeft(null)
+    setQuota(q => q ? { ...q, left: found.left } : q)
+    setBag(found.bag)
+    setTools(list => list.map(t => t.name === found.tool.name ? { ...t, usesLeft: Math.max(0, t.usesLeft - 1) } : t))
+    say(`В мешок: ${found.name}${found.amount > 1 ? ` ×${found.amount}` : ''}${found.tool.usesLeft <= 0 ? `. ${found.tool.name}: сломался` : ''}`)
+  }
+
+  /** Время вышло — забрать добытое. */
+  const finishMining = useCallback(async () => {
+    const w = world.current
+    const mining = w.mining
+    if (!mining || w.busy) return
+    w.busy = true
+    try {
+      const result = await outskirtsApi.collect(mining.nodeId)
+      if ('mining' in result) w.mining = result.mining
+      else finished(result)
+    } catch (err) {
+      say(errorText(err), 'bad')
+      w.mining = null
+      w.mineShown = -1
+      setMineLeft(null)
+    } finally {
+      w.busy = false
+    }
+  }, [say]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Выйти откуда угодно: мешок пропадает. */
+  const abandon = useCallback(async () => {
+    const w = world.current
+    if (w.busy) return
+    if (bag.length && !await askConfirm(`Выйти не через ворота? Всё из мешка пропадёт: ${bagText(bag)}.`)) return
+    w.busy = true
+    w.pending = null
+    setLeaving(true)
+    try {
+      await outskirtsApi.abandon()
+      navigate('/')
+    } catch (err) {
+      say(errorText(err), 'bad')
+      w.busy = false
+      setLeaving(false)
+    }
+  }, [bag, navigate, say])
 
   /** У ворот: мешок на склад и в город. */
   const goHome = useCallback(async () => {
@@ -392,7 +478,14 @@ export function OutskirtsPage() {
     w.hover = hit
     event.currentTarget.style.cursor = hit ? 'pointer' : exitAt(p) ? 'alias' : 'default'
     let label = ''
-    if (hit?.type === 'node') label = `${w.nodes.get(hit.id)?.name ?? ''}: подобрать`
+    if (hit?.type === 'node') {
+      const node = w.nodes.get(hit.id)
+      const tool = node && w.tools.find(t => t.kind === node.kind)
+      label = !node ? ''
+        : node.busyBy && node.busyBy !== w.me ? `${node.name}: уже добывают`
+        : tool && tool.usesLeft <= 0 ? `${node.name}: нужен ${tool.name.toLowerCase()} (Гос магазин)`
+        : `${node.name}: добывать ${Math.round(w.mineSec / 60)} мин`
+    }
     else if (hit?.type === 'mob') { const m = w.mobs.get(hit.id); label = m ? `${m.name}${m.stronger ? ' (сильнее вас)' : ''}: подраться` : '' }
     else if (hit?.type === 'player') {
       const pl = w.walkers.get(hit.id)
@@ -480,8 +573,9 @@ export function OutskirtsPage() {
         if (!d) continue
         const img = image(decorSrc(d.file))
         const lit = w.hover?.type === 'node' && w.hover.id === node.id
+        const taken = !!node.busyBy && node.busyBy !== w.me
         items.push({ y: node.y, draw: () => {
-          ctx.fillStyle = `rgba(255, 226, 120, ${lit ? 0.6 : pulse})`
+          ctx.fillStyle = taken ? 'rgba(200, 200, 200, .22)' : `rgba(255, 226, 120, ${lit ? 0.6 : pulse})`
           ctx.beginPath()
           ctx.ellipse(node.x, node.y - d.h * 0.35, d.w / 2 + 10, d.h * 0.45 + 8, 0, 0, Math.PI * 2)
           ctx.fill()
@@ -544,6 +638,25 @@ export function OutskirtsPage() {
         ctx.fillText(label.text, sx, sy)
       }
 
+      // Добыча: полоска над собой, раз в секунду — счётчик на экране.
+      if (w.mining && myPos) {
+        const total = w.mineSec * 1000
+        const left = Math.max(0, w.mining.until - serverNow())
+        const sx = (myPos.at.x - vx) * zoom, sy = (myPos.at.y - vy) * zoom - 100 * zoom
+        const bw = 56
+        ctx.fillStyle = 'rgba(20, 16, 10, .8)'
+        ctx.fillRect(sx - bw / 2 - 1, sy - 1, bw + 2, 7)
+        ctx.fillStyle = '#e8c35a'
+        ctx.fillRect(sx - bw / 2, sy, bw * (1 - left / total), 5)
+        const sec = Math.ceil(left / 1000)
+        if (sec !== w.mineShown) {
+          w.mineShown = sec
+          const node = w.nodes.get(w.mining.nodeId)
+          setMineLeft({ name: node?.name ?? '', sec, total: w.mineSec })
+        }
+        if (left <= 0 && !w.busy) void finishMining()
+      }
+
       // У ворот — показать «В город».
       const nowAtGate = !!myPos && !myPos.moving && gateDistance(myPos.at) <= w.gate.radius + GATE_SLACK / 2
       if (nowAtGate !== w.atGate) { w.atGate = nowAtGate; setAtGate(nowAtGate) }
@@ -566,7 +679,7 @@ export function OutskirtsPage() {
     }
     frame = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(frame)
-  }, [status, act, targetPoint, walkTo, whereIs])
+  }, [status, act, finishMining, targetPoint, walkTo, whereIs])
 
   if (status === 'error') {
     return (
@@ -584,8 +697,10 @@ export function OutskirtsPage() {
       <div className="outskirts-hud">
         <h1 className="outskirts-hud__title">Пригород</h1>
         {quota && <span>Находок сегодня: {quota.left} из {quota.perDay}</span>}
-        <span>В мешке: {bag.length ? bagText(bag) : 'пусто'}</span>
         <span>Здесь сейчас: {online}</span>
+        <button type="button" className="outskirts-btn" aria-expanded={satchel} onClick={() => setSatchel(open => !open)}>
+          Сумка · {bagCount(bag)}
+        </button>
         {/* Дима 08.12: выход только у ворот — там и появляется кнопка. */}
         <button
           type="button"
@@ -597,6 +712,7 @@ export function OutskirtsPage() {
         >
           {leaving ? 'Идём в город…' : 'В город'}
         </button>
+        <button type="button" className="outskirts-btn" onClick={() => void abandon()} disabled={leaving}>Выйти</button>
       </div>
       <div className="outskirts-map" ref={box}>
         <canvas
@@ -607,6 +723,8 @@ export function OutskirtsPage() {
           onMouseMove={handleMove}
           onMouseLeave={() => { world.current.hover = null; setHoverLabel('') }}
         />
+        {satchel && <OutskirtsSatchel bag={bag} tools={tools} onClose={() => setSatchel(false)} />}
+        {mineLeft && <div className="outskirts-mining" role="status">Добываете{mineLeft.name ? `: ${mineLeft.name}` : ''} · {clock(mineLeft.sec)}</div>}
         {hoverLabel && <div className="outskirts-hint">{hoverLabel}</div>}
         {note && <div className={`outskirts-note is-${note.tone}`} role="status">{note.text}</div>}
         {status === 'loading' && <div className="outskirts-loading">Идём за город…</div>}
