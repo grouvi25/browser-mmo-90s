@@ -1,4 +1,4 @@
-import { mainToolOf } from '../work/tool-substitutes'
+import { isFieldTool, mainToolOf } from '../work/tool-substitutes'
 import { prisma } from '../../shared/db/prisma'
 import type { ItemTemplate, GovernmentShopItem } from '@prisma/client'
 import { AppError } from '../../shared/errors/app-error'
@@ -50,7 +50,8 @@ export const GovernmentShopService = {
       const main = mainToolOf(item.template.code)
       const own = recipes.filter(recipe => recipe.requiredToolCode === main).map(recipe => recipe.requiredProfessionCode)
       // Инструмент под свои рецепты (лицензия, набор) на общее оборудование не берётся — и не подписывается им.
-      const codes = new Set<string>(own.length || main !== item.template.code ? own : [
+      // Инструмент пригорода — для добычи, не для смен (Дима 09.12).
+      const codes = new Set<string>(isFieldTool(item.template.code) ? [] : own.length || main !== item.template.code ? own : [
         ...objects.filter(object => (object.equipment?.requiredToolTier ?? 1) <= tier).map(object => object.requiredProfessionCode),
       ])
       const fits = [...codes]

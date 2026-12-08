@@ -16,8 +16,15 @@ export const toolFamily = (code: string): string[] => [code, ...(TOOL_SUBSTITUTE
 export const mainToolOf = (code: string): string =>
   Object.entries(TOOL_SUBSTITUTES).find(([, subs]) => subs.includes(code))?.[0] ?? code
 
-/** Все заменители: это особые инструменты под рецепты, не общего назначения. */
-export const substituteCodes = (): string[] => Object.values(TOOL_SUBSTITUTES).flat()
+/**
+ * Инструменты пригорода (топор, кирка, рукавицы, Дима 09.12): ими добывают находки,
+ * на сменах они не годятся, хотя уровень у них 1 (база требует уровень больше нуля).
+ */
+export const FIELD_TOOLS: readonly string[] = ['tool_outskirts_axe', 'tool_outskirts_pickaxe', 'tool_outskirts_gloves']
+export const isFieldTool = (code: string): boolean => FIELD_TOOLS.includes(code)
+
+/** Заменители и инструменты пригорода: особые, не общего назначения. */
+export const substituteCodes = (): string[] => [...Object.values(TOOL_SUBSTITUTES).flat(), ...FIELD_TOOLS]
 
 type Db = Pick<PrismaClient, 'productionRecipe'> | Pick<Prisma.TransactionClient, 'productionRecipe'>
 

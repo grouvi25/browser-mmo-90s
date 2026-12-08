@@ -12,6 +12,8 @@ import { BattleService } from '../../modules/battles/battles.service'
 import { ChatRedis, getRedis } from '../../shared/db/redis'
 import { cleanDatabase, testPrisma, uid } from './helpers'
 import { seedOutskirtsTools } from '../../../prisma/outskirts-tools'
+import { FIELD_TOOLS } from '../../modules/work/tool-substitutes'
+import { GovernmentShopService } from '../../modules/government-shop/government-shop.service'
 
 const c = BalanceConfig.outskirts
 
@@ -193,11 +195,15 @@ describe('пригород', () => {
     const tools = await testPrisma.itemTemplate.findMany({ where: { code: { in: codes } }, include: { shopEntries: true } })
     expect(tools).toHaveLength(3)
     for (const tool of tools) {
-      // Дымовой тест выкатки требует числа (09.12 выкатка откатилась на null).
-      expect(tool.toolTier).toBe(0)
+      // Дымовой тест выкатки требует числа (09.12 выкатка откатилась на null), база — больше нуля.
+      expect(tool.toolTier).toBe(1)
       expect(tool.usesMax).toBeGreaterThan(0)
       expect(tool.shopEntries).toHaveLength(1)
     }
+    // На смены не годятся: в списке особых и без подписи профессий в магазине.
+    expect([...codes].sort()).toEqual([...FIELD_TOOLS].sort())
+    const shop = await GovernmentShopService.listItems()
+    for (const code of codes) expect(shop.find(item => item.template.code === code)?.fits).toEqual([])
   })
 
   it('норма в сутки: сверх нормы не поднять, находка остаётся на карте', async () => {

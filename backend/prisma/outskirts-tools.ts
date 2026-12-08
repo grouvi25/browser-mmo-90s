@@ -18,11 +18,11 @@ export async function seedOutskirtsTools(prisma: PrismaClient) {
     const saved = await prisma.itemTemplate.upsert({
       where: { code: tool.code },
       // Название и описание держим своими; цену и запас меняет админка.
-      // Уровень 0: смены требуют от 1, поэтому на работу топор не возьмут, а госмагазину нужно число.
-      update: { name: tool.name, description: tool.description, type: 'TOOL', toolTier: 0 },
+      // Уровень 1 (база требует больше нуля); на смены их не берут — FIELD_TOOLS в tool-substitutes.ts.
+      update: { name: tool.name, description: tool.description, type: 'TOOL', toolTier: 1 },
       create: {
         code: tool.code, name: tool.name, description: tool.description, type: 'TOOL', sourceType: 'GOVERNMENT',
-        isEquippable: false, isSellable: true, priceBase: tool.priceBase, weight: tool.weight, durabilityMax: 100, usesMax: USES, toolTier: 0,
+        isEquippable: false, isSellable: true, priceBase: tool.priceBase, weight: tool.weight, durabilityMax: 100, usesMax: USES, toolTier: 1,
       },
     })
     await prisma.governmentShopItem.upsert({ where: { templateId: saved.id }, update: {}, create: { templateId: saved.id } })
