@@ -14,6 +14,7 @@ export const LOCATION_LEVELS: Record<string, { level: number; paths: string[] }>
   clans:       { level: 5, paths: ['/clan-houses', '/clans'] },
   hall:        { level: 5, paths: ['/city-hall'] },
   housing:     { level: 5, paths: ['/housing'] },
+  outskirts:   { level: 2, paths: ['/outskirts'] },
 }
 
 /** Короткая подсказка при наведении на кнопку локации в Центре. */
@@ -35,6 +36,7 @@ export const LOCATION_HINTS: Record<string, string> = {
   territories: 'Территории: захват районов, налёты и войны бригад.',
   housing: 'Жилой сектор: квартира или дом — опыт за бой и склад.',
   bars: 'Бары: свой бар и чужие.',
+  outskirts: 'Пригород: ходить по карте, собирать сырьё, бить ботов и нападать на игроков.',
   skills: 'Характеристики и оружейные навыки.',
   'black-market': 'Чёрный рынок: премиум, помощники и обменник валют.',
   support: 'Поддержка: модераторы в сети и заявка.',

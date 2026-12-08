@@ -94,6 +94,15 @@ export function holdChatConnection(): () => void {
   }
 }
 
+/**
+ * Само соединение — для экранов с живыми событиями (Пригород). Держит его,
+ * как holdChatConnection; второе значение — отпустить.
+ */
+export function holdSocket(): [Socket | null, () => void] {
+  const release = holdChatConnection()
+  return [socket, release]
+}
+
 /** Переключить комнату района. Молча ничего не делает без соединения. */
 export function joinDistrict(district: string): void {
   lastDistrict = district

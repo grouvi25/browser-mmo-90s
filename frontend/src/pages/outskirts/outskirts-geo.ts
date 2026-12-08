@@ -1,0 +1,183 @@
+// Пригород: та же геометрия, что у сервера (backend/modules/outskirts/outskirts-map.ts),
+// плюс поиск пути по сетке. Сервер проверяет маршрут теми же правилами.
+import { OUTSKIRTS_MAP as MAP } from './outskirts-map.data'
+
+export type Point = { x: number; y: number }
+export { MAP }
+const CELL = MAP.cell
+
+export function walkable(x: number, y: number): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false
+  if (x < 0 || y < 0 || x >= MAP.w || y >= MAP.h) return false
+  return MAP.grid[Math.floor(y / CELL)]?.[Math.floor(x / CELL)] === '1'
+}
+
+export function segmentWalkable(a: Point, b: Point): boolean {
+  const length = Math.hypot(b.x - a.x, b.y - a.y)
+  const steps = Math.max(1, Math.ceil(length / (CELL / 2)))
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    if (!walkable(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false
+  }
+  return true
+}
+
+export function pathLength(path: Point[]): number {
+  let sum = 0
+  for (let i = 1; i < path.length; i++) sum += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y)
+  return sum
+}
+
+/** Где идущий через elapsedMs и куда смотрит (вектор текущего отрезка). */
+export function positionAlong(path: Point[], elapsedMs: number, speed: number): { at: Point; dir: Point; moving: boolean } {
+  if (!path.length) return { at: { x: MAP.spawn.x, y: MAP.spawn.y }, dir: { x: 0, y: 1 }, moving: false }
+  let left = Math.max(0, elapsedMs) / 1000 * speed
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]
+    const b = path[i]
+    const step = Math.hypot(b.x - a.x, b.y - a.y)
+    if (left <= step && step > 0) {
+      const t = left / step
+      return { at: { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }, dir: { x: b.x - a.x, y: b.y - a.y }, moving: true }
+    }
+    left -= step
+  }
+  const last = path[path.length - 1]
+  const prev = path.length > 1 ? path[path.length - 2] : last
+  return { at: { ...last }, dir: { x: last.x - prev.x, y: last.y - prev.y }, moving: false }
+}
+
+export function exitAt(p: Point) {
+  return MAP.exits.find(e => p.x >= e.x && p.x <= e.x + e.w && p.y >= e.y && p.y <= e.y + e.h) ?? null
+}
+
+const cellOf = (p: Point) => ({ cx: Math.floor(p.x / CELL), cy: Math.floor(p.y / CELL) })
+const open = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < MAP.cols && cy < MAP.rows && MAP.grid[cy][cx] === '1'
+const center = (cx: number, cy: number) => ({ x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2 })
+
+/** Ближайшая проходимая клетка к точке (клик в забор — идём к забору). */
+function nearestOpen(p: Point): { cx: number; cy: number } | null {
+  const { cx, cy } = cellOf(p)
+  if (open(cx, cy)) return { cx, cy }
+  for (let r = 1; r < 12; r++) {
+    let best: { cx: number; cy: number; d: number } | null = null
+    for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+      if (Math.max(Math.abs(dx), Math.abs(dy)) !== r || !open(cx + dx, cy + dy)) continue
+      const d = dx * dx + dy * dy
+      if (!best || d < best.d) best = { cx: cx + dx, cy: cy + dy, d }
+    }
+    if (best) return best
+  }
+  return null
+}
+
+/**
+ * Путь от from до to: A* по клеткам с диагоналями, потом выпрямление —
+ * оставляем только повороты, между которыми видно напрямую.
+ */
+export function findPath(from: Point, to: Point): Point[] | null {
+  const start = nearestOpen(from)
+  const goal = nearestOpen(to)
+  if (!start || !goal) return null
+  const W = MAP.cols
+  const key = (cx: number, cy: number) => cy * W + cx
+  const g = new Map<number, number>()
+  const came = new Map<number, number>()
+  const heap: Array<[number, number]> = []
+  const push = (f: number, k: number) => {
+    heap.push([f, k])
+    let i = heap.length - 1
+    while (i > 0) {
+      const p = (i - 1) >> 1
+      if (heap[p][0] <= heap[i][0]) break
+      ;[heap[p], heap[i]] = [heap[i], heap[p]]
+      i = p
+    }
+  }
+  const pop = () => {
+    const top = heap[0]
+    const last = heap.pop()!
+    if (heap.length) {
+      heap[0] = last
+      let i = 0
+      for (;;) {
+        const l = i * 2 + 1, r = l + 1
+        let m = i
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r
+        if (m === i) break
+        ;[heap[m], heap[i]] = [heap[i], heap[m]]
+        i = m
+      }
+    }
+    return top
+  }
+  const h = (cx: number, cy: number) => {
+    const dx = Math.abs(cx - goal.cx), dy = Math.abs(cy - goal.cy)
+    return Math.max(dx, dy) + 0.414 * Math.min(dx, dy)
+  }
+  const s = key(start.cx, start.cy), t = key(goal.cx, goal.cy)
+  g.set(s, 0)
+  push(h(start.cx, start.cy), s)
+  let found = s === t
+  while (heap.length && !found) {
+    const [, k] = pop()
+    if (k === t) { found = true; break }
+    const cx = k % W, cy = Math.floor(k / W)
+    const base = g.get(k)!
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue
+      const nx = cx + dx, ny = cy + dy
+      if (!open(nx, ny)) continue
+      // По диагонали не срезаем угол стены.
+      if (dx && dy && (!open(cx + dx, cy) || !open(cx, cy + dy))) continue
+      const nk = key(nx, ny)
+      const cost = base + (dx && dy ? 1.414 : 1)
+      if (cost < (g.get(nk) ?? Infinity)) {
+        g.set(nk, cost)
+        came.set(nk, k)
+        push(cost + h(nx, ny), nk)
+      }
+    }
+  }
+  if (!found) return null
+  const cells: Point[] = []
+  for (let k: number | undefined = t; k !== undefined; k = came.get(k)) {
+    cells.push(center(k % W, Math.floor(k / W)))
+    if (k === s) break
+  }
+  cells.reverse()
+  // Концы — точные: старт там, где стоим, финиш — куда кликнули, если туда можно.
+  const points = [from, ...cells.slice(1, -1), walkable(to.x, to.y) ? to : cells[cells.length - 1]]
+  const out: Point[] = [points[0]]
+  let anchor = 0
+  for (let i = 2; i < points.length; i++) {
+    if (!segmentWalkable(points[anchor], points[i])) {
+      out.push(points[i - 1])
+      anchor = i - 1
+    }
+  }
+  if (points.length > 1) out.push(points[points.length - 1])
+  return out.map(p => ({ x: Math.round(p.x), y: Math.round(p.y) }))
+}
+
+/** Обрезать путь так, чтобы остановиться в stop px от его конца. */
+export function trimEnd(path: Point[], stop: number): Point[] {
+  const total = pathLength(path)
+  if (total <= stop) return [path[0], path[0]]
+  const keep = total - stop
+  const out: Point[] = [path[0]]
+  let walked = 0
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i]
+    const step = Math.hypot(b.x - a.x, b.y - a.y)
+    if (walked + step >= keep) {
+      const t = step ? (keep - walked) / step : 0
+      out.push({ x: Math.round(a.x + (b.x - a.x) * t), y: Math.round(a.y + (b.y - a.y) * t) })
+      return out
+    }
+    out.push(b)
+    walked += step
+  }
+  return out
+}

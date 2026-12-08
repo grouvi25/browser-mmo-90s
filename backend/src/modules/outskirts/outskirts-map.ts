@@ -1,0 +1,82 @@
+// =============================================================
+// Пригород (Дима 02.12, 08.12): «бегать будет по локации персонаж,
+// собирать ресы, нападать друг на друга; ресурсы и боты появляются
+// случайно». Здесь геометрия карты: где можно стоять, как идти по
+// маршруту и где сейчас игрок, если он вышел в путь в момент t.
+//
+// Сетка снята с картинки художника скриптом tools/art/outskirts-build.py,
+// та же сетка лежит у клиента: путь ищет клиент, сервер его проверяет.
+// =============================================================
+import { OUTSKIRTS_MAP } from './outskirts-map.data'
+
+export type Point = { x: number; y: number }
+export type Path = Point[]
+
+export const MAP = OUTSKIRTS_MAP
+const CELL = MAP.cell
+
+/** Можно ли стоять в точке карты (по клетке сетки). */
+export function walkable(x: number, y: number): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false
+  if (x < 0 || y < 0 || x >= MAP.w || y >= MAP.h) return false
+  const row = MAP.grid[Math.floor(y / CELL)]
+  return row?.[Math.floor(x / CELL)] === '1'
+}
+
+/** Отрезок проходим: проверяем точки через половину клетки. */
+export function segmentWalkable(a: Point, b: Point): boolean {
+  const length = Math.hypot(b.x - a.x, b.y - a.y)
+  const steps = Math.max(1, Math.ceil(length / (CELL / 2)))
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    if (!walkable(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t)) return false
+  }
+  return true
+}
+
+export function pathLength(path: Path): number {
+  let sum = 0
+  for (let i = 1; i < path.length; i++) sum += Math.hypot(path[i].x - path[i - 1].x, path[i].y - path[i - 1].y)
+  return sum
+}
+
+/** Где игрок через elapsedMs после выхода по маршруту со скоростью speed px/с. */
+export function positionAlong(path: Path, elapsedMs: number, speed: number): Point {
+  if (!path.length) return { x: MAP.spawn.x, y: MAP.spawn.y }
+  let left = Math.max(0, elapsedMs) / 1000 * speed
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1]
+    const b = path[i]
+    const step = Math.hypot(b.x - a.x, b.y - a.y)
+    if (left <= step) {
+      const t = step ? left / step : 1
+      return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+    }
+    left -= step
+  }
+  return { ...path[path.length - 1] }
+}
+
+/** В какой выход попал игрок, если стоит в нём. */
+export function exitAt(p: Point) {
+  return MAP.exits.find(e => p.x >= e.x && p.x <= e.x + e.w && p.y >= e.y && p.y <= e.y + e.h) ?? null
+}
+
+/**
+ * Случайная проходимая точка подальше от входа и от уже занятых мест.
+ * random — от 0 до 1 (в тестах подставляется своя).
+ */
+export function randomSpot(random: () => number, taken: Point[] = [], gap = 64, tries = 200): Point | null {
+  for (let i = 0; i < tries; i++) {
+    const x = Math.round(CELL + random() * (MAP.w - CELL * 2))
+    const y = Math.round(CELL + random() * (MAP.h - CELL * 2))
+    if (!walkable(x, y)) continue
+    // Вокруг точки тоже должно быть место: иначе ресурс прилипнет к стене.
+    if (!walkable(x - CELL, y) || !walkable(x + CELL, y) || !walkable(x, y - CELL) || !walkable(x, y + CELL)) continue
+    if (Math.hypot(x - MAP.spawn.x, y - MAP.spawn.y) < 160) continue
+    if (MAP.exits.some(e => x > e.x - 80 && x < e.x + e.w + 80 && y > e.y - 80 && y < e.y + e.h + 80)) continue
+    if (taken.some(p => Math.hypot(p.x - x, p.y - y) < gap)) continue
+    return { x, y }
+  }
+  return null
+}

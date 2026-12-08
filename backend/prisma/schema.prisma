@@ -476,6 +476,7 @@ enum ResourceLogReason {
   HOME_STORAGE_DEPOSIT
   HOME_STORAGE_WITHDRAW
   DUMP_DIG
+  OUTSKIRTS
 }
 
 enum ProductionLogEvent {

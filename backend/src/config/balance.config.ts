@@ -501,6 +501,53 @@ export const BalanceConfig = {
     } as Record<string, { name: string; loot: Array<{ code: string; min: number; max: number; weight: number }> }>,
   },
 
+  // --- Пригород (Дима 02.12, 08.12) ---
+  // «Бегать будет по локации персонаж, собирать ресы, нападать друг на друга.
+  // Ресурсы и боты появляются случайно». Карта и проходимость — из комплекта
+  // художника (tools/art/outskirts-build.py), здесь только правила.
+  outskirts: {
+    minLevel: 2,                 // с какого боевого уровня пускают
+    speed: 140,                  // скорость ходьбы, px карты в секунду
+    reach: 72,                   // с какого расстояния можно поднять, ударить, напасть, px
+    pickupsPerDay: 40,           // находок в сутки (по Москве)
+    nodes: 14,                   // сколько находок лежит на карте разом
+    nodeRespawnMinSec: 60,       // подобранная находка появится снова через…
+    nodeRespawnMaxSec: 180,
+    bots: 6,                     // сколько ботов бродит разом
+    botRespawnMinSec: 90,        // побитый бот вернётся через…
+    botRespawnMaxSec: 240,
+    attackMaxLevelGap: 3,        // на игрока младше себя больше чем на столько уровней не напасть
+    // Что лежит на земле: вид находки (вес — как часто появляется), картинки из
+    // декора художника и что из неё выпадает (вес — шанс внутри вида).
+    finds: {
+      wood: { name: 'Доски', weight: 40, sprites: [42, 43, 44, 46, 47, 52], loot: [
+        { code: 'res_wood', min: 1, max: 2, weight: 60 },
+        { code: 'tb_wood', min: 1, max: 1, weight: 40 },
+      ] },
+      scrap: { name: 'Железо', weight: 30, sprites: [18, 19, 20], loot: [
+        { code: 'res_scrap_metal', min: 1, max: 1, weight: 40 },
+        { code: 'tb_scrap', min: 1, max: 2, weight: 35 },
+        { code: 'res_spare_parts', min: 1, max: 1, weight: 25 },
+      ] },
+      stone: { name: 'Камни', weight: 30, sprites: [71, 74, 75, 78, 80, 81, 30, 31], loot: [
+        { code: 'tb_iron_ore', min: 1, max: 1, weight: 30 },
+        { code: 'tb_copper_ore', min: 1, max: 1, weight: 20 },
+        { code: 'tb_coal', min: 1, max: 2, weight: 30 },
+        { code: 'tb_sand', min: 1, max: 3, weight: 20 },
+      ] },
+    } as Record<string, { name: string; weight: number; sprites: number[]; loot: Array<{ code: string; min: number; max: number; weight: number }> }>,
+    // Боты (Дима 08.12: «сильные, аналогичные по рейту»). Рисунки Б — работяги,
+    // бьются на уровне игрока; В — бандиты, на уровень (ступень ботов) сильнее.
+    mobs: {
+      b1: { name: 'Рабочий в спецовке', stronger: false, weight: 20 },
+      b2: { name: 'Сторож в ватнике', stronger: false, weight: 20 },
+      b3: { name: 'Сборщик с рюкзаком', stronger: false, weight: 20 },
+      v1: { name: 'Дворовый гопник', stronger: true, weight: 14 },
+      v2: { name: 'Бандит в кожанке', stronger: true, weight: 13 },
+      v3: { name: 'Налётчик в кепке', stronger: true, weight: 13 },
+    } as Record<string, { name: string; stronger: boolean; weight: number }>,
+  },
+
   // --- Рейтинг (Дима 29.11: «1 стат (5 оберега) это 0.3 рейта. И сюда всё
   // считаться должно. Упивы, шмот, улучшение шмота») ---
   // Очко = 1 стат, 5% оберега или мастерства, очко урона или брони вещи.

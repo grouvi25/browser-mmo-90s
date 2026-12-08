@@ -53,6 +53,8 @@ import { dollarsRoutes } from './modules/dollars/dollars.routes'
 import { referralRoutes } from './modules/referral/referral.routes'
 import { dailyTicketRoutes } from './modules/tickets/daily-ticket.routes'
 import { dumpRoutes } from './modules/dump/dump.routes'
+import { outskirtsRoutes } from './modules/outskirts/outskirts.routes'
+import { registerOutskirtsSocket } from './modules/outskirts/outskirts.socket'
 import { paymentsRoutes } from './modules/payments/payments.routes'
 import { housingRoutes } from './modules/housing/housing.routes'
 import { adminSupportRoutes, supportRoutes } from './modules/support/support.routes'
@@ -199,6 +201,7 @@ export async function buildApp() {
   await fastify.register(referralRoutes,      { prefix: '/api/referral' })
   await fastify.register(dailyTicketRoutes,   { prefix: '/api/tickets' })
   await fastify.register(dumpRoutes,          { prefix: '/api/dump' })
+  await fastify.register(outskirtsRoutes,     { prefix: '/api/outskirts' })
   await fastify.register(paymentsRoutes,      { prefix: '/api/payments' })
   await fastify.register(helpersRoutes,       { prefix: '/api/helpers' })
   await fastify.register(stage3AcceptanceRoutes,{ prefix: '/api/stage3/acceptance' })
@@ -284,6 +287,9 @@ export async function setupSocketIO(app: FastifyInstance) {
       }
       next()
     })
+
+    // Пригород: ходьба по карте вживую (Дима 08.12).
+    registerOutskirtsSocket(socket)
 
     socket.on('join:battle', async (battleId: unknown, acknowledge?: (result: { ok: boolean; error?: string }) => void) => {
       try {

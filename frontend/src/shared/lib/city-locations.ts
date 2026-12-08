@@ -22,6 +22,8 @@ export const CITY_LOCATIONS = [
   // поместится: Жилой сектор — там будут индивидуальные квартиры, дома».
   { key: 'housing', label: 'Жилой сектор', to: '/housing' },
   { key: 'bars', label: 'Бары', to: '/bars' },
+  // Дима 08.12: локация за городом — ходить, собирать, драться.
+  { key: 'outskirts', label: 'Пригород', to: '/outskirts' },
 ] as const
 
 const KNOWN_PLACES: readonly { label: string; to: string }[] = [
