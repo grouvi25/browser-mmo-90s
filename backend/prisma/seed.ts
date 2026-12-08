@@ -3,6 +3,7 @@ import { seedCity } from './seed-city'
 // NOTE: DATABASE_URL must be set via environment variable (no dotenv needed in CI/Docker)
 import { PrismaClient } from '@prisma/client'
 import bcrypt from 'bcrypt'
+import Redis from 'ioredis'
 import { RESOURCES, PREMIUM_TOOLS, PRODUCTION_OBJECTS, PRODUCTION_RECIPES, OBJECT_PROFESSIONS, OBJECT_DISTRICTS, TERRITORIES, PREMIUM_PRODUCTS, PREMIUM_PRODUCTS_DEFERRED, PRIVATE_SHOP_RESOURCES } from './economy-data'
 import { BAR_OFFERS, BAR_RECIPES, BAR_RESOURCES } from './bar-data'
 import { seedEconomyTable } from './seed-economy-table'
@@ -582,6 +583,7 @@ async function main() {
   await seedCity(prisma)
   await seedCraftPoints()
   await retireGearRecipes(prisma)
+  await dropShopCache()
   console.log('\n✅ Seed complete!')
 }
 
@@ -608,6 +610,22 @@ async function seedCraftPoints() {
     WHERE i.template_id = t.id AND t.allocation_mode = 'PLAYER' AND t.stat_budget = ${CRAFT_ITEM_POINTS}
       AND i.stat_allocation IS NULL AND i.bonuses IS NULL AND i.source_type = 'CRAFTED'`
   console.log(`  ✓ Craft gear: ${changed} templates at ${CRAFT_ITEM_POINTS} points`)
+}
+
+// Сид меняет витрину госмагазина, а список держится в Redis 5 минут: без сброса
+// дымовой тест выкатки читал бы старые записи (09.12 откат из-за инструментов без уровня).
+async function dropShopCache() {
+  if (!process.env.REDIS_URL) return
+  const redis = new Redis(process.env.REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1, connectTimeout: 3000 })
+  try {
+    await redis.connect()
+    await redis.del('cache:shop:government:items')
+    console.log('  ✓ Government shop cache dropped')
+  } catch (error) {
+    console.log('  ! Government shop cache not dropped:', (error as Error).message)
+  } finally {
+    redis.disconnect()
+  }
 }
 
 main()

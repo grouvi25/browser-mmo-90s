@@ -11,6 +11,7 @@ import { MAP } from '../../modules/outskirts/outskirts-map'
 import { BattleService } from '../../modules/battles/battles.service'
 import { ChatRedis, getRedis } from '../../shared/db/redis'
 import { cleanDatabase, testPrisma, uid } from './helpers'
+import { seedOutskirtsTools } from '../../../prisma/outskirts-tools'
 
 const c = BalanceConfig.outskirts
 
@@ -183,6 +184,20 @@ describe('пригород', () => {
     expect(again.players.find(w => w.id === p.character.id)!.path[0]).toEqual(MAP.spawn)
     expect(again.bag).toEqual([])
     expect(again.quota.left).toBe(c.pickupsPerDay - 1)
+  })
+
+  it('инструменты в госмагазине: уровень и запас числом, на смены не годятся', async () => {
+    await seedOutskirtsTools(testPrisma)
+    await seedOutskirtsTools(testPrisma)
+    const codes = Object.values(c.finds).map(find => find.tool)
+    const tools = await testPrisma.itemTemplate.findMany({ where: { code: { in: codes } }, include: { shopEntries: true } })
+    expect(tools).toHaveLength(3)
+    for (const tool of tools) {
+      // Дымовой тест выкатки требует числа (09.12 выкатка откатилась на null).
+      expect(tool.toolTier).toBe(0)
+      expect(tool.usesMax).toBeGreaterThan(0)
+      expect(tool.shopEntries).toHaveLength(1)
+    }
   })
 
   it('норма в сутки: сверх нормы не поднять, находка остаётся на карте', async () => {
