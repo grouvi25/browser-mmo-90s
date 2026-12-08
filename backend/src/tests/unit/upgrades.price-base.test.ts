@@ -27,9 +27,14 @@ describe('upgrade price base for dollar items (№225)', () => {
     expect(governmentAnalogPrice(pants, [armor('CHEST', 0, 300), armor('LEGS', 0, 200)])).toBe(200)
   })
 
-  it('returns null without an analog of the same kind', () => {
-    expect(governmentAnalogPrice(bat, [knife(0, 200), armor('LEGS', 0, 200)])).toBeNull()
+  it('without the same kind takes any government item of the same type (no clubs on sale)', () => {
+    expect(governmentAnalogPrice(bat, [knife(0, 200), knife(1, 500), armor('LEGS', 1, 900)])).toBe(500)
+  })
+
+  it('returns null when nothing of the same type is on sale', () => {
+    expect(governmentAnalogPrice(bat, [armor('LEGS', 0, 200)])).toBeNull()
     expect(governmentAnalogPrice(bat, [club(0, 0)])).toBeNull()
+    expect(governmentAnalogPrice(bat, [])).toBeNull()
   })
 
   it('makes the bat upgrade cost like an ordinary club, not 15 000 ₽', () => {
