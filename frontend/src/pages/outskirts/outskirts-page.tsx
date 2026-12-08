@@ -473,6 +473,13 @@ export function OutskirtsPage() {
 
   return (
     <div className="viewport__content outskirts-view" role="region" aria-label="Пригород">
+      {/* №226: полоса над картой, а не поверх неё — надпись закрывала угол карты (лес). */}
+      <div className="outskirts-hud">
+        <h1 className="outskirts-hud__title">Пригород</h1>
+        {quota && <span>Находок сегодня: {quota.left} из {quota.perDay}</span>}
+        <span>Здесь сейчас: {online}</span>
+        <Link to="/" className="outskirts-home">В город</Link>
+      </div>
       <div className="outskirts-map" ref={box}>
         <canvas
           ref={canvas}
@@ -482,12 +489,6 @@ export function OutskirtsPage() {
           onMouseMove={handleMove}
           onMouseLeave={() => { world.current.hover = null; setHoverLabel('') }}
         />
-        <div className="outskirts-hud">
-          <h1 className="outskirts-hud__title">Пригород</h1>
-          {quota && <span>Находок сегодня: {quota.left} из {quota.perDay}</span>}
-          <span>Здесь сейчас: {online}</span>
-        </div>
-        <Link to="/" className="outskirts-home">В город</Link>
         {hoverLabel && <div className="outskirts-hint">{hoverLabel}</div>}
         {note && <div className={`outskirts-note is-${note.tone}`} role="status">{note.text}</div>}
         {status === 'loading' && <div className="outskirts-loading">Идём за город…</div>}
