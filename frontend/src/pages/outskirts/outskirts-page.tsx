@@ -26,7 +26,7 @@ import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMining, type Outskir
 import { OutskirtsSatchel } from './outskirts-satchel'
 import { OutskirtsMinimap, type MinimapView } from './outskirts-minimap'
 import { askConfirm } from '../../widgets/ask-text/ask-text'
-import { MAP, TILE_MIN, cameraAt, exitAt, findPath, positionAlong, strollAt, trimEnd, type Point } from './outskirts-geo'
+import { MAP, TILE_MIN, cameraAt, cameraStep, exitAt, findPath, positionAlong, strollAt, trimEnd, type Point } from './outskirts-geo'
 import './outskirts.css'
 
 const DECOR_FILES = import.meta.glob('./assets/d*.webp', { eager: true, import: 'default' }) as Record<string, string>
@@ -64,6 +64,8 @@ const STAND_COL = 1
 const MOB_HEIGHT = 84
 /** Сколько карты по высоте видно на экране: ближе — крупнее персонажи. */
 const VIEW_HEIGHT = 620
+/** Камера догоняет игрока на переходе между кусками не быстрее стольких px карты в секунду. */
+const CAMERA_SPEED = 900
 const PING_MS = 30_000
 /** После входа — несколько быстрых пульсов, чтобы точнее поймать время сервера. */
 const SYNC_BURST = [400, 1200, 2500]
@@ -144,6 +146,7 @@ export function OutskirtsPage() {
     speed: 140,
     reach: 72,
     offset: 0,
+    offsetTarget: 0,
     /** Самая быстрая из замеренных пересылок: по ней время сервера точнее всего. */
     bestRtt: Infinity,
     gate: { x: MAP.spawn.x, y: MAP.spawn.y, radius: 120, safeRadius: 220 },
@@ -197,8 +200,11 @@ export function OutskirtsPage() {
     const rtt = back - sentAt
     // Медленный ответ врёт сильнее быстрого: берём лучший замер (с допуском).
     if (rtt > w.bestRtt * 1.5 + 20) return
+    const first = !Number.isFinite(w.bestRtt)
     w.bestRtt = Math.min(w.bestRtt, rtt)
-    w.offset = now - (sentAt + back) / 2
+    w.offsetTarget = now - (sentAt + back) / 2
+    // Первая сверка или большой разрыв — ставим сразу, мелкие поправки догоняет кадр.
+    if (first || Math.abs(w.offsetTarget - w.offset) > 1000) w.offset = w.offsetTarget
   }, [])
 
   const accept = useCallback((state: OutskirtsState, sentAt?: number) => {
@@ -208,7 +214,7 @@ export function OutskirtsPage() {
     w.reach = state.reach
     w.gate = state.gate
     if (sentAt !== undefined) syncClock(state.now, sentAt)
-    else if (!Number.isFinite(w.bestRtt)) w.offset = state.now - Date.now()
+    else if (!Number.isFinite(w.bestRtt)) w.offset = w.offsetTarget = state.now - Date.now()
     w.walkers = new Map(state.players.map(p => [p.id, p]))
     w.nodes = new Map(state.nodes.map(n => [n.id, n]))
     w.mobs = new Map(state.mobs.map(m => [m.id, m]))
@@ -289,8 +295,12 @@ export function OutskirtsPage() {
     const offConnect = onChatConnect(join)
     if (sock.connected) join()
     const pulse = window.setInterval(ping, PING_MS)
+    // Вернулись на вкладку — сразу сверяемся: если сервер успел убрать с карты, войдём заново.
+    const onVisible = () => { if (document.visibilityState === 'visible') ping() }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
       window.clearInterval(pulse)
+      document.removeEventListener('visibilitychange', onVisible)
       for (const timer of burst) window.clearTimeout(timer)
       offConnect()
       sock.off('outskirts:moved', onMoved)
@@ -405,7 +415,7 @@ export function OutskirtsPage() {
     w.mining = null
     w.mineShown = -1
     setMineLeft(null)
-    setQuota(q => q ? { ...q, left: found.left } : q)
+    setQuota(q => q && found.left !== null ? { ...q, left: found.left } : q)
     setBag(found.bag)
     setTools(list => list.map(t => t.name === found.tool.name ? { ...t, usesLeft: Math.max(0, t.usesLeft - 1) } : t))
     say(`В мешок: ${found.name}${found.amount > 1 ? ` ×${found.amount}` : ''}${found.tool.usesLeft <= 0 ? `. ${found.tool.name}: сломался` : ''}`)
@@ -598,9 +608,14 @@ export function OutskirtsPage() {
       // креста она сдвигается, а на переходе между кусками доезжает плавно и
       // по дороге тоже не заглядывает за край.
       const target = cameraAt({ x: center.x - viewW / 2, y: center.y - viewH / 2 }, viewW, viewH, center)
-      const ease = !cam || Math.hypot(target.x - cam.x, target.y - cam.y) > 1500 ? 1 : Math.min(1, (t - lastT) / 1000 * 6)
-      cam = cam ? cameraAt({ x: cam.x + (target.x - cam.x) * ease, y: cam.y + (target.y - cam.y) * ease }, viewW, viewH) : target
+      const dt = Math.min(100, Math.max(0, t - lastT))
+      // Далеко (вход, телепорт, разворот экрана) — сразу на место; рядом — едем без рывков.
+      cam = !cam || Math.hypot(target.x - cam.x, target.y - cam.y) > 1500
+        ? target
+        : cameraStep(cam, target, viewW, viewH, Math.min(1, dt / 1000 * 6), CAMERA_SPEED * dt / 1000)
       lastT = t
+      // Часы сервера подводим плавно: скачок поправки сдвигал всех на карте разом.
+      w.offset += Math.max(-dt * 0.05, Math.min(dt * 0.05, w.offsetTarget - w.offset))
       const vx = cam.x, vy = cam.y
       viewRef.current = { x: vx, y: vy, zoom }
 

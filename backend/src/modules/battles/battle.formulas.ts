@@ -530,7 +530,7 @@ export function resolveZonalAttack(
   if (zoneBlocked && lucky) {
     blockPierced = true
     log.push(`Удачный! Пробил блок (${zoneName})`)
-    if (B.counter.onPiercedBlock) {
+    if (B.counter.onPiercedBlock && !B.counter.onHit) {
       const counter = calcCounterAttack(defender, attacker, incomingForce, rng)
       if (counter.triggered) {
         counterDamage = counter.damage
@@ -560,6 +560,14 @@ export function resolveZonalAttack(
   // №199: игрок не видел, почему крит по «голой» зоне слабый или ушёл в ноль.
   // Броня — это броня зоны плюс половина выносливости цели; журнал её показывает.
   log.push(`Удар в ${zoneName}: ${finalDamage} (броня ${Math.round(armorFlat)})`)
+  // Дима 09.12: попал — защитник может ответить, как и на блок.
+  if (B.counter.onHit && counterDamage === 0) {
+    const counter = calcCounterAttack(defender, attacker, incomingForce, rng)
+    if (counter.triggered) {
+      counterDamage = counter.damage
+      log[log.length - 1] += ` + ответка ${counterDamage}`
+    }
+  }
   return base()
 }
 

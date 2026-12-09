@@ -351,7 +351,7 @@ export const OutskirtsService = {
       players: players.map(publicWalker),
       nodes: finds.map((n, i) => ({ ...n, name: c.finds[n.kind]?.name ?? n.kind, busyBy: claims[i] ?? null })),
       mobs: parse<Mob>(mobs).map(publicMob),
-      quota: { perDay: c.pickupsPerDay, left: Math.max(0, c.pickupsPerDay - picked) },
+      quota: c.pickupsPerDay > 0 ? { perDay: c.pickupsPerDay, left: Math.max(0, c.pickupsPerDay - picked) } : null,
       bag: await bagView(bag),
       mineSec: c.mineSec,
       mining,
@@ -445,7 +445,7 @@ export const OutskirtsService = {
     const find = C().finds[node.kind]
     if (!find) refuse('Это уже не поднять')
     const dayKey = KEY.picked(character.id, mskDay())
-    if (Number(await redis.get(dayKey) ?? 0) >= C().pickupsPerDay) refuse('На сегодня хватит: руки больше не унесут. Приходите завтра')
+    if (C().pickupsPerDay > 0 && Number(await redis.get(dayKey) ?? 0) >= C().pickupsPerDay) refuse('На сегодня хватит: руки больше не унесут. Приходите завтра')
     const tool = await toolFor(character.id, find!.tool)
     if (!tool) {
       const template = await prisma.itemTemplate.findUnique({ where: { code: find!.tool }, select: { name: true } })
@@ -493,7 +493,7 @@ export const OutskirtsService = {
     publish(OUTSKIRTS_ROOM, 'outskirts:taken', { id: nodeId, by: character.id })
     return {
       nodeId, code: row.code, name: template!.name, amount,
-      left: Math.max(0, C().pickupsPerDay - usedToday),
+      left: C().pickupsPerDay > 0 ? Math.max(0, C().pickupsPerDay - usedToday) : null,
       bag: await bagView(await bagOf(character.id)),
       tool: { name: tool!.template.name, usesLeft: toolLeft! },
     }

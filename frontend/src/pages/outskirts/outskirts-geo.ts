@@ -256,3 +256,39 @@ export function strollAt(s: Partial<Stroll> & Point, now: number): { at: Point; 
   }
   return { at: { ...route[route.length - 1] }, dir, moving: false }
 }
+
+/**
+ * Шаг камеры к want без рывков (Дима 09.12: «на стыках, и даже где ровно, экран дёргало»).
+ * Раньше камеру каждый кадр ставили в ближайшую полосу — на стыке полос ближайшая
+ * менялась, и экран прыгал на десятки пикселей за кадр. Теперь камера едет на долю
+ * пути к want (want уже поставлен в полосу игрока — cameraAt с inside), не быстрее
+ * maxStep за кадр, и, если упёрлась в край, скользит вдоль него внутри той полосы, где стоит.
+ * За кадр она сдвигается не дальше, чем просили, а за край карты не заглядывает.
+ */
+export function cameraStep(cam: Point, want: Point, w: number, h: number, ease: number, maxStep = Infinity): Point {
+  const rooms = BARS.filter(bar => bar.w >= w && bar.h >= h)
+    .map(bar => ({ x0: bar.x, y0: bar.y, x1: bar.x + bar.w - w, y1: bar.y + bar.h - h }))
+  const dx = (want.x - cam.x) * ease, dy = (want.y - cam.y) * ease
+  // Переход на соседний кусок — не прыжок, а проезд с ограниченной скоростью.
+  const k = Math.min(1, maxStep / (Math.hypot(dx, dy) || 1))
+  const next = { x: cam.x + dx * k, y: cam.y + dy * k }
+  if (rooms.length === 0) return next
+  const holds = (r: typeof rooms[number], p: Point) => p.x >= r.x0 - 0.5 && p.x <= r.x1 + 0.5 && p.y >= r.y0 - 0.5 && p.y <= r.y1 + 0.5
+  if (rooms.some(r => holds(r, next))) return next
+  const mine = rooms.filter(r => holds(r, cam))
+  // Камера вне всех полос (первый кадр, поворот экрана) — ставим в ближайшую.
+  if (mine.length === 0) return cameraAt(want, w, h)
+  // Упёрлись: пробуем скользнуть вдоль края полосы или проехать одной осью — к
+  // соседней полосе на стыке. Из того, что не выводит за край, берём ближайшее к want.
+  const cap = (v: number) => Math.max(-maxStep, Math.min(maxStep, v))
+  const options: Point[] = mine.map(r => ({ x: Math.max(r.x0, Math.min(r.x1, next.x)), y: Math.max(r.y0, Math.min(r.y1, next.y)) }))
+  options.push({ x: cam.x, y: cam.y + cap(want.y - cam.y) }, { x: cam.x + cap(want.x - cam.x), y: cam.y })
+  let best = cam
+  let bestD = Math.hypot(want.x - cam.x, want.y - cam.y)
+  for (const p of options) {
+    if (!rooms.some(r => holds(r, p))) continue
+    const d = Math.hypot(want.x - p.x, want.y - p.y)
+    if (d < bestD) { best = p; bestD = d }
+  }
+  return best
+}

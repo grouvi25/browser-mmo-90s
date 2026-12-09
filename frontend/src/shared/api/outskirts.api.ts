@@ -14,7 +14,8 @@ export type OutskirtsState = {
   players: OutskirtsWalker[]
   nodes: OutskirtsNode[]
   mobs: OutskirtsMob[]
-  quota: { perDay: number; left: number }
+  /** null — лимита находок нет */
+  quota: { perDay: number; left: number } | null
   /** Ворота: у них кнопка «В город», в safeRadius не нападают. */
   gate: { x: number; y: number; radius: number; safeRadius: number }
   bag: OutskirtsBagItem[]
@@ -27,7 +28,7 @@ export type OutskirtsState = {
 export type OutskirtsMining = { nodeId: string; until: number }
 export type OutskirtsTool = { kind: string; find: string; code: string; name: string; usesLeft: number }
 export type OutskirtsBagItem = { code: string; name: string; amount: number }
-export type OutskirtsFound = { nodeId: string; code: string; name: string; amount: number; left: number; bag: OutskirtsBagItem[]; tool: { name: string; usesLeft: number } }
+export type OutskirtsFound = { nodeId: string; code: string; name: string; amount: number; left: number | null; bag: OutskirtsBagItem[]; tool: { name: string; usesLeft: number } }
 /** Добыча: либо началась / ещё идёт, либо готова. */
 export type OutskirtsCollect = { mining: OutskirtsMining; now: number } | OutskirtsFound
 

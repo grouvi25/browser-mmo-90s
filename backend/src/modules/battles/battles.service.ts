@@ -23,7 +23,6 @@ import { logger } from '../../shared/logger/logger'
 import { settleDuel } from '../outskirts/outskirts-bag'
 import {
   resolveZonalAttack,
-  calcInitiative,
   weaponExpByType as weaponExpByTypeShared,
   type AttackerSnapshot,
   type DefenderSnapshot,
@@ -45,7 +44,7 @@ import { SWAP_FISTS,
   type AttackHand,
   type EquipArmorLike,
 } from './zones'
-import { FREEZE_AFTER_MISSED, IDLE_FROZEN, IDLE_SKIP, IDLE_SURPRISED, IDLE_TOO_LATE } from './battle-timeout'
+import { FREEZE_AFTER_MISSED, IDLE_FROZEN, IDLE_SKIP, IDLE_SURPRISED } from './battle-timeout'
 import { blocksCombat, combatReady, injuryEffects, type InjuryState } from './injuries.formulas'
 import { recordFairInjury } from './hospital.service'
 import { knockOut } from './ambush-knockout'
@@ -637,6 +636,11 @@ export function executeStrikes(params: {
     if (r.hit && !r.dodge && !r.block) {
       damageToDefender += r.finalDamage
       hpLeft = Math.max(0, hpLeft - r.finalDamage)
+      // Выбитый этим ударом уже не отвечает.
+      if (hpLeft <= 0 && r.counterDamage > 0) {
+        r.counterDamage = 0
+        r.logParts = r.logParts.map(part => part.replace(/ \+ ответка \d+/, ''))
+      }
       nextHitLeft = false
       // Отражение не ответка: не зависит от дальности и само не отражается.
       const reflected = roundDamage(r.finalDamage * (defenderSnap.reflectShare ?? 0))
@@ -2049,10 +2053,6 @@ export const BattleService = {
     const doPlayerStrike = playerWantsAttack && playerAttackRanges.every(range => canAttackTarget(gridPlayer, gridBot, projected, range))
     const doBotStrike = !botCompanionCell && !botMoved && botWantsAttack && canAttackTarget(gridBot, gridPlayer, projected, botRange)
 
-    const playerInit = calcInitiative(char.stats!.rea, char.stats!.agi, skillRecord.skillLevel, attackerSnap.equipmentWeight)
-    const botInit    = calcInitiative(botStats.rea ?? 2, botStats.agi ?? 2, 1, 0)
-    const playerFirst = playerInit >= botInit
-
     let playerHp = playerPart.hpCurrent
     let botHp = botPart.hpCurrent
 
@@ -2149,13 +2149,9 @@ export const BattleService = {
       }
     }
 
-    if (playerFirst) {
-      if (doPlayerStrike) playerStrike()
-      if (doBotStrike && playerHp > 0 && botHp > 0) botStrike()
-    } else {
-      if (doBotStrike) botStrike()
-      if (doPlayerStrike && playerHp > 0 && botHp > 0) playerStrike()
-    }
+    // Дима 09.12: удары раунда идут в обе стороны, кто бы ни был быстрее.
+    if (doPlayerStrike) playerStrike()
+    if (doBotStrike && playerHp > 0) botStrike()
     if (botCompanionKind && botCompanionCell && !botMoved && botHp > 0
       && canAttackTarget(gridBot, botCompanionCell, positionedParticipants(state), botRange)) botStrikeCompanion(botCompanionKind)
     // Вызванные помощник и собака ходят сами, как боты (правка 28.10):
@@ -2531,15 +2527,18 @@ export const BattleService = {
     const moved = applyTeamMoves(teamState, moveRequests)
     syncGridDistance(state)
 
-    // ── Удары по одному, в порядке инициативы ──────────────
+    // ── Удары по одному; бьют все, кто начал раунд живым ──────
     const roundTurns: Array<{ actor: LiveParticipant; target: LiveParticipant; r: HandStrikeResult; intercepted?: boolean }> = []
     // Удары бойцов по чужим помощникам и собакам на поле (правка 28.10).
     const companionHits: Array<{ actor: LiveParticipant; owner: LiveParticipant; kind: CompanionKind; r: HandStrikeResult }> = []
     const hitZones = new Map<string, BodyZone[]>()
 
+    // Дима 09.12: бьют все, кто начал раунд живым, — выбитый в этом раунде
+    // свой удар всё равно наносит.
+    const aliveAtStart = new Set(state.participants.filter(p => p.isAlive).map(p => p.participantId))
     for (const ctx of orderByInitiative([...contexts.values()])) {
       const actor = state.participants.find(p => p.participantId === ctx.part.participantId)!
-      if (!actor.isAlive || actor.isSurrendered) continue
+      if (!aliveAtStart.has(actor.participantId) || actor.isSurrendered) continue
       if (moved.has(actor.participantId)) continue
       if (ctx.turn.attackZones.length === 0) continue
 
@@ -2892,9 +2891,6 @@ export const BattleService = {
     const snap2Def = buildDefenderSnapshot(char2, armor2, gear2, antiSkill2vs1.antiSkillLevel, weapon2, gear1)
     const snap2DefRight = buildDefenderSnapshot(char2, armor2, gear2, antiSkill2vs1Right.antiSkillLevel, weapon2, gear1)
 
-    const init1 = calcInitiative(char1.stats!.rea, char1.stats!.agi, skill1.skillLevel, snap1Atk.equipmentWeight)
-    const init2 = calcInitiative(char2.stats!.rea, char2.stats!.agi, skill2.skillLevel, snap2Atk.equipmentWeight)
-
     const turn1 = utility1
       ? normalizeTurn({ stance: 'defense4', attackZones: [], blockZones: [] })
       : part1.pendingTurn ?? legacyActionToTurn(part1.pendingAction ?? 'attack')
@@ -2960,8 +2956,6 @@ export const BattleService = {
       }
     }
 
-    const p1First = init1 >= init2
-
     // ── Движение / дистанция ──────────────────────────────
     const from1 = { ...part1.position }
     const from2 = { ...part2.position }
@@ -2981,18 +2975,10 @@ export const BattleService = {
     const doStrike2 = !moved2 && turn2.attackZones.length > 0
       && turn2.attackHands.every(hand => canAttackTarget(gridPart2, gridPart1, projected, weaponRangeOf(hand === 'RIGHT_HAND' ? weapon2Right : weapon2Left)))
 
-    // №229: второй по инициативе, если его выбили первым ударом, бить уже не успевает —
-    // в журнале это видно строкой, иначе кажется, что удары «не прописались».
-    let late1 = false, late2 = false
-    if (p1First) {
-      if (doStrike1) doStrike(part1, snap1Atk, { LEFT_HAND: snap1Atk, RIGHT_HAND: snap1RightAtk }, { LEFT_HAND: weapon1Left?.id ?? null, RIGHT_HAND: weapon1Right?.id ?? null }, turn1, part2, snap2Def, { LEFT_HAND: snap2Def, RIGHT_HAND: snap2DefRight }, armorList2, turn2)
-      if (doStrike2 && hp2 <= 0) late2 = true
-      if (doStrike2 && hp1 > 0 && hp2 > 0) doStrike(part2, snap2Atk, { LEFT_HAND: snap2Atk, RIGHT_HAND: snap2RightAtk }, { LEFT_HAND: weapon2Left?.id ?? null, RIGHT_HAND: weapon2Right?.id ?? null }, turn2, part1, snap1Def, { LEFT_HAND: snap1Def, RIGHT_HAND: snap1DefRight }, armorList1, turn1)
-    } else {
-      if (doStrike2) doStrike(part2, snap2Atk, { LEFT_HAND: snap2Atk, RIGHT_HAND: snap2RightAtk }, { LEFT_HAND: weapon2Left?.id ?? null, RIGHT_HAND: weapon2Right?.id ?? null }, turn2, part1, snap1Def, { LEFT_HAND: snap1Def, RIGHT_HAND: snap1DefRight }, armorList1, turn1)
-      if (doStrike1 && hp1 <= 0) late1 = true
-      if (doStrike1 && hp1 > 0 && hp2 > 0) doStrike(part1, snap1Atk, { LEFT_HAND: snap1Atk, RIGHT_HAND: snap1RightAtk }, { LEFT_HAND: weapon1Left?.id ?? null, RIGHT_HAND: weapon1Right?.id ?? null }, turn1, part2, snap2Def, { LEFT_HAND: snap2Def, RIGHT_HAND: snap2DefRight }, armorList2, turn2)
-    }
+    // №229, Дима 09.12: инициативы нет, удары раунда идут в обе стороны. Выбитый
+    // этим раундом свой удар всё равно наносит; ничья, если упали оба.
+    if (doStrike1) doStrike(part1, snap1Atk, { LEFT_HAND: snap1Atk, RIGHT_HAND: snap1RightAtk }, { LEFT_HAND: weapon1Left?.id ?? null, RIGHT_HAND: weapon1Right?.id ?? null }, turn1, part2, snap2Def, { LEFT_HAND: snap2Def, RIGHT_HAND: snap2DefRight }, armorList2, turn2)
+    if (doStrike2) doStrike(part2, snap2Atk, { LEFT_HAND: snap2Atk, RIGHT_HAND: snap2RightAtk }, { LEFT_HAND: weapon2Left?.id ?? null, RIGHT_HAND: weapon2Right?.id ?? null }, turn2, part1, snap1Def, { LEFT_HAND: snap1Def, RIGHT_HAND: snap1DefRight }, armorList1, turn1)
 
     const moveEvents = [
       ...(moved1 ? [{ actor: part1.characterId, action: 'move', from: null, to: part1.position, hit: false, dodge: false, block: false, crit: false, lucky: false, blockPierced: false, rawDamage: 0, finalDamage: 0, counterDamage: 0, logParts: [`Перемещение в (${part1.position.x}, ${part1.position.y})`] }] : []),
@@ -3037,8 +3023,6 @@ export const BattleService = {
     const blockRecords = [
       ...(blockedOnly(turn1, moved1) ? [{ battleId, roundNumber, actorCharId: part1.characterId, action: 'BLOCK' as BattleAction, ...idleNote(turn1) }] : []),
       ...(blockedOnly(turn2, moved2) ? [{ battleId, roundNumber, actorCharId: part2.characterId, action: 'BLOCK' as BattleAction, ...idleNote(turn2) }] : []),
-      ...(late1 ? [{ battleId, roundNumber, actorCharId: part1.characterId, action: 'BLOCK' as BattleAction, logLine: IDLE_TOO_LATE }] : []),
-      ...(late2 ? [{ battleId, roundNumber, actorCharId: part2.characterId, action: 'BLOCK' as BattleAction, logLine: IDLE_TOO_LATE }] : []),
     ]
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await prisma.battleTurn.createMany({ data: [...moveRecords, ...blockRecords, ...turnRecords] as any })

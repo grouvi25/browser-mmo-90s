@@ -3,7 +3,7 @@ import type { Socket } from 'socket.io'
 import { prisma } from '../../shared/db/prisma'
 import { AppError } from '../../shared/errors/app-error'
 import { logger } from '../../shared/logger/logger'
-import { OUTSKIRTS_ROOM, OutskirtsService } from './outskirts.service'
+import { OUTSKIRTS_ROOM, OutskirtsService, STALE_MS } from './outskirts.service'
 
 type Ack = (result: { ok: boolean; error?: string; [key: string]: unknown }) => void
 
@@ -11,6 +11,17 @@ async function characterOf(socket: Socket): Promise<string | null> {
   if (typeof socket.data.characterId === 'string') return socket.data.characterId
   const character = await prisma.character.findUnique({ where: { userId: socket.data.userId as string }, select: { id: true } })
   return character?.id ?? null
+}
+
+// Дима 09.12: «пропадаете иногда, когда вкладка другая открывается». Фоновая вкладка
+// почти не крутит таймеры, и её пульс опаздывает дольше STALE_MS. Пока сокет жив
+// (соединение держит сам браузер, без таймеров страницы), пульс за неё даёт сервер;
+// закрыли вкладку или усыпили телефон — сокет рвётся, и игрок уходит с карты как раньше.
+const SERVER_PULSE_MS = Math.floor(STALE_MS / 3)
+
+function stopPulse(socket: Socket) {
+  if (socket.data.outskirtsPulse) clearInterval(socket.data.outskirtsPulse as NodeJS.Timeout)
+  socket.data.outskirtsPulse = undefined
 }
 
 const reason = (err: unknown) => err instanceof AppError ? err.message : 'Не получилось'
@@ -30,6 +41,13 @@ export function registerOutskirtsSocket(socket: Socket) {
     const state = await OutskirtsService.join(socket.data.userId as string, socket.id)
     socket.data.outskirts = state.me
     await socket.join(OUTSKIRTS_ROOM)
+    stopPulse(socket)
+    const pulse = setInterval(() => {
+      if (!socket.connected || socket.data.outskirts !== state.me) return stopPulse(socket)
+      void OutskirtsService.ping(state.me).catch(() => undefined)
+    }, SERVER_PULSE_MS)
+    pulse.unref()
+    socket.data.outskirtsPulse = pulse
     ack?.({ ok: true, state })
   }))
 
@@ -48,12 +66,14 @@ export function registerOutskirtsSocket(socket: Socket) {
   socket.on('outskirts:leave', safe(async ack => {
     const characterId = await characterOf(socket)
     await socket.leave(OUTSKIRTS_ROOM)
+    stopPulse(socket)
     if (characterId) await OutskirtsService.leave(characterId, socket.id)
     socket.data.outskirts = undefined
     ack?.({ ok: true })
   }))
 
   socket.on('disconnect', () => {
+    stopPulse(socket)
     const characterId = socket.data.outskirts
     if (typeof characterId === 'string') void OutskirtsService.leave(characterId, socket.id).catch(() => undefined)
   })

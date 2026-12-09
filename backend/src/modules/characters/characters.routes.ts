@@ -192,14 +192,14 @@ export async function charactersRoutes(fastify: FastifyInstance): Promise<void> 
           where: {
             characterId: char.id,
             pointsAvailable: { gte: total },
-            ...Object.fromEntries(deltas.map(([k, v]) => [k, { lte: max - v }])),
+            ...(max > 0 ? Object.fromEntries(deltas.map(([k, v]) => [k, { lte: max - v }])) : {}),
           },
           data: {
             pointsAvailable: { decrement: total },
             ...Object.fromEntries(deltas.map(([k, v]) => [k, { increment: v }])),
           },
         })
-        if (updated.count !== 1) throw new AppError(ErrorCode.CONFLICT, `Не хватает очков или характеристика выше ${max}`, 409)
+        if (updated.count !== 1) throw new AppError(ErrorCode.CONFLICT, max > 0 ? `Не хватает очков или характеристика выше ${max}` : 'Не хватает очков', 409)
         return syncHpMax(tx, char.id)
       })
       return reply.send({ message: `Вложено очков: ${total}`, stats })

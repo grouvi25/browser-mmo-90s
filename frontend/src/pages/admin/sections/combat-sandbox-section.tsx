@@ -36,7 +36,7 @@ const BASE: Fighter = {
 
 const STAT_FIELDS: { key: keyof Fighter; label: string; hint: string }[] = [
   { key: 'str', label: 'STR', hint: 'сила: прибавка к урону' },
-  { key: 'agi', label: 'AGI', hint: 'ловкость: уворот и инициатива' },
+  { key: 'agi', label: 'AGI', hint: 'ловкость: уворот' },
   { key: 'rea', label: 'REA', hint: 'реакция: первый ход, блок, ответка' },
   { key: 'acc', label: 'ACC', hint: 'точность: шанс попадания' },
   { key: 'end', label: 'END', hint: 'выносливость: здоровье и снижение урона' },

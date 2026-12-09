@@ -102,7 +102,9 @@ describe('пригород', () => {
     expect(state.players.find(w => w.id === p.character.id)?.path[0]).toEqual(MAP.spawn)
     expect(state.nodes).toHaveLength(c.nodes)
     expect(state.mobs).toHaveLength(c.bots)
-    expect(state.quota).toEqual({ perDay: c.pickupsPerDay, left: c.pickupsPerDay })
+    // Дима 09.12: лимита находок нет — счётчик не приходит.
+    expect(c.pickupsPerDay).toBe(0)
+    expect(state.quota).toBeNull()
     expect(state.bag).toEqual([])
     expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.character.id } })).location).toBe('/outskirts')
     // Повторный вход ничего не досыпает.
@@ -171,7 +173,7 @@ describe('пригород', () => {
     await OutskirtsService.leave(rival.character.id)
     const got = await mine(p.user.id, node.id)
     expect(c.finds.wood.loot.map(row => row.code)).toContain(got.code)
-    expect(got.left).toBe(c.pickupsPerDay - 1)
+    expect(got.left).toBeNull()
     // Инструмент на одну добычу кончился.
     expect(got.tool.usesLeft).toBe(0)
     const axe = await testPrisma.itemInstance.findFirstOrThrow({ where: { ownerId: p.character.id, template: { code: c.finds.wood.tool } } })
@@ -199,7 +201,7 @@ describe('пригород', () => {
     const again = await OutskirtsService.join(p.user.id)
     expect(again.players.find(w => w.id === p.character.id)!.path[0]).toEqual(MAP.spawn)
     expect(again.bag).toEqual([])
-    expect(again.quota.left).toBe(c.pickupsPerDay - 1)
+    expect(again.quota).toBeNull()
   })
 
   it('инструменты в госмагазине: уровень и запас числом, на смены не годятся', async () => {

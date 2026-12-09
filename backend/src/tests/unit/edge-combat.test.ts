@@ -87,9 +87,10 @@ describe('ровная пуха (Дима 15.11)', () => {
     const defender = { ...def({ agi: 20, rea: 2, luck: 0, agr: 1 }), end: 0, aluck: 0, antiSkillLevel: 0 } as never
     // rng 0: попал, удачный, ответка срабатывает; крит тоже 0 < шанса.
     const strike = () => resolveZonalAttack(attacker, defender, { zone: 'HEAD', blockedZones: ['HEAD'], zoneArmor: 0, rng: () => 0 })
-    const C = BalanceConfig.counter as { onPiercedBlock: boolean }
-    const saved = C.onPiercedBlock
+    const C = BalanceConfig.counter as { onPiercedBlock: boolean; onHit: boolean }
+    const saved = C.onPiercedBlock, savedHit = C.onHit
     try {
+      C.onHit = false
       C.onPiercedBlock = false
       const off = strike()
       expect(off.blockPierced).toBe(true)
@@ -101,6 +102,25 @@ describe('ровная пуха (Дима 15.11)', () => {
       expect(on.counterDamage).toBeGreaterThan(0)
     } finally {
       C.onPiercedBlock = saved
+      C.onHit = savedHit
     }
+  })
+
+  it('Дима 09.12: ответка при любом попадании, на уворот — нет', () => {
+    const attacker = {
+      ...atk({ agi: 20, rea: 2, luck: 0, agr: 1 }), str: 50, end: 15, weaponSkillLevel: 10, minDamage: 50, maxDamage: 50,
+      critDamageBonus: 0, flatDamageBonus: 0, equipmentWeight: 0,
+    } as never
+    const defender = { ...def({ agi: 20, rea: 2, luck: 0, agr: 1 }), end: 0, aluck: 0, antiSkillLevel: 0 } as never
+    expect(BalanceConfig.counter.onHit).toBe(true)
+    // rng 0: попал в открытую зону, ответка срабатывает и пишется в строку удара.
+    const hit = resolveZonalAttack(attacker, defender, { zone: 'HEAD', blockedZones: [], zoneArmor: 0, rng: () => 0 })
+    expect(hit.hit && !hit.block && !hit.dodge).toBe(true)
+    expect(hit.counterDamage).toBeGreaterThan(0)
+    expect(hit.logParts.at(-1)).toMatch(/ \+ ответка \d+$/)
+    // rng 0.99: уворот — ответа нет.
+    const miss = resolveZonalAttack(attacker, defender, { zone: 'HEAD', blockedZones: [], zoneArmor: 0, rng: () => 0.99 })
+    expect(miss.hit).toBe(false)
+    expect(miss.counterDamage).toBe(0)
   })
 })

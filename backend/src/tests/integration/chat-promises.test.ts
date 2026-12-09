@@ -37,6 +37,14 @@ async function player(opts: { level?: number; money?: number; dollars?: number; 
 const post = (url: string, headers: Record<string, string>, payload: unknown = {}) => app.inject({ method: 'POST', url, headers, payload: payload as object })
 
 describe('Обещания из чата 22.10', () => {
+  it('№235: потолка 20 у характеристики нет', async () => {
+    const p = await player({ end: 19 })
+    await testPrisma.characterStats.update({ where: { characterId: p.character.id }, data: { pointsAvailable: 10 } })
+    const res = await post('/api/characters/stats/apply', p.headers, { deltas: { end: 10 } })
+    expect(res.statusCode).toBe(200)
+    expect((await testPrisma.characterStats.findUniqueOrThrow({ where: { characterId: p.character.id } })).end).toBe(29)
+  })
+
   it('характеристики: черновик подтверждается разом, свиток возвращает очки, HP пересчитывается', async () => {
     const p = await player()
     const bad = await post('/api/characters/stats/apply', p.headers, { deltas: { end: 2, agi: 2 } })

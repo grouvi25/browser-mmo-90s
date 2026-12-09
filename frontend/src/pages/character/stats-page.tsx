@@ -11,7 +11,7 @@ import { useState } from 'react'
 import { useCityTutorial } from '../../widgets/city-tutorial/use-city-tutorial'
 import {
   Dumbbell, Wind, Activity, Target, Droplet, Clover, Flame, Crown,
-  Heart, Scale, Zap, BarChart2, ShieldCheck,
+  Heart, Scale, BarChart2, ShieldCheck,
 } from 'lucide-react'
 
 // Авторитет скрыт до доработки (Дима 14.11).
@@ -20,7 +20,6 @@ type StatKey = typeof STAT_KEYS[number]
 type Draft = Partial<Record<StatKey, number>>
 
 const RESPEC_PRICE = 5000
-const MAX_STAT = 20
 
 // Lucide иконки для каждой характеристики
 const STAT_ICON_MAP: Record<string, React.ReactNode> = {
@@ -38,7 +37,7 @@ const STAT_ICON_MAP: Record<string, React.ReactNode> = {
 /** Производные параметры — формулы те же, что на сервере. */
 function derived(s: Record<string, number>, level: number) {
   // Как на сервере: до ближайшего кратного 5 (28.11).
-  return { hp: Math.max(5, Math.round((60 + s.end * 6 + level * 2) / 5) * 5), carry: 20 + s.str * 6, init: s.rea * 1.2 + s.agi * 0.6 }
+  return { hp: Math.max(5, Math.round((60 + s.end * 6 + level * 2) / 5) * 5), carry: 20 + s.str * 6 }
 }
 
 function Delta({ now, next, digits = 0, unit = '' }: { now: number; next: number; digits?: number; unit?: string }) {
@@ -122,7 +121,6 @@ export function StatsPage() {
           <div className="stats-derived">
             <div><span><Heart size={11} /> HP</span><b><Delta now={before.hp + gearHp} next={after.hp + gearHp} /></b><small>60 + ВЫН×6 + Ур.×2{gearHp > 0 && <> = {before.hp}, с вещей +{gearHp}</>}</small></div>
             <div><span><Scale size={11} /> Перенос веса</span><b><Delta now={before.carry} next={after.carry} unit=" кг" /></b><small>20 + СИЛ×6</small></div>
-            <div><span><Zap size={11} /> Инициатива</span><b>~<Delta now={before.init} next={after.init} digits={1} /></b><small>РЕА×1.2 + ЛВК×0.6</small></div>
           </div>
 
           {char.stats.pointsAvailable > 0 ? (
@@ -151,8 +149,8 @@ export function StatsPage() {
                     <td className="stats-table__action">
                       <button className="btn btn-sm" disabled={add <= 0 || busy}
                         onClick={() => bump(key, -1)} title={`−1 ${STAT_FULL[key]}`} aria-label={`−1 ${STAT_FULL[key]}`}>−</button>
-                      <button className="btn btn-sm btn-success" disabled={points <= 0 || val >= MAX_STAT || busy}
-                        data-tutorial-focus={guided && key === 'str' && points > 0 && val < MAX_STAT && !applyMut.isPending ? 'stat-plus' : undefined}
+                      <button className="btn btn-sm btn-success" disabled={points <= 0 || busy}
+                        data-tutorial-focus={guided && key === 'str' && points > 0 && !applyMut.isPending ? 'stat-plus' : undefined}
                         onClick={() => bump(key, 1)} title={`+1 ${STAT_FULL[key]}`} aria-label={`+1 ${STAT_FULL[key]}`}>+</button>
                     </td>
                   </tr>
@@ -164,7 +162,7 @@ export function StatsPage() {
           <div className="stats-actions">
             <button className="btn" disabled={used === 0 || busy} onClick={() => setDraft({})}>Сбросить</button>
             <button className="btn btn-primary" disabled={used === 0 || busy}
-              data-tutorial-focus={guided && used > 0 && (points === 0 || next.str >= MAX_STAT) ? 'stat-confirm' : undefined}
+              data-tutorial-focus={guided && used > 0 && points === 0 ? 'stat-confirm' : undefined}
               onClick={() => applyMut.mutate(draft)}>Подтвердить</button>
           </div>
 
