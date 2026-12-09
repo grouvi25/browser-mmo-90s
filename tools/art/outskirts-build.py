@@ -123,9 +123,25 @@ def read_table(path):
     return out
 
 
+# До предлога — сам предмет: «Дерево за серым гаражом» — это дерево, а не гараж.
+PLACE_WORDS = (' у ', ' за ', ' над ', ' под ', ' на ', ' в ', ' к ', ' с ', ' от ', ' перед ', ' возле ', ' слева', ' справа',
+               ' южнее', ' севернее', ' восточнее', ' западнее', ' —')
+
+
+def head(name: str) -> str:
+    n = ' ' + name.lower() + ' '
+    cut = min((n.find(w) for w in PLACE_WORDS if n.find(w) > 0), default=len(n))
+    return n[:cut].strip()
+
+
 def blocker(name: str):
     """Какая часть силуэта мешает пройти: (доля снизу, доля ширины по центру) или None."""
-    n = name.lower()
+    n = head(name)
+    # Растения первыми: «куст между забором и гаражом» — куст.
+    if n.startswith(('берёза', 'дерево', 'молодое дерево')):
+        return (0.06, 0.3)
+    if 'куст' in n:
+        return (0.28, 0.8)
     if 'бетонная секция' in n or 'стена' in n or 'столб' in n:
         return (1.0, 1.0)
     if 'гараж' in n or 'здание' in n:
@@ -138,10 +154,6 @@ def blocker(name: str):
         return (0.6, 1.0)
     if any(k in n for k in ('бочка', 'ящик', 'поддон', 'блок', 'лавка', 'урна', 'шина', 'лист металла')):
         return (0.45, 1.0)
-    if 'берёза' in n or 'дерево' in n:
-        return (0.06, 0.3)
-    if 'куст' in n:
-        return (0.28, 0.8)
     return None
 
 
@@ -185,6 +197,9 @@ else:
 
 sprites = {}
 decor = []
+# Твёрдое (гаражи, лавки, забор…): клетку, которую оно задевает хоть на точку,
+# не пускаем — иначе ноги заходят на край стены на несколько пикселей.
+hard = Image.new('L', (W, H), 0)
 for num, x, y in places:
     r = by_num[num]
     name = r['Название']
@@ -203,7 +218,8 @@ for num, x, y in places:
         sprite.save(os.path.join(ASSETS, file), 'WEBP', quality=82, method=6)
         sprites[num] = True
     # id — номер картинки: по нему находки берут себе вид (sprites в balance.config).
-    decor.append({'id': num, 'name': name, 'x': x, 'y': y, 'w': w, 'h': h, 'file': file, 'flat': flat(name)})
+    item = {'id': num, 'name': name, 'x': x, 'y': y, 'w': w, 'h': h, 'file': file, 'flat': flat(name)}
+    decor.append(item)
 
     rule = blocker(name)
     if rule:
@@ -215,15 +231,24 @@ for num, x, y in places:
         ImageDraw.Draw(cut).rectangle([left, top, w - left - 1, h - 1], fill=255)
         solid = ImageChops.multiply(mask, cut)
         walk.paste(0, (x, y), solid)
+        box = solid.getbbox()
+        if width == 1.0 and box:
+            # Забор и столбы — по-старому (70% клетки): проём ворот между
+            # столбами всего 21 px, строгое правило его закрывает.
+            if share < 1.0:
+                hard.paste(255, (x, y), solid)
+            # Опора предмета: кто стоит сбоку от неё, рисуется перед предметом,
+            # а не за ним (иначе край гаража режет персонажа пополам).
+            item['foot'] = [x + box[0], y + box[1], x + box[2], y + box[3]]
 
 # Сетка: клетка проходима, если проходимо не меньше 70% её точек.
 grid = []
 for gy in range(GH):
     row = []
     for gx in range(GW):
-        box = walk.crop((gx * CELL, gy * CELL, gx * CELL + CELL, gy * CELL + CELL))
-        hist = box.histogram()
-        row.append('1' if hist[255] >= CELL * CELL * 0.7 else '0')
+        cell = (gx * CELL, gy * CELL, gx * CELL + CELL, gy * CELL + CELL)
+        free = walk.crop(cell).histogram()[255] >= CELL * CELL * 0.7
+        row.append('1' if free and not hard.crop(cell).getbbox() else '0')
     grid.append(''.join(row))
 
 # Выходы всегда проходимы, даже если край многоугольника их задел.
@@ -233,6 +258,18 @@ for e in EXITS:
         for gx in range(e['x'] // CELL, min(GW, (e['x'] + e['w']) // CELL + 1)):
             line[gx] = '1'
         grid[gy] = ''.join(line)
+
+# Ворота должны остаться связаны с точкой входа (узкий проём между столбами).
+seen, todo = set(), [(SPAWN['x'] // CELL, SPAWN['y'] // CELL)]
+while todo:
+    cx, cy = todo.pop()
+    if (cx, cy) in seen or not (0 <= cx < GW and 0 <= cy < GH) or grid[cy][cx] != '1':
+        continue
+    seen.add((cx, cy))
+    todo += [(cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)]
+for e in EXITS:
+    if not any(e['x'] // CELL <= cx <= (e['x'] + e['w']) // CELL and e['y'] // CELL <= cy <= (e['y'] + e['h']) // CELL for cx, cy in seen):
+        raise SystemExit(f"от точки входа не дойти до выхода {e['key']}")
 
 # Фон кусками: целиком 7680×3840 браузер телефона держит плохо, а так рисуются
 # только куски, которые сейчас на экране.

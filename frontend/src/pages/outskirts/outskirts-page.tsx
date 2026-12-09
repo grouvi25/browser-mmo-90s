@@ -34,6 +34,22 @@ const GROUND_FILES = import.meta.glob('./assets/ground-*.webp', { eager: true, i
 const BOT_FILES = import.meta.glob('./assets/bot-*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const DECOR = MAP.decor
 const DECOR_BY_ID = new Map(DECOR.map(d => [d.id, d]))
+/** Опоры твёрдых предметов (гаражи, лавки, забор): [x0, y0, x1, y1] и низ картинки. */
+const FEET = DECOR.flatMap(d => 'foot' in d && Array.isArray(d.foot) ? [{ foot: d.foot as number[], bottom: d.y + d.h }] : [])
+/** Насколько персонаж шире точки, где стоит: столько сбоку от опоры он ещё задевает предмет. */
+const BODY = 30
+/**
+ * Глубина того, кто стоит в (x, y). Обычно — y ног. Но если он сбоку от опоры
+ * предмета на её уровне, рисуем его перед предметом: иначе край гаража или
+ * лавки, нарисованный поверх, режет его пополам.
+ */
+function depth(x: number, y: number): number {
+  let key = y
+  for (const { foot, bottom } of FEET) {
+    if (y >= foot[1] && y < bottom && x >= foot[0] - BODY && x <= foot[2] + BODY) key = Math.max(key, bottom + 0.5)
+  }
+  return key
+}
 
 const FRAME = 96
 const ANCHOR = { x: 48, y: 82 }
@@ -592,7 +608,7 @@ export function OutskirtsPage() {
         const img = image(decorSrc(d.file))
         const lit = w.hover?.type === 'node' && w.hover.id === node.id
         const taken = !!node.busyBy && node.busyBy !== w.me
-        items.push({ y: node.y, draw: () => {
+        items.push({ y: depth(node.x, node.y), draw: () => {
           ctx.fillStyle = taken ? 'rgba(200, 200, 200, .22)' : `rgba(255, 226, 120, ${lit ? 0.6 : pulse})`
           ctx.beginPath()
           ctx.ellipse(node.x, node.y - d.h * 0.35, d.w / 2 + 10, d.h * 0.45 + 8, 0, 0, Math.PI * 2)
@@ -607,7 +623,7 @@ export function OutskirtsPage() {
       for (const mob of w.mobs.values()) {
         const img = image(botSrc(mob.kind))
         const lit = w.hover?.type === 'mob' && w.hover.id === mob.id
-        items.push({ y: mob.y, draw: () => {
+        items.push({ y: depth(mob.x, mob.y), draw: () => {
           ctx.fillStyle = 'rgba(0, 0, 0, .28)'
           ctx.beginPath()
           ctx.ellipse(mob.x, mob.y, 20, 7, 0, 0, Math.PI * 2)
@@ -628,7 +644,7 @@ export function OutskirtsPage() {
         const lit = w.hover?.type === 'player' && w.hover.id === walker.id
         const mine = walker.id === w.me
         labels.push({ x: pos.at.x, y: pos.at.y - 86, text: `${walker.nick} [${walker.level}]`, mine })
-        items.push({ y: pos.at.y, draw: () => {
+        items.push({ y: depth(pos.at.x, pos.at.y), draw: () => {
           ctx.fillStyle = mine ? 'rgba(255, 236, 160, .45)' : 'rgba(0, 0, 0, .28)'
           ctx.beginPath()
           ctx.ellipse(pos.at.x, pos.at.y, 18, 6, 0, 0, Math.PI * 2)
