@@ -60,6 +60,11 @@ jobs:
       - name: Check server gate
         run: ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} ping
 
+      # Замок доски (09.12): коммит без задачи, чужая задача или чужие файлы —
+      # выкладка стоит, бот пишет в «Задачи». Подробно: docs/dev-board-lock.md.
+      - name: Board lock
+        run: ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} board-gate ${{ steps.target.outputs.sha }}
+
       # Сервер чужой и маленький, поэтому образы собираются здесь, а не на нём.
       # Сам выкат и откат описаны в infra/deploy/timeweb/cd-deploy.sh.
       - name: Build Docker images

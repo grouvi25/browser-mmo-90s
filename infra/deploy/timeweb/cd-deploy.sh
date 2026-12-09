@@ -114,5 +114,8 @@ while read -r n old; do
   echo "$n $old -> $code"
 done < "$T/neighbors-before.txt"
 
+# Доска (замок 09.12): что выкачено, «Готово: №…» закрывает задачи. Сбой доски выкат не валит.
+$C exec -T backend node dist/scripts/dev-board-gate.js deployed "$SHA" 2>&1 | tail -2 || true
+
 echo ok > "$T/cd.status"
 stamp "ГОТОВО $SHA"

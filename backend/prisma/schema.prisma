@@ -3113,6 +3113,15 @@ model DevBoardItem {
   doneBy       String?  @map("done_by")
   createdBy    String?  @map("created_by")
   messageId    Int?     @map("message_id")
+  /// Замок (09.12): файлы, которые взявший уже правил по этой задаче. Пока задача в работе,
+  /// чужой коммит в них не выкатится, если взявший не уступил.
+  files        String[] @default([])
+  /// Кому взявший уступил свои файлы (кнопка «Уступаю»).
+  yieldTo      String[] @default([]) @map("yield_to")
+  /// Последний выкатываемый коммит по задаче: по нему видно, что она живая.
+  lastPushAt   DateTime? @map("last_push_at")
+  /// Когда бот напомнил о зависшей задаче.
+  remindedAt   DateTime? @map("reminded_at")
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 

@@ -64,6 +64,8 @@ export function cardHtml(item: DevBoardItem, icons: Icons, adminUrl?: string | n
       ['bolt', 'Статус', status],
       ['time', isTicket ? 'Пришло' : 'Заведено', `${since(item.createdAt)}${!isTicket && item.createdBy ? ` · ${esc(item.createdBy)}` : ''}`],
       ...(item.status === 'DONE' && rating != null ? [['rank', 'Оценка', signed(rating)] as [string, string, string]] : []),
+      // Замок (09.12): что взявший уже правил — чужой коммит в эти файлы не выкатится.
+      ...(item.status === 'TAKEN' && item.files?.length ? [['list', 'Файлы', esc(item.files.slice(0, 4).map(f => f.split('/').pop()).join(', ') + (item.files.length > 4 ? ` и ещё ${item.files.length - 4}` : ''))] as [string, string, string]] : []),
     ], icons),
   ]
   if (item.status !== 'DONE') {

@@ -18,6 +18,7 @@ import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
 import { logger } from '../../shared/logger/logger'
 import { ICONS, cardHtml, ratingHtml, summaryHtml, type Icons } from './dev-board.cards'
+import { BoardGate, type GateCommit } from './dev-board.gate'
 
 export function devBoardConfigured(): boolean {
   return Boolean(env.TELEGRAM_BOT_TOKEN && env.DEV_BOARD_CHAT_ID && env.DEV_BOARD_TOKEN)
@@ -272,7 +273,7 @@ export const DevBoard = {
     safe(async () => {
       const item = await prisma.devBoardItem.findUnique({ where: { ticketNumber: number } })
       if (!item || item.status === 'DONE') return
-      await render(await prisma.devBoardItem.update({ where: { id: item.id }, data: { status: 'DONE', doneBy: item.takenBy ?? by } }))
+      await render(await prisma.devBoardItem.update({ where: { id: item.id }, data: { status: 'DONE', doneBy: item.takenBy ?? by, files: [], yieldTo: [] } }))
     })
   },
 
@@ -291,7 +292,7 @@ export const DevBoard = {
     if (item.status === 'DONE') throw new AppError(ErrorCode.CONFLICT, 'Уже готово', 409)
     if (item.status === 'TAKEN' && item.takenBy !== who) throw new AppError(ErrorCode.CONFLICT, `Уже взял ${item.takenBy}`, 409)
     // Условие в where: двое нажали одновременно — возьмёт один.
-    const changed = await prisma.devBoardItem.updateMany({ where: { id, OR: [{ status: 'OPEN' }, { takenBy: who }] }, data: { status: 'TAKEN', takenBy: who } })
+    const changed = await prisma.devBoardItem.updateMany({ where: { id, OR: [{ status: 'OPEN' }, { takenBy: who }] }, data: { status: 'TAKEN', takenBy: who, lastPushAt: new Date(), remindedAt: null } })
     if (changed.count !== 1) throw new AppError(ErrorCode.CONFLICT, 'Только что взял кто-то другой', 409)
     const next = await prisma.devBoardItem.findUniqueOrThrow({ where: { id } })
     await render(next)
@@ -301,7 +302,8 @@ export const DevBoard = {
   async done(id: number, who: string) {
     const item = await prisma.devBoardItem.findUnique({ where: { id } })
     if (!item) throw new AppError(ErrorCode.NOT_FOUND, 'Нет такой карточки', 404)
-    const next = await prisma.devBoardItem.update({ where: { id }, data: { status: 'DONE', doneBy: who, takenBy: item.takenBy ?? who } })
+    // Готово — замок на файлы снят (dev-board.gate.ts).
+    const next = await prisma.devBoardItem.update({ where: { id }, data: { status: 'DONE', doneBy: who, takenBy: item.takenBy ?? who, files: [], yieldTo: [] } })
     await render(next)
     return next
   },
@@ -309,7 +311,7 @@ export const DevBoard = {
   async free(id: number) {
     const item = await prisma.devBoardItem.findUnique({ where: { id } })
     if (!item) throw new AppError(ErrorCode.NOT_FOUND, 'Нет такой карточки', 404)
-    const next = await prisma.devBoardItem.update({ where: { id }, data: { status: 'OPEN', takenBy: null, doneBy: null } })
+    const next = await prisma.devBoardItem.update({ where: { id }, data: { status: 'OPEN', takenBy: null, doneBy: null, files: [], yieldTo: [], remindedAt: null } })
     await render(next)
     return next
   },
@@ -361,6 +363,18 @@ export const DevBoard = {
     }
     const recent = await prisma.devBoardItem.findMany({ where: { status: 'DONE' }, orderBy: { updatedAt: 'desc' }, take: 15 })
     return { active, recentDone: recent }
+  },
+
+  // ── Замок (dev-board.gate.ts) ─────────────────────────────
+  /** Проверка коммитов перед выкладкой; взятое по коммиту перерисовывается на доске. */
+  async gate(commits: GateCommit[], opts: { dry: boolean; sha?: string }) {
+    return BoardGate.check(commits, { ...opts, onTake: async id => { const item = await prisma.devBoardItem.findUnique({ where: { id } }); if (item) await render(item) } })
+  },
+  async deployed(sha: string) {
+    await BoardGate.deployed(sha, async (id, who) => { await this.done(id, who) })
+  },
+  async sweep() {
+    await BoardGate.sweep(async id => { await this.free(id) })
   },
 
   // ── Рейтинг (ставит только владелец доски) ─────────────

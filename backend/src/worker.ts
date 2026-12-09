@@ -26,6 +26,7 @@ import { writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { watchOverrides } from './modules/admin-balance/balance-overrides.service'
+import { DevBoard } from './modules/dev-board/dev-board.service'
 
 async function startWorker(): Promise<void> {
   logger.info('🔧 Starting MMO 90s BullMQ workers...')
@@ -136,6 +137,12 @@ async function startWorker(): Promise<void> {
     } catch (err) { logger.error({ err }, '[Worker] Helper rent error') }
   }, 60 * 60 * 1000)
 
+  // Доска (замок 09.12): раз в час напомнить о задачах без движения, через сутки снять.
+  const boardSweepTimer = setInterval(async () => {
+    try { await DevBoard.sweep() }
+    catch (err) { logger.error({ err }, '[Worker] Dev board sweep error') }
+  }, 60 * 60 * 1000)
+
   const IDEMPOTENCY_CLEANUP_MS = 60 * 60 * 1000
   const runIdempotencyCleanup = async () => {
     try {
@@ -183,6 +190,7 @@ const shutdown = async (signal: string): Promise<void> => {
     clearInterval(houseSiegesTimer)
     clearInterval(homeRaidsTimer)
     clearInterval(idempotencyCleanupTimer)
+    clearInterval(boardSweepTimer)
     stopEconomyMetrics()
     clearInterval(heartbeatTimer)
     await disconnectDb()

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Замок доски до пуша (docs/dev-board-lock.md). Ставится сам: npm install в backend.
+exec node "$(git rev-parse --show-toplevel)/scripts/board-check.mjs" "$@"

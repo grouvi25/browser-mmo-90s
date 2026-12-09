@@ -7,6 +7,7 @@ import { env } from '../../config/env'
 import { logger } from '../../shared/logger/logger'
 import { AppError } from '../../shared/errors/app-error'
 import { DevBoard, devBoardConfigured, devBoardWebhookSecret, devName } from './dev-board.service'
+import { BoardGate, parseRefs } from './dev-board.gate'
 
 const same = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b)
@@ -65,6 +66,11 @@ export async function devBoardRoutes(fastify: FastifyInstance): Promise<void> {
           } else if (action === 'take') { await DevBoard.take(id, who); answer = 'Взял' }
           else if (action === 'done') { await DevBoard.done(id, who); answer = 'Готово' }
           else if (action === 'free') { await DevBoard.free(id); answer = 'Свободно' }
+          // Замок (dev-board.gate.ts): уступить по остановленной выкладке, пропустить, просьба уступить, «ещё делаю».
+          else if (action === 'gy') answer = await BoardGate.yieldFor(raw, Number(cb.data!.split(':')[2]), who)
+          else if (action === 'ga') answer = await BoardGate.allow(raw, who, isOwner)
+          else if (action === 'gk' || action === 'gn') answer = await BoardGate.answerAsk(id, cb.data!.split(':').slice(2).join(':'), action === 'gk', who)
+          else if (action === 'gl') answer = await BoardGate.alive(id, who)
         } catch (err) {
           answer = err instanceof AppError ? err.message : 'Не получилось'
         }
@@ -102,6 +108,11 @@ export async function devBoardRoutes(fastify: FastifyInstance): Promise<void> {
               await tgCall('sendMessage', { chat_id: env.DEV_BOARD_CHAT_ID, text: err instanceof AppError ? err.message : 'Не получилось' })
             }
           }
+        } else if (name === '/yield') {
+          // /yield 233 или /yield задача 146 — попросить хозяина уступить задачу и её файлы.
+          const [ref] = parseRefs(rest.join(' ').replace(/^(\d+)$/, '№$1'))
+          if (ref) await BoardGate.ask(ref, devName(msg.from))
+          else await tgCall('sendMessage', { chat_id: env.DEV_BOARD_CHAT_ID, text: 'Напишите так: /yield 233 или /yield задача 146' })
         } else if (name === '/rating') {
           await DevBoard.ratingToChat()
         } else if (name === '/board') {
@@ -140,6 +151,23 @@ export async function devBoardRoutes(fastify: FastifyInstance): Promise<void> {
     if (!guard(req, reply)) return
     const body = z.object({ text: z.string().max(1500) }).parse(req.body)
     return reply.send(await DevBoard.setContext(IdParam.parse(req.params.id), body.text))
+  })
+
+  // Замок: проверить коммиты до пуша (dry) — хук .githooks/pre-push.
+  const Commit = z.object({ sha: z.string().regex(/^[0-9a-f]{40}$/), email: z.string().max(200), name: z.string().max(200), message: z.string().max(20_000), files: z.array(z.string().max(500)).max(2000) })
+  fastify.post('/gate', async (req, reply) => {
+    if (!guard(req, reply)) return
+    const body = z.object({ commits: z.array(Commit).max(300) }).parse(req.body)
+    return reply.send(await DevBoard.gate(body.commits, { dry: true }))
+  })
+
+  // Коммит ушёл без номера — привязать к задаче задним числом.
+  fastify.post<{ Params: { sha: string } }>('/commits/:sha/link', async (req, reply) => {
+    if (!guard(req, reply)) return
+    const sha = z.string().regex(/^[0-9a-f]{40}$/).parse(req.params.sha)
+    const [ref] = parseRefs(z.object({ ref: z.string().max(40) }).parse(req.body).ref)
+    if (!ref) return reply.code(422).send({ message: 'Пример: {"ref": "№229"} или {"ref": "задача 146"}' })
+    return reply.send(await BoardGate.link(sha, ref))
   })
 
   fastify.post('/tasks', async (req, reply) => {

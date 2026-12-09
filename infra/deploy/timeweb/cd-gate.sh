@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Вход автовыкатки на сервер. Ключ из GitHub прописан в authorized_keys с forced command,
-# поэтому этот скрипт принимает только три команды и не даёт выполнить что-то другое.
+# поэтому этот скрипт принимает только эти команды и не даёт выполнить что-то другое.
 set -euo pipefail
 T=/opt/mmo90s-tools
 
@@ -10,6 +10,12 @@ case "${SSH_ORIGINAL_COMMAND:-}" in
     ;;
   load)
     gunzip | docker load
+    ;;
+  board-gate\ *)
+    # Замок доски (09.12): у каждого нового коммита задача на доске и свои файлы.
+    sha="${SSH_ORIGINAL_COMMAND#board-gate }"
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "Плохой коммит" >&2; exit 2; }
+    bash "$T/board-gate.sh" "$sha"
     ;;
   deploy\ *)
     sha="${SSH_ORIGINAL_COMMAND#deploy }"
