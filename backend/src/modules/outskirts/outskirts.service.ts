@@ -25,7 +25,7 @@ import { BattleService } from '../battles/battles.service'
 import { ambushRefusal } from '../battles/ambush-rules'
 import { blocksCombat, combatReady } from '../battles/injuries.formulas'
 import { moscowDay } from '../tickets/daily-ticket.service'
-import { MAP, positionAlong, randomSpot, reachable, segmentWalkable, pathLength, type Path, type Point } from './outskirts-map'
+import { MAP, positionAlong, randomSpot, reachable, segmentWalkable, pathLength, strollAt, strollRoute, type Path, type Point, type Stroll } from './outskirts-map'
 import { BAG_KEY, addToBag, bagOf, bagSize, forgetSpot, markDuel, rememberSpot, takeBag, type Bag } from './outskirts-bag'
 
 export const OUTSKIRTS_ROOM = 'outskirts'
@@ -60,7 +60,8 @@ const REACH_SLACK = 40
 /** look — какой персонаж нарисован: m1–m3 или w1–w3 (комплект анимаций Димы 09.12). */
 export type Walker = { id: string; nick: string; level: number; look?: string; path: Path; at: number; seen: number; sid?: string }
 export type Find = { id: string; kind: string; x: number; y: number; sprite: number }
-export type Mob = { id: string; kind: string; x: number; y: number }
+/** x, y — место бота; route/pause/at — его прогулка вокруг места (strollAt). */
+export type Mob = { id: string; kind: string; x: number; y: number } & Partial<Stroll>
 
 const C = () => BalanceConfig.outskirts
 const roll = () => randomInt(0, 1_000_000) / 1_000_000
@@ -128,6 +129,20 @@ export const nearGate = (p: Point) => gateDistance(p) <= C().gateRadius + REACH_
 /** Тихий пятачок у ворот: тут не нападают (Дима 08.12). */
 export const inSafeZone = (p: Point) => gateDistance(p) <= C().safeRadius
 
+/** Бот для игры: с именем и пометкой «сильнее». */
+const publicMob = (m: Mob) => ({ ...m, name: C().mobs[m.kind]?.name ?? m.kind, stronger: !!C().mobs[m.kind]?.stronger })
+
+/** Прогулка бота: круг у места, стоянка 3–7 с, у каждого бота свой ход времени. */
+export function strollFor(home: Point, now = Date.now()): Stroll {
+  return { route: strollRoute(home, roll), pause: between(3000, 7000), at: now - randomInt(0, 60_000) }
+}
+
+/** Бот рядом: где он сейчас или где был в последние 20 с (пока игрок подтверждал драку, бот мог отойти). */
+export function mobNear(p: Point, mob: Mob, now: number, reach = C().reach): boolean {
+  for (let back = 0; back <= 20_000; back += 250) if (near(p, strollAt(mob, now - back).at, reach)) return true
+  return false
+}
+
 const parse = <T>(raw: Record<string, string>): T[] => Object.values(raw).flatMap(v => {
   try { return [JSON.parse(v) as T] } catch { return [] }
 })
@@ -181,9 +196,9 @@ async function spawn(kind: 'node' | 'mob', taken: Point[]) {
     return node
   }
   const [key] = pickWeighted(C().mobs)
-  const mob: Mob = { id: randomUUID(), kind: key, x: spot.x, y: spot.y }
+  const mob: Mob = { id: randomUUID(), kind: key, x: spot.x, y: spot.y, ...strollFor(spot) }
   await redis.hset(KEY.mobs, mob.id, JSON.stringify(mob))
-  publish(OUTSKIRTS_ROOM, 'outskirts:mob', mob)
+  publish(OUTSKIRTS_ROOM, 'outskirts:mob', publicMob(mob))
   return mob
 }
 
@@ -211,6 +226,12 @@ export async function refill(now = Date.now()) {
     }
     const nodes = all.filter(n => reachable(n.x, n.y))
     const mobs = allMobs.filter(m => reachable(m.x, m.y))
+    // Боты, насыпанные до прогулок, стояли столбом — даём им круг.
+    for (const mob of mobs.filter(m => !m.route)) {
+      Object.assign(mob, strollFor(mob))
+      await redis.hset(KEY.mobs, mob.id, JSON.stringify(mob))
+      publish(OUTSKIRTS_ROOM, 'outskirts:mob', publicMob(mob))
+    }
     const taken: Point[] = [...nodes, ...mobs]
     const waiting = (kind: string) => pending.filter(m => m.startsWith(`${kind}:`)).length
     // Сверх нормы не кладём: если норму в админке снизили, лишнее просто не вернётся.
@@ -318,7 +339,7 @@ export const OutskirtsService = {
       me: characterId,
       players: players.map(publicWalker),
       nodes: finds.map((n, i) => ({ ...n, name: c.finds[n.kind]?.name ?? n.kind, busyBy: claims[i] ?? null })),
-      mobs: parse<Mob>(mobs).map(m => ({ ...m, name: c.mobs[m.kind]?.name ?? m.kind, stronger: !!c.mobs[m.kind]?.stronger })),
+      mobs: parse<Mob>(mobs).map(publicMob),
       quota: { perDay: c.pickupsPerDay, left: Math.max(0, c.pickupsPerDay - picked) },
       bag: await bagView(bag),
       mineSec: c.mineSec,
@@ -517,7 +538,7 @@ export const OutskirtsService = {
     const raw = await redis.hget(KEY.mobs, mobId)
     if (!raw) refuse('Этого уже побили')
     const mob = JSON.parse(raw!) as Mob
-    if (!near(walkerAt(w!), mob)) refuse('Подойдите ближе')
+    if (!mobNear(walkerAt(w!), mob, Date.now())) refuse('Подойдите ближе')
     const kind = C().mobs[mob.kind]
     const bots = await prisma.bot.findMany({ where: { isActive: true }, select: { code: true, name: true, battleLevel: true } })
     const bot = chooseBot(bots, character.battleLevel, !!kind?.stronger)

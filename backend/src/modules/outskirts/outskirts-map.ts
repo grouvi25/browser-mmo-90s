@@ -113,3 +113,45 @@ export function randomSpot(random: () => number, taken: Point[] = [], gap = 64, 
   }
   return null
 }
+
+// ── Боты бродят (Дима 09.12: у ботов и врагов есть ходьба) ──────────────
+// Бот ходит по короткому кругу у своего места: дом → точка → дом → точка → дом,
+// на каждой точке стоит pause мс. Где он сейчас, считается от времени, а не
+// хранится: сервер и игра видят его в одном месте без лишних сообщений.
+export const STROLL_SPEED = 35
+export type Stroll = { route: Point[]; pause: number; at: number }
+
+export function strollAt(s: Partial<Stroll> & Point, now: number): { at: Point; dir: Point; moving: boolean } {
+  const route = s.route && s.route.length > 1 ? s.route : null
+  if (!route) return { at: { x: s.x, y: s.y }, dir: { x: 0, y: 1 }, moving: false }
+  const pause = Math.max(0, s.pause ?? 0)
+  const legs = route.slice(1).map((b, i) => ({ a: route[i], b, ms: Math.hypot(b.x - route[i].x, b.y - route[i].y) / STROLL_SPEED * 1000 }))
+  const cycle = legs.reduce((sum, leg) => sum + pause + leg.ms, 0)
+  if (cycle <= 0) return { at: { ...route[0] }, dir: { x: 0, y: 1 }, moving: false }
+  let t = ((now - (s.at ?? 0)) % cycle + cycle) % cycle
+  let dir = { x: 0, y: 1 }
+  for (const leg of legs) {
+    if (t < pause) return { at: { ...leg.a }, dir, moving: false }
+    t -= pause
+    dir = { x: leg.b.x - leg.a.x, y: leg.b.y - leg.a.y }
+    if (t < leg.ms) {
+      const k = leg.ms ? t / leg.ms : 1
+      return { at: { x: leg.a.x + dir.x * k, y: leg.a.y + dir.y * k }, dir, moving: true }
+    }
+    t -= leg.ms
+  }
+  return { at: { ...route[route.length - 1] }, dir, moving: false }
+}
+
+/** Круг прогулки у места home: до двух точек в 50–130 px, к каждой — прямо по проходимому. */
+export function strollRoute(from: Point, random: () => number): Point[] {
+  // Только x и y: from бывает самим ботом, и маршрут не должен ссылаться на него.
+  const home = { x: from.x, y: from.y }
+  const stops: Point[] = []
+  for (let tries = 0; tries < 40 && stops.length < 2; tries++) {
+    const angle = random() * Math.PI * 2, dist = 50 + random() * 80
+    const p = { x: Math.round(home.x + Math.cos(angle) * dist), y: Math.round(home.y + Math.sin(angle) * dist) }
+    if (walkable(p.x, p.y) && segmentWalkable(home, p) && stops.every(q => Math.hypot(q.x - p.x, q.y - p.y) > 40)) stops.push(p)
+  }
+  return stops.length ? [home, ...stops.flatMap(p => [p, home])] : [home]
+}

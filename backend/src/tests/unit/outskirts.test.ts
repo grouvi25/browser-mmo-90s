@@ -1,7 +1,7 @@
 // Пригород (Дима 08.12): геометрия карты и правила, которые не трогают базу.
 import { describe, expect, it } from 'vitest'
-import { MAP, exitAt, pathLength, positionAlong, randomSpot, reachable, segmentWalkable, walkable } from '../../modules/outskirts/outskirts-map'
-import { chooseBot, lookOf, pathRefusal, pickWeighted } from '../../modules/outskirts/outskirts.service'
+import { MAP, STROLL_SPEED, exitAt, pathLength, positionAlong, randomSpot, reachable, segmentWalkable, strollAt, strollRoute, walkable } from '../../modules/outskirts/outskirts-map'
+import { chooseBot, lookOf, mobNear, pathRefusal, pickWeighted } from '../../modules/outskirts/outskirts.service'
 import { BalanceConfig } from '../../config/balance.config'
 
 const seeded = (seed: number) => () => {
@@ -90,6 +90,46 @@ describe('правила пригорода', () => {
     expect(lookOf('char-7', 'MALE')).toBe(lookOf('char-7', 'MALE'))
     expect(lookOf('char-7', null)).toBe(lookOf('char-7', 'MALE'))
     expect(new Set(ids.map(id => lookOf(id, 'MALE'))).size).toBe(3)
+  })
+
+  it('бот бродит по кругу у своего места, только по проходимому, и возвращается домой', () => {
+    let seed = 7
+    const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 }
+    for (let i = 0; i < 40; i++) {
+      const home = randomSpot(random)!
+      const route = strollRoute(home, random)
+      expect(route[0]).toEqual(home)
+      expect(route[route.length - 1]).toEqual(home)
+      for (let k = 1; k < route.length; k++) expect(segmentWalkable(route[k - 1], route[k])).toBe(true)
+      const mob = { ...home, route, pause: 4000, at: 1000 }
+      const cycle = route.length > 1 ? (route.length - 1) * 4000 + pathLength(route) / STROLL_SPEED * 1000 : 0
+      expect(strollAt(mob, 1000).at).toEqual(home)
+      if (cycle) expect(strollAt(mob, 1000 + cycle + 10).at).toEqual(home)
+      for (let t = 0; t < 60_000; t += 700) {
+        const p = strollAt(mob, t).at
+        expect(Math.hypot(p.x - home.x, p.y - home.y)).toBeLessThanOrEqual(131)
+        expect(walkable(p.x, p.y)).toBe(true)
+      }
+    }
+  })
+
+  it('прогулку старому боту строим от него самого — маршрут без ссылки на бота, сохраняется в JSON', () => {
+    const mob: Record<string, unknown> = { id: 'old', kind: 'b1', x: MAP.spawn.x + 200, y: MAP.spawn.y }
+    mob.route = strollRoute(mob as unknown as { x: number; y: number }, (() => { let k = 0; return () => (k = (k * 7 + 3) % 11) / 11 })())
+    expect((mob.route as unknown[]).length).toBeGreaterThan(1)
+    expect(() => JSON.stringify(mob)).not.toThrow()
+  })
+
+  it('бот без прогулки стоит на месте; драка засчитывается, если бот отошёл, пока игрок думал', () => {
+    expect(strollAt({ x: 100, y: 200 }, 5000)).toEqual({ at: { x: 100, y: 200 }, dir: { x: 0, y: 1 }, moving: false })
+    const mob = { id: 'm', kind: 'b1', x: 1000, y: 1000, route: [{ x: 1000, y: 1000 }, { x: 1130, y: 1000 }, { x: 1000, y: 1000 }], pause: 3000, at: 0 }
+    // 3 с стоит дома, потом ~3.7 с идёт вправо на 130 px.
+    expect(strollAt(mob, 2000).moving).toBe(false)
+    expect(strollAt(mob, 4000).moving).toBe(true)
+    const away = strollAt(mob, 3000 + 130 / STROLL_SPEED * 1000 + 500).at
+    expect(away.x).toBe(1130)
+    expect(mobNear({ x: 1000, y: 1000 }, mob, 3000 + 130 / STROLL_SPEED * 1000 + 500)).toBe(true)
+    expect(mobNear({ x: 1000, y: 1400 }, mob, 8000)).toBe(false)
   })
 
   it('бот Б — на уровне игрока, бандит В — ступенью сильнее', () => {

@@ -227,3 +227,32 @@ export function cameraAt(want: Point, w: number, h: number, inside?: Point): Poi
   }
   return best ?? (inside ? cameraAt(want, w, h) : want)
 }
+
+// ── Боты бродят (Дима 09.12: у ботов и врагов есть ходьба) ──────────────
+// Бот ходит по короткому кругу у своего места: дом → точка → дом → точка → дом,
+// на каждой точке стоит pause мс. Где он сейчас, считается от времени, а не
+// хранится: сервер и игра видят его в одном месте без лишних сообщений.
+export const STROLL_SPEED = 35
+export type Stroll = { route: Point[]; pause: number; at: number }
+
+export function strollAt(s: Partial<Stroll> & Point, now: number): { at: Point; dir: Point; moving: boolean } {
+  const route = s.route && s.route.length > 1 ? s.route : null
+  if (!route) return { at: { x: s.x, y: s.y }, dir: { x: 0, y: 1 }, moving: false }
+  const pause = Math.max(0, s.pause ?? 0)
+  const legs = route.slice(1).map((b, i) => ({ a: route[i], b, ms: Math.hypot(b.x - route[i].x, b.y - route[i].y) / STROLL_SPEED * 1000 }))
+  const cycle = legs.reduce((sum, leg) => sum + pause + leg.ms, 0)
+  if (cycle <= 0) return { at: { ...route[0] }, dir: { x: 0, y: 1 }, moving: false }
+  let t = ((now - (s.at ?? 0)) % cycle + cycle) % cycle
+  let dir = { x: 0, y: 1 }
+  for (const leg of legs) {
+    if (t < pause) return { at: { ...leg.a }, dir, moving: false }
+    t -= pause
+    dir = { x: leg.b.x - leg.a.x, y: leg.b.y - leg.a.y }
+    if (t < leg.ms) {
+      const k = leg.ms ? t / leg.ms : 1
+      return { at: { x: leg.a.x + dir.x * k, y: leg.a.y + dir.y * k }, dir, moving: true }
+    }
+    t -= leg.ms
+  }
+  return { at: { ...route[route.length - 1] }, dir, moving: false }
+}

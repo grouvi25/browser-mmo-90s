@@ -25,7 +25,7 @@ import { holdSocket, onChatConnect } from '../../shared/lib/chat-socket'
 import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMining, type OutskirtsMob, type OutskirtsNode, type OutskirtsState, type OutskirtsTool, type OutskirtsWalker } from '../../shared/api/outskirts.api'
 import { OutskirtsSatchel } from './outskirts-satchel'
 import { askConfirm } from '../../widgets/ask-text/ask-text'
-import { MAP, TILE_MIN, cameraAt, exitAt, findPath, positionAlong, trimEnd, type Point } from './outskirts-geo'
+import { MAP, TILE_MIN, cameraAt, exitAt, findPath, positionAlong, strollAt, trimEnd, type Point } from './outskirts-geo'
 import './outskirts.css'
 
 const DECOR_FILES = import.meta.glob('./assets/d*.webp', { eager: true, import: 'default' }) as Record<string, string>
@@ -56,6 +56,8 @@ function depth(x: number, y: number): number {
 const FRAME = 96
 const ANCHOR = { x: 48, y: 82 }
 const FRAME_MS = 120
+/** Боты ходят вдвое медленнее игрока — и шагают реже. */
+const MOB_FRAME_MS = 180
 /** Кадр стойки: ноги вместе (нулевой — широкий шаг). */
 const STAND_COL = 1
 const MOB_HEIGHT = 84
@@ -328,7 +330,10 @@ export function OutskirtsPage() {
   const targetPoint = useCallback((target: Target): Point | null => {
     const w = world.current
     if (target.type === 'node') return w.nodes.get(target.id) ?? null
-    if (target.type === 'mob') return w.mobs.get(target.id) ?? null
+    if (target.type === 'mob') {
+      const mob = w.mobs.get(target.id)
+      return mob ? strollAt(mob, serverNow()).at : null
+    }
     if (target.type === 'player') {
       const p = w.walkers.get(target.id)
       return p ? whereIs(p).at : null
@@ -493,7 +498,8 @@ export function OutskirtsPage() {
       if (p.x > at.x - 26 && p.x < at.x + 26 && p.y > at.y - 80 && p.y < at.y + 8) return { type: 'player', id: walker.id }
     }
     for (const mob of w.mobs.values()) {
-      if (p.x > mob.x - 26 && p.x < mob.x + 26 && p.y > mob.y - MOB_HEIGHT && p.y < mob.y + 8) return { type: 'mob', id: mob.id }
+      const at = strollAt(mob, serverNow()).at
+      if (p.x > at.x - 26 && p.x < at.x + 26 && p.y > at.y - MOB_HEIGHT && p.y < at.y + 8) return { type: 'mob', id: mob.id }
     }
     for (const node of w.nodes.values()) {
       const d = DECOR_BY_ID.get(node.sprite)
@@ -639,15 +645,17 @@ export function OutskirtsPage() {
       for (const mob of w.mobs.values()) {
         const img = image(walkSrc(mob.kind))
         const lit = w.hover?.type === 'mob' && w.hover.id === mob.id
-        items.push({ y: depth(mob.x, mob.y), draw: () => {
+        // Бот бродит у своего места: где он сейчас и куда смотрит — от времени (strollAt).
+        const pos = strollAt(mob, serverNow())
+        const row = direction(pos.dir), col = pos.moving ? Math.floor(t / MOB_FRAME_MS) % 4 : STAND_COL
+        items.push({ y: depth(pos.at.x, pos.at.y), draw: () => {
           ctx.fillStyle = 'rgba(0, 0, 0, .28)'
           ctx.beginPath()
-          ctx.ellipse(mob.x, mob.y, 20, 7, 0, 0, Math.PI * 2)
+          ctx.ellipse(pos.at.x, pos.at.y, 20, 7, 0, 0, Math.PI * 2)
           ctx.fill()
           if (!ready(img)) return
           if (lit) ctx.filter = 'brightness(1.25)'
-          // Боты стоят на месте: кадр стойки лицом вниз.
-          ctx.drawImage(img, STAND_COL * FRAME, 0, FRAME, FRAME, mob.x - ANCHOR.x, mob.y - ANCHOR.y, FRAME, FRAME)
+          ctx.drawImage(img, col * FRAME, row * FRAME, FRAME, FRAME, pos.at.x - ANCHOR.x, pos.at.y - ANCHOR.y, FRAME, FRAME)
           ctx.filter = 'none'
         } })
       }
@@ -731,15 +739,17 @@ export function OutskirtsPage() {
       const nowAtGate = !!myPos && !myPos.moving && gateDistance(myPos.at) <= w.gate.radius + GATE_SLACK / 2
       if (nowAtGate !== w.atGate) { w.atGate = nowAtGate; setAtGate(nowAtGate) }
 
-      // Дошли до цели — действуем; цель ушла — догоняем (до трёх раз).
+      // Дошли до цели — действуем; цель ушла — догоняем (до трёх раз, бродячего бота — до десяти:
+      // он вдвое медленнее, догоним; сервер засчитывает бота рядом с запасом).
       const pending = w.pending
       if (pending && myPos && !myPos.moving && !w.busy) {
         const at = targetPoint(pending.target)
         if (!at) { w.pending = null; return }
-        if (Math.hypot(at.x - myPos.at.x, at.y - myPos.at.y) <= w.reach + 10) {
+        const mob = pending.target.type === 'mob'
+        if (Math.hypot(at.x - myPos.at.x, at.y - myPos.at.y) <= w.reach + (mob ? 30 : 10)) {
           w.pending = null
           void act(pending.target)
-        } else if (pending.tries < 3) {
+        } else if (pending.tries < (mob ? 10 : 3)) {
           pending.tries += 1
           walkTo(at, w.reach * 0.6)
         } else {

@@ -4,7 +4,8 @@ export type OutskirtsPoint = { x: number; y: number }
 /** look — персонаж на карте: m1–m3, w1–w3 (сервер выбирает по полу). */
 export type OutskirtsWalker = { id: string; nick: string; level: number; look?: string; path: OutskirtsPoint[]; at: number }
 export type OutskirtsNode = { id: string; kind: string; x: number; y: number; sprite: number; name: string; busyBy?: string | null }
-export type OutskirtsMob = { id: string; kind: string; x: number; y: number; name: string; stronger: boolean }
+/** x, y — место бота; route/pause/at — прогулка вокруг него (strollAt в outskirts-geo). */
+export type OutskirtsMob = { id: string; kind: string; x: number; y: number; name: string; stronger: boolean; route?: OutskirtsPoint[]; pause?: number; at?: number }
 export type OutskirtsState = {
   now: number
   speed: number
