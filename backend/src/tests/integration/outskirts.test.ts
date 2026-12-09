@@ -370,10 +370,12 @@ describe('пригород', () => {
     await OutskirtsService.join(p.user.id, 'sock-1')
     await place(p, field)
     await OutskirtsService.leave(p.character.id)
-    expect((await CityService.location(p.user.id)).path).toBe('/outskirts')
+    expect((await CityService.location(p.user.id)).outskirts).toBe(true)
     await OutskirtsService.join(p.user.id, 'sock-2')
     await OutskirtsService.abandon(p.user.id)
-    expect((await CityService.location(p.user.id)).path).not.toBe('/outskirts')
+    // Был в пригороде (lastLocation /outskirts), вышел через «Выйти» — центр не шлёт обратно (Дима 09.12).
+    await testPrisma.character.update({ where: { id: p.character.id }, data: { lastLocation: '/outskirts' } })
+    expect((await CityService.location(p.user.id)).outskirts).toBe(false)
   })
 })
 

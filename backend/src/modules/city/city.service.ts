@@ -35,7 +35,10 @@ export const CityService = {
     return { path: jailed ? '/prison' : reanimation ? '/hospital' : outskirts ? '/outskirts' : validCityPath(char.lastLocation) ? char.lastLocation : '/',
       jailedUntil: char.jailedUntil, jailReason: char.jailReason,
       // Травмы v8: из реанимации не уйти, пока не выпишут.
-      reanimationUntil: reanimation ? char.injuryUntil : null }
+      reanimationUntil: reanimation ? char.injuryUntil : null,
+      // Стоит в пригороде (место держится). По нему, а не по path, центр шлёт обратно:
+      // lastLocation тоже бывает /outskirts, и после «Выйти» игрока кидало назад (Дима 09.12).
+      outskirts }
   },
   async move(userId: string, path: string) {
     if (!validCityPath(path)) throw AppError.validation('Неизвестная локация')
