@@ -24,6 +24,7 @@ import type { Socket } from 'socket.io-client'
 import { holdSocket, onChatConnect } from '../../shared/lib/chat-socket'
 import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMining, type OutskirtsMob, type OutskirtsNode, type OutskirtsState, type OutskirtsTool, type OutskirtsWalker } from '../../shared/api/outskirts.api'
 import { OutskirtsSatchel } from './outskirts-satchel'
+import { OutskirtsMinimap, type MinimapView } from './outskirts-minimap'
 import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { MAP, TILE_MIN, cameraAt, exitAt, findPath, positionAlong, strollAt, trimEnd, type Point } from './outskirts-geo'
 import './outskirts.css'
@@ -121,6 +122,12 @@ function gateDistance(p: Point) {
   return Math.min(toSpawn, toExit)
 }
 
+/** Мини-карта (№228, №233): показана или спрятана — помним между заходами. */
+const MINIMAP_KEY = 'outskirts:minimap'
+function minimapStored(): boolean {
+  try { return localStorage.getItem(MINIMAP_KEY) !== 'off' } catch { return true }
+}
+
 const samePath = (a: Point[], b: Point[]) => a.length === b.length && a.every((p, i) => Math.abs(p.x - b[i].x) <= 2 && Math.abs(p.y - b[i].y) <= 2)
 const clock = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`
 const bagCount = (bag: OutskirtsBagItem[]) => bag.reduce((sum, item) => sum + item.amount, 0)
@@ -166,7 +173,12 @@ export function OutskirtsPage() {
   const [tools, setTools] = useState<OutskirtsTool[]>([])
   const [mineLeft, setMineLeft] = useState<{ name: string; sec: number; total: number } | null>(null)
   const [satchel, setSatchel] = useState(false)
+  const [minimap, setMinimap] = useState(minimapStored)
   const [hoverLabel, setHoverLabel] = useState('')
+
+  useEffect(() => {
+    try { localStorage.setItem(MINIMAP_KEY, minimap ? 'on' : 'off') } catch { /* приватный режим: просто не запомним */ }
+  }, [minimap])
 
   const say = useCallback((text: string, tone: 'ok' | 'bad' = 'ok') => setNote({ text, tone }), [])
   useEffect(() => {
@@ -776,6 +788,18 @@ export function OutskirtsPage() {
     return () => cancelAnimationFrame(frame)
   }, [status, act, finishMining, targetPoint, walkTo, whereIs])
 
+  /** Для мини-карты: где я и какой кусок карты сейчас на экране. */
+  const readMinimap = useCallback((): MinimapView => {
+    const w = world.current
+    const me = w.walkers.get(w.me)
+    const view = viewRef.current
+    const wrap = box.current
+    return {
+      me: me ? whereIs(me).at : null,
+      view: wrap && view.zoom > 0 ? { x: view.x, y: view.y, w: wrap.clientWidth / view.zoom, h: wrap.clientHeight / view.zoom } : null,
+    }
+  }, [whereIs])
+
   if (status === 'error') {
     return (
       <div className="viewport__content" role="region" aria-label="Пригород">
@@ -795,6 +819,9 @@ export function OutskirtsPage() {
         <span>Здесь сейчас: {online}</span>
         <button type="button" className="outskirts-btn" aria-expanded={satchel} onClick={() => setSatchel(open => !open)}>
           Сумка · {bagCount(bag)}
+        </button>
+        <button type="button" className="outskirts-btn" aria-expanded={minimap} onClick={() => setMinimap(open => !open)}>
+          Карта
         </button>
         {/* Дима 08.12: выход только у ворот — там и появляется кнопка. */}
         <button
@@ -819,6 +846,7 @@ export function OutskirtsPage() {
           onMouseMove={handleMove}
           onMouseLeave={() => { world.current.hover = null; setHoverLabel('') }}
         />
+        {minimap && status === 'ready' && <OutskirtsMinimap read={readMinimap} />}
         {satchel && <OutskirtsSatchel bag={bag} tools={tools} onClose={() => setSatchel(false)} />}
         {mineLeft && (
           <div className="outskirts-mining" role="status">

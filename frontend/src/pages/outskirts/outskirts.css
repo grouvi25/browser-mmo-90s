@@ -102,3 +102,24 @@
 .outskirts-satchel__body li.is-missing { color: #8a3a2a; }
 .outskirts-satchel__body small { color: #6b5a48; }
 .outskirts-satchel__empty { margin: 2px 0; color: #6b5a48; }
+
+/* Мини-карта (№228, №233): весь пригород в углу. Клики проходят сквозь неё
+   на большую карту; спрятать — кнопкой «Карта». Меню «Сумка» открывается поверх. */
+.outskirts-minimap {
+  position: absolute; top: 8px; right: 8px; width: 216px;
+  background: rgba(20, 16, 10, .45); border: 1px solid #2b2b2b; box-shadow: 0 1px 4px rgba(0, 0, 0, .35);
+  pointer-events: none; opacity: .92;
+}
+.outskirts-minimap__canvas { display: block; width: 100%; height: 100%; }
+.outskirts-minimap__legend {
+  position: absolute; left: 4px; bottom: 3px; display: flex; align-items: center; gap: 4px;
+  color: #f4ede4; font-size: 10.5px; line-height: 1; text-shadow: 0 1px 2px rgba(0, 0, 0, .9);
+}
+.outskirts-minimap__legend i { display: inline-block; width: 7px; height: 7px; border: 1px solid #14100a; }
+.outskirts-minimap__legend i.is-me { background: #ffe14a; border-radius: 50%; }
+.outskirts-minimap__legend i.is-gate { background: #b81e2c; margin-left: 4px; }
+
+@media (max-width: 767px) {
+  .outskirts-minimap { width: 136px; top: 6px; right: 6px; }
+  .outskirts-minimap__legend { display: none; }
+}
