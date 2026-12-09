@@ -26,12 +26,14 @@ import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMining, type Outskir
 import { OutskirtsSatchel } from './outskirts-satchel'
 import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { MAP, TILE_MIN, cameraAt, exitAt, findPath, positionAlong, trimEnd, type Point } from './outskirts-geo'
-import walkSheet from './assets/walk-m1.webp'
 import './outskirts.css'
 
 const DECOR_FILES = import.meta.glob('./assets/d*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const GROUND_FILES = import.meta.glob('./assets/ground-*.webp', { eager: true, import: 'default' }) as Record<string, string>
-const BOT_FILES = import.meta.glob('./assets/bot-*.webp', { eager: true, import: 'default' }) as Record<string, string>
+// Анимации Димы 09.12 (tools/art/outskirts-anim.py): ходьба игроков m1–m3, w1–w3, ботов b1–b3 и врагов v1–v3,
+// добыча игроков act-*.
+const WALK_FILES = import.meta.glob('./assets/walk-*.webp', { eager: true, import: 'default' }) as Record<string, string>
+const ACT_FILES = import.meta.glob('./assets/act-*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const DECOR = MAP.decor
 const DECOR_BY_ID = new Map(DECOR.map(d => [d.id, d]))
 /** Опоры твёрдых предметов (гаражи, лавки, забор): [x0, y0, x1, y1] и низ картинки. */
@@ -84,7 +86,21 @@ function image(src: string) {
 }
 const ready = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0
 const decorSrc = (file: string) => DECOR_FILES[`./assets/${file}`]
-const botSrc = (kind: string) => BOT_FILES[`./assets/bot-${kind}.webp`]
+const walkSrc = (look: string) => WALK_FILES[`./assets/walk-${look}.webp`] ?? WALK_FILES['./assets/walk-m1.webp']
+const actSrc = (look: string) => ACT_FILES[`./assets/act-${look}.webp`] ?? ACT_FILES['./assets/act-m1.webp']
+/** Добыча: кадры 128×128, строки — топор, кирка, подбор с земли; точка у ног 64,107; смотрит вниз-вправо. */
+const ACT = { frame: 128, anchor: { x: 64, y: 107 }, ms: [200, 230, 130, 260], pause: 450 }
+const ACT_ROW: Record<string, number> = { wood: 0, stone: 1, scrap: 2 }
+const ACT_CYCLE = ACT.ms.reduce((a, b) => a + b, 0) + ACT.pause
+/** Кадр замаха: проигрываем по кругу с короткой передышкой, пока идёт добыча. */
+function actFrame(t: number): number {
+  let left = t % ACT_CYCLE
+  for (let i = 0; i < ACT.ms.length; i++) {
+    if (left < ACT.ms[i]) return i
+    left -= ACT.ms[i]
+  }
+  return ACT.ms.length - 1
+}
 
 function direction(dir: Point) {
   if (Math.abs(dir.x) > Math.abs(dir.y)) return dir.x < 0 ? 1 : 2
@@ -525,7 +541,7 @@ export function OutskirtsPage() {
     let lastT = 0
     // Фон кусками (карта v2, Дима 09.12): рисуем только то, что на экране.
     const tiles = MAP.tiles.map(tile => ({ ...tile, img: image(GROUND_FILES[`./assets/${tile.file}`]) }))
-    const sheet = image(walkSheet)
+    for (const src of [...Object.values(WALK_FILES), ...Object.values(ACT_FILES)]) image(src)
     for (const d of DECOR) image(decorSrc(d.file))
     const flat = DECOR.filter(d => d.flat)
     const standing = DECOR.filter(d => !d.flat)
@@ -621,7 +637,7 @@ export function OutskirtsPage() {
         } })
       }
       for (const mob of w.mobs.values()) {
-        const img = image(botSrc(mob.kind))
+        const img = image(walkSrc(mob.kind))
         const lit = w.hover?.type === 'mob' && w.hover.id === mob.id
         items.push({ y: depth(mob.x, mob.y), draw: () => {
           ctx.fillStyle = 'rgba(0, 0, 0, .28)'
@@ -629,13 +645,17 @@ export function OutskirtsPage() {
           ctx.ellipse(mob.x, mob.y, 20, 7, 0, 0, Math.PI * 2)
           ctx.fill()
           if (!ready(img)) return
-          const h = MOB_HEIGHT, wd = img.naturalWidth * h / img.naturalHeight
           if (lit) ctx.filter = 'brightness(1.25)'
-          ctx.drawImage(img, mob.x - wd / 2, mob.y - h, wd, h)
+          // Боты стоят на месте: кадр стойки лицом вниз.
+          ctx.drawImage(img, STAND_COL * FRAME, 0, FRAME, FRAME, mob.x - ANCHOR.x, mob.y - ANCHOR.y, FRAME, FRAME)
           ctx.filter = 'none'
         } })
       }
       const labels: Array<{ x: number; y: number; text: string; mine: boolean }> = []
+      // Кто что добывает: свою добычу знаем сами, чужую — по занятой находке.
+      const miningBy = new Map<string, OutskirtsNode>()
+      for (const node of w.nodes.values()) if (node.busyBy) miningBy.set(node.busyBy, node)
+      if (w.mining) { const node = w.nodes.get(w.mining.nodeId); if (node) miningBy.set(w.me, node) }
       for (const walker of w.walkers.values()) {
         const pos = walker.id === w.me && myPos ? myPos : whereIs(walker)
         let row = w.facing.get(walker.id) ?? 0
@@ -643,15 +663,29 @@ export function OutskirtsPage() {
         const col = pos.moving ? Math.floor(t / FRAME_MS) % 4 : STAND_COL
         const lit = w.hover?.type === 'player' && w.hover.id === walker.id
         const mine = walker.id === w.me
+        const look = walker.look ?? 'm1'
+        const sheet = image(walkSrc(look))
+        const act = image(actSrc(look))
+        const mined = pos.moving ? undefined : miningBy.get(walker.id)
         labels.push({ x: pos.at.x, y: pos.at.y - 86, text: `${walker.nick} [${walker.level}]`, mine })
         items.push({ y: depth(pos.at.x, pos.at.y), draw: () => {
           ctx.fillStyle = mine ? 'rgba(255, 236, 160, .45)' : 'rgba(0, 0, 0, .28)'
           ctx.beginPath()
           ctx.ellipse(pos.at.x, pos.at.y, 18, 6, 0, 0, Math.PI * 2)
           ctx.fill()
-          if (!ready(sheet)) return
           if (lit) ctx.filter = 'brightness(1.25)'
-          ctx.drawImage(sheet, col * FRAME, row * FRAME, FRAME, FRAME, pos.at.x - ANCHOR.x, pos.at.y - ANCHOR.y, FRAME, FRAME)
+          if (mined && ready(act)) {
+            // Добыча: топор, кирка или подбор по виду находки; лист смотрит вправо — к находке слева отражаем.
+            const left = mined.x < pos.at.x
+            const f = actFrame(t), r = ACT_ROW[mined.kind] ?? 2
+            ctx.save()
+            ctx.translate(pos.at.x, pos.at.y)
+            if (left) ctx.scale(-1, 1)
+            ctx.drawImage(act, f * ACT.frame, r * ACT.frame, ACT.frame, ACT.frame, -ACT.anchor.x, -ACT.anchor.y, ACT.frame, ACT.frame)
+            ctx.restore()
+          } else if (ready(sheet)) {
+            ctx.drawImage(sheet, col * FRAME, row * FRAME, FRAME, FRAME, pos.at.x - ANCHOR.x, pos.at.y - ANCHOR.y, FRAME, FRAME)
+          }
           ctx.filter = 'none'
         } })
       }

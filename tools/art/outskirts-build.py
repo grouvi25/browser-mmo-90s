@@ -4,7 +4,7 @@
     python -I tools/art/outskirts-build.py <комплект 08.12> [<карта v2> [<Расстановка объектов.xlsx>]]
 
 Комплект 08.12 (Дима 08.12): map/ (фон, Декор, «Координаты декора.csv»),
-models/ (те же предметы крупно), anim/ (лист ходьбы), bots/ (боты и враги).
+models/ (те же предметы крупно). Персонажи и боты — outskirts-anim.py.
 
 Карта v2 (Дима 09.12): «Координаты фрагментов.json» и пять фонов 2560×1280,
 вместе поле 7680×3840 крестом. Первый участок — это поле 08.12, его предметы
@@ -12,7 +12,7 @@ models/ (те же предметы крупно), anim/ (лист ходьбы)
 аргумента собирается одно поле 08.12, как раньше.
 
 Пишет:
-  frontend/src/pages/outskirts/assets/*.webp   фон кусками, предметы, ходьба, боты
+  frontend/src/pages/outskirts/assets/*.webp   фон кусками и предметы
   frontend/src/pages/outskirts/outskirts-map.data.ts
   backend/src/modules/outskirts/outskirts-map.data.ts  (та же карта без картинок)
 
@@ -293,13 +293,7 @@ def module(data):
 open(os.path.join(BACK, 'outskirts-map.data.ts'), 'w', encoding='utf-8', newline='\n').write(module(base))
 open(os.path.join(FRONT, 'outskirts-map.data.ts'), 'w', encoding='utf-8', newline='\n').write(module({**base, 'tiles': tiles, 'decor': decor}))
 
-# Персонажи.
-Image.open(find(os.path.join(KIT, 'anim'), 'М1 — ходьба')).save(os.path.join(ASSETS, 'walk-m1.webp'), 'WEBP', lossless=True, method=6)
-# Боты и враги: в рост ~90 px на карте, храним вдвое крупнее под чёткие экраны.
-for prefix, key in (('Б1', 'b1'), ('Б2', 'b2'), ('Б3', 'b3'), ('В1', 'v1'), ('В2', 'v2'), ('В3', 'v3')):
-    im = Image.open(find(os.path.join(KIT, 'bots'), prefix)).convert('RGBA')
-    height = 180
-    im.resize((round(im.width * height / im.height), height), Image.LANCZOS).save(os.path.join(ASSETS, f'bot-{key}.webp'), 'WEBP', quality=85, method=6)
+# Персонажи и боты — tools/art/outskirts-anim.py (комплект анимаций Димы 09.12).
 
 # Проверка глазами: поле с красной заливкой непроходимого (вдвое мельче).
 check = Image.new('RGBA', (W, H), (40, 40, 40, 255))

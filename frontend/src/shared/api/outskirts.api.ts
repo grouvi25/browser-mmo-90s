@@ -1,7 +1,8 @@
 import { api } from './client'
 
 export type OutskirtsPoint = { x: number; y: number }
-export type OutskirtsWalker = { id: string; nick: string; level: number; path: OutskirtsPoint[]; at: number }
+/** look — персонаж на карте: m1–m3, w1–w3 (сервер выбирает по полу). */
+export type OutskirtsWalker = { id: string; nick: string; level: number; look?: string; path: OutskirtsPoint[]; at: number }
 export type OutskirtsNode = { id: string; kind: string; x: number; y: number; sprite: number; name: string; busyBy?: string | null }
 export type OutskirtsMob = { id: string; kind: string; x: number; y: number; name: string; stronger: boolean }
 export type OutskirtsState = {

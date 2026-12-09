@@ -10,7 +10,7 @@
 // сам по маршруту и времени: подойти «издалека» к находке или к чужому
 // персонажу не выйдет.
 // =============================================================
-import { randomInt, randomUUID } from 'node:crypto'
+import { createHash, randomInt, randomUUID } from 'node:crypto'
 import { BalanceConfig } from '../../config/balance.config'
 import { prisma } from '../../shared/db/prisma'
 import { getRedis, ChatRedis } from '../../shared/db/redis'
@@ -57,7 +57,8 @@ const START_SLACK = 64
 /** Запас на задержку сети, когда проверяем «подошёл ли». */
 const REACH_SLACK = 40
 
-export type Walker = { id: string; nick: string; level: number; path: Path; at: number; seen: number; sid?: string }
+/** look — какой персонаж нарисован: m1–m3 или w1–w3 (комплект анимаций Димы 09.12). */
+export type Walker = { id: string; nick: string; level: number; look?: string; path: Path; at: number; seen: number; sid?: string }
 export type Find = { id: string; kind: string; x: number; y: number; sprite: number }
 export type Mob = { id: string; kind: string; x: number; y: number }
 
@@ -148,7 +149,13 @@ async function walker(characterId: string, now = Date.now()): Promise<Walker | n
   return now - w.seen > STALE_MS ? null : w
 }
 
-const publicWalker = (w: Walker) => ({ id: w.id, nick: w.nick, level: w.level, path: w.path, at: w.at })
+const publicWalker = (w: Walker) => ({ id: w.id, nick: w.nick, level: w.level, look: w.look ?? 'm1', path: w.path, at: w.at })
+
+/** Персонаж на карте: по полу из анкеты, а из трёх вариантов — всегда один и тот же у игрока. */
+export function lookOf(characterId: string, gender: string | null | undefined): string {
+  const variant = createHash('sha1').update(characterId).digest()[0] % 3 + 1
+  return `${gender === 'FEMALE' ? 'w' : 'm'}${variant}`
+}
 
 function between(min: number, max: number) {
   return Math.max(0, min) + randomInt(0, Math.max(0, max - min) + 1)
@@ -217,7 +224,7 @@ export async function refill(now = Date.now()) {
 async function me(userId: string) {
   const character = await prisma.character.findUnique({
     where: { userId },
-    select: { id: true, nickname: true, battleLevel: true, status: true, hpCurrent: true, hpMax: true, injuryTier: true, injuryUntil: true, injuryTreatedAt: true, injuryCriticalAt: true },
+    select: { id: true, nickname: true, battleLevel: true, gender: true, status: true, hpCurrent: true, hpMax: true, injuryTier: true, injuryUntil: true, injuryTreatedAt: true, injuryCriticalAt: true },
   })
   if (!character) throw AppError.notFound('Character', userId)
   return character
@@ -340,7 +347,7 @@ export const OutskirtsService = {
     // Где стоял до перестройки карты (карта v2, 09.12), туда уже не дойти: ставим к воротам.
     const stood = before ? walkerAt(before, now) : null
     const here = stood && reachable(stood.x, stood.y) ? stood : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
-    const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, path: [here, here], at: now, seen: now, sid }
+    const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, look: lookOf(character.id, character.gender), path: [here, here], at: now, seen: now, sid }
     await getRedis().hset(KEY.players, w.id, JSON.stringify(w))
     await prisma.character.update({ where: { id: character.id }, data: { location: OUTSKIRTS_LOCATION } })
     publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(w))

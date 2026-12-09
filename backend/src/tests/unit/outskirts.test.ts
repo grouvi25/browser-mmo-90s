@@ -1,7 +1,7 @@
 // Пригород (Дима 08.12): геометрия карты и правила, которые не трогают базу.
 import { describe, expect, it } from 'vitest'
 import { MAP, exitAt, pathLength, positionAlong, randomSpot, reachable, segmentWalkable, walkable } from '../../modules/outskirts/outskirts-map'
-import { chooseBot, pathRefusal, pickWeighted } from '../../modules/outskirts/outskirts.service'
+import { chooseBot, lookOf, pathRefusal, pickWeighted } from '../../modules/outskirts/outskirts.service'
 import { BalanceConfig } from '../../config/balance.config'
 
 const seeded = (seed: number) => () => {
@@ -81,6 +81,15 @@ describe('правила пригорода', () => {
     expect(pathRefusal([from, { x: 'a', y: 1 }], from)).toMatch('не годится')
     const zigzag = Array.from({ length: 70 }, (_, i) => ({ x: from.x + (i % 2) * 100, y: from.y }))
     expect(pathRefusal(zigzag, from)).toMatch('далеко')
+  })
+
+  it('персонаж на карте: по полу, вариант у игрока всегда один, все три в ходу (Дима 09.12)', () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `char-${i}`)
+    expect(ids.every(id => /^m[123]$/.test(lookOf(id, 'MALE')))).toBe(true)
+    expect(ids.every(id => /^w[123]$/.test(lookOf(id, 'FEMALE')))).toBe(true)
+    expect(lookOf('char-7', 'MALE')).toBe(lookOf('char-7', 'MALE'))
+    expect(lookOf('char-7', null)).toBe(lookOf('char-7', 'MALE'))
+    expect(new Set(ids.map(id => lookOf(id, 'MALE'))).size).toBe(3)
   })
 
   it('бот Б — на уровне игрока, бандит В — ступенью сильнее', () => {
