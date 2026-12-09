@@ -181,3 +181,49 @@ export function trimEnd(path: Point[], stop: number): Point[] {
   }
   return out
 }
+
+type Box = { x: number; y: number; w: number; h: number }
+/**
+ * Поле крестом (карта v2): куда камера может смотреть, не захватывая пустоту.
+ * Это сплошные полосы кусков: ряды (куски бок о бок) и столбцы (друг над другом).
+ * Экран целиком внутри одной полосы — значит, за краем ничего не видно.
+ */
+const BARS: Box[] = (() => {
+  const tiles = MAP.tiles
+  const bars: Box[] = [...tiles]
+  const runs = (key: 'y' | 'x', along: 'x' | 'y', size: 'w' | 'h') => {
+    const lines = new Map<number, Box[]>()
+    for (const tile of tiles) lines.set(tile[key], [...(lines.get(tile[key]) ?? []), tile])
+    for (const line of lines.values()) {
+      line.sort((a, b) => a[along] - b[along])
+      let run = { ...line[0] }
+      for (const tile of line.slice(1)) {
+        if (tile[along] === run[along] + run[size]) run = { ...run, [size]: run[size] + tile[size] }
+        else { bars.push(run); run = { ...tile } }
+      }
+      bars.push(run)
+    }
+  }
+  runs('y', 'x', 'w')
+  runs('x', 'y', 'h')
+  return bars
+})()
+export const TILE_MIN = { w: Math.min(...MAP.tiles.map(tile => tile.w)), h: Math.min(...MAP.tiles.map(tile => tile.h)) }
+/** Куда поставить левый верхний угол экрана в полосе: ближе всего к want. */
+const fitIn = (bar: Box, want: Point, w: number, h: number): Point => ({
+  x: Math.max(bar.x, Math.min(bar.x + bar.w - w, want.x)),
+  y: Math.max(bar.y, Math.min(bar.y + bar.h - h, want.y)),
+})
+/** Ближайшее к want место камеры, где весь экран над картой; inside — только полосы, где стоит игрок. */
+export function cameraAt(want: Point, w: number, h: number, inside?: Point): Point {
+  let best: Point | null = null
+  let bestD = Infinity
+  for (const bar of BARS) {
+    if (bar.w < w || bar.h < h) continue
+    if (inside && (inside.x < bar.x || inside.x >= bar.x + bar.w || inside.y < bar.y || inside.y >= bar.y + bar.h)) continue
+    const p = fitIn(bar, want, w, h)
+    const d = Math.hypot(p.x - want.x, p.y - want.y)
+    if (d < bestD) { best = p; bestD = d }
+  }
+  return best ?? (inside ? cameraAt(want, w, h) : want)
+}

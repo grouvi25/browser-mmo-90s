@@ -46,7 +46,9 @@ describe('карта пригорода', () => {
 
   it('за забором у входа стоять можно, а дойти нельзя (Дима 09.12)', () => {
     // Клетка 48-го ряда у левого края: проходима, но отрезана забором от ворот.
-    const behind = { x: 2 * MAP.cell + 8, y: 50 * MAP.cell + 8 }
+    // Участок 08.12 лежит в общем поле карты v2 со сдвигом: от ворот.
+    const origin = { x: MAP.exits[0].x, y: MAP.spawn.y - 620 }
+    const behind = { x: origin.x + 2 * MAP.cell + 8, y: origin.y + 50 * MAP.cell + 8 }
     expect(walkable(behind.x, behind.y)).toBe(true)
     expect(reachable(behind.x, behind.y)).toBe(false)
     expect(reachable(MAP.spawn.x, MAP.spawn.y)).toBe(true)

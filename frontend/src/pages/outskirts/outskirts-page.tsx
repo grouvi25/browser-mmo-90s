@@ -25,12 +25,12 @@ import { holdSocket, onChatConnect } from '../../shared/lib/chat-socket'
 import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMining, type OutskirtsMob, type OutskirtsNode, type OutskirtsState, type OutskirtsTool, type OutskirtsWalker } from '../../shared/api/outskirts.api'
 import { OutskirtsSatchel } from './outskirts-satchel'
 import { askConfirm } from '../../widgets/ask-text/ask-text'
-import { MAP, exitAt, findPath, positionAlong, trimEnd, type Point } from './outskirts-geo'
-import ground from './assets/ground.webp'
+import { MAP, TILE_MIN, cameraAt, exitAt, findPath, positionAlong, trimEnd, type Point } from './outskirts-geo'
 import walkSheet from './assets/walk-m1.webp'
 import './outskirts.css'
 
 const DECOR_FILES = import.meta.glob('./assets/d*.webp', { eager: true, import: 'default' }) as Record<string, string>
+const GROUND_FILES = import.meta.glob('./assets/ground-*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const BOT_FILES = import.meta.glob('./assets/bot-*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const DECOR = MAP.decor
 const DECOR_BY_ID = new Map(DECOR.map(d => [d.id, d]))
@@ -505,7 +505,10 @@ export function OutskirtsPage() {
     const ctx = el.getContext('2d')
     if (!ctx) return
     let frame = 0
-    const groundImg = image(ground)
+    let cam: { x: number; y: number } | null = null
+    let lastT = 0
+    // Фон кусками (карта v2, Дима 09.12): рисуем только то, что на экране.
+    const tiles = MAP.tiles.map(tile => ({ ...tile, img: image(GROUND_FILES[`./assets/${tile.file}`]) }))
     const sheet = image(walkSheet)
     for (const d of DECOR) image(decorSrc(d.file))
     const flat = DECOR.filter(d => d.flat)
@@ -520,13 +523,20 @@ export function OutskirtsPage() {
         el.width = Math.round(cw * dpr)
         el.height = Math.round(ch * dpr)
       }
-      const zoom = Math.max(0.5, Math.min(1.4, ch / VIEW_HEIGHT, cw / 760))
+      // Экран не больше одного куска: иначе пустота за краем креста влезет в кадр.
+      const zoom = Math.max(0.5, Math.min(1.4, ch / VIEW_HEIGHT, cw / 760), ch / TILE_MIN.h, cw / TILE_MIN.w)
       const me = w.walkers.get(w.me)
       const myPos = me ? whereIs(me) : null
       const center = myPos?.at ?? MAP.spawn
       const viewW = cw / zoom, viewH = ch / zoom
-      const vx = Math.max(0, Math.min(MAP.w - viewW, center.x - viewW / 2))
-      const vy = Math.max(0, Math.min(MAP.h - viewH, center.y - viewH / 2))
+      // Камера за игроком, но весь экран всегда над картой: у внутренних углов
+      // креста она сдвигается, а на переходе между кусками доезжает плавно и
+      // по дороге тоже не заглядывает за край.
+      const target = cameraAt({ x: center.x - viewW / 2, y: center.y - viewH / 2 }, viewW, viewH, center)
+      const ease = !cam || Math.hypot(target.x - cam.x, target.y - cam.y) > 1500 ? 1 : Math.min(1, (t - lastT) / 1000 * 6)
+      cam = cam ? cameraAt({ x: cam.x + (target.x - cam.x) * ease, y: cam.y + (target.y - cam.y) * ease }, viewW, viewH) : target
+      lastT = t
+      const vx = cam.x, vy = cam.y
       viewRef.current = { x: vx, y: vy, zoom }
 
       ctx.setTransform(1, 0, 0, 1, 0, 0)
@@ -534,8 +544,15 @@ export function OutskirtsPage() {
       ctx.fillRect(0, 0, el.width, el.height)
       ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -vx * dpr * zoom, -vy * dpr * zoom)
       ctx.imageSmoothingEnabled = true
-      if (ready(groundImg)) ctx.drawImage(groundImg, 0, 0, MAP.w, MAP.h)
+      for (const tile of tiles) {
+        if (tile.x > vx + viewW || tile.x + tile.w < vx || tile.y > vy + viewH || tile.y + tile.h < vy) continue
+        // +1 px внахлёст: иначе на стыке кусков при дробном масштабе видна щель.
+        if (ready(tile.img)) ctx.drawImage(tile.img, tile.x, tile.y, tile.w + 1, tile.h + 1)
+      }
+      // Карта v2: предметов три сотни — рисуем только те, что на экране.
+      const seen = (d: { x: number; y: number; w: number; h: number }) => d.x < vx + viewW && d.x + d.w > vx && d.y < vy + viewH && d.y + d.h > vy
       for (const d of flat) {
+        if (!seen(d)) continue
         const img = image(decorSrc(d.file))
         if (ready(img)) ctx.drawImage(img, d.x, d.y, d.w, d.h)
       }
@@ -564,6 +581,7 @@ export function OutskirtsPage() {
       type Item = { y: number; draw: () => void }
       const items: Item[] = []
       for (const d of standing) {
+        if (!seen(d)) continue
         const img = image(decorSrc(d.file))
         items.push({ y: d.y + d.h, draw: () => { if (ready(img)) ctx.drawImage(img, d.x, d.y, d.w, d.h) } })
       }
@@ -631,7 +649,9 @@ export function OutskirtsPage() {
       ctx.lineWidth = 3
       ctx.lineJoin = 'round'
       for (const label of labels) {
-        const sx = (label.x - vx) * zoom, sy = (label.y - vy) * zoom
+        // У края карты персонаж стоит у края экрана: ник сдвигаем внутрь, чтобы не обрезался.
+        const half = ctx.measureText(label.text).width / 2 + 4
+        const sx = Math.max(half, Math.min(cw - half, (label.x - vx) * zoom)), sy = (label.y - vy) * zoom
         ctx.strokeStyle = 'rgba(20, 16, 10, .85)'
         ctx.strokeText(label.text, sx, sy)
         ctx.fillStyle = label.mine ? '#ffe9a6' : '#f4ede4'

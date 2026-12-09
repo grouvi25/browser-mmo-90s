@@ -43,7 +43,7 @@ async function put(kind: 'nodes' | 'mobs', item: Find | Mob) {
 
 const spot = { x: MAP.spawn.x + 30, y: MAP.spawn.y }
 /** Подальше от ворот: тут нападать можно. */
-const field = { x: 1500, y: 500 }
+const field = { x: MAP.exits[0].x + 1500, y: MAP.spawn.y - 120 }
 
 /** Инструмент на склад: по одному на каждый вид находки, uses — сколько добыч. */
 async function giveTools(p: { character: { id: string } }, uses = 5) {
@@ -106,6 +106,18 @@ describe('пригород', () => {
     // Повторный вход ничего не досыпает.
     const again = await OutskirtsService.state(p.character.id)
     expect(again.nodes).toHaveLength(c.nodes)
+  })
+
+  it('стоял на старой карте (до карты v2) — после входа у ворот, старые находки убраны', async () => {
+    const p = await player()
+    const old = { x: 900, y: 300 }
+    await getRedis().hset('outskirts:players', p.character.id, JSON.stringify({ id: p.character.id, nick: 'x', level: 5, path: [old, old], at: Date.now(), seen: Date.now() }))
+    const lost: Find = { id: crypto.randomUUID(), kind: 'wood', x: old.x, y: old.y, sprite: 42 }
+    await put('nodes', lost)
+    const state = await OutskirtsService.join(p.user.id)
+    expect(state.players.find(w => w.id === p.character.id)?.path[0]).toEqual(MAP.spawn)
+    expect(state.nodes.find(n => n.id === lost.id)).toBeUndefined()
+    await OutskirtsService.leave(p.character.id)
   })
 
   it('ходьба: только от себя и по проходимому; закрытая вкладка снимает с карты', async () => {

@@ -25,7 +25,7 @@ import { BattleService } from '../battles/battles.service'
 import { ambushRefusal } from '../battles/ambush-rules'
 import { blocksCombat, combatReady } from '../battles/injuries.formulas'
 import { moscowDay } from '../tickets/daily-ticket.service'
-import { MAP, positionAlong, randomSpot, reachable, segmentWalkable, pathLength, walkable, type Path, type Point } from './outskirts-map'
+import { MAP, positionAlong, randomSpot, reachable, segmentWalkable, pathLength, type Path, type Point } from './outskirts-map'
 import { BAG_KEY, addToBag, bagOf, bagSize, forgetSpot, markDuel, rememberSpot, takeBag, type Bag } from './outskirts-bag'
 
 export const OUTSKIRTS_ROOM = 'outskirts'
@@ -268,7 +268,7 @@ async function lastSpot(characterId: string): Promise<Point | null> {
   if (!raw) return null
   try {
     const p = JSON.parse(raw) as Point
-    return walkable(p.x, p.y) ? p : null
+    return reachable(p.x, p.y) ? p : null
   } catch { return null }
 }
 
@@ -337,7 +337,9 @@ export const OutskirtsService = {
     if (character.status === 'WORKING') refuse('Вы на смене: в пригород — после смены')
     const now = Date.now()
     const before = await walker(character.id, now)
-    const here = before ? walkerAt(before, now) : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
+    // Где стоял до перестройки карты (карта v2, 09.12), туда уже не дойти: ставим к воротам.
+    const stood = before ? walkerAt(before, now) : null
+    const here = stood && reachable(stood.x, stood.y) ? stood : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
     const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, path: [here, here], at: now, seen: now, sid }
     await getRedis().hset(KEY.players, w.id, JSON.stringify(w))
     await prisma.character.update({ where: { id: character.id }, data: { location: OUTSKIRTS_LOCATION } })
