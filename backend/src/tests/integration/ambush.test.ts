@@ -73,6 +73,9 @@ describe('травмы v8, этап 2: засада, реанимация, об�
     const battle = await testPrisma.battle.findUniqueOrThrow({ where: { id: result.battleId }, include: { participants: true } })
     expect(battle).toMatchObject({ type: 'PVP_DUEL', status: 'ACTIVE' })
     expect(battle.participants).toHaveLength(2)
+    // Admin №231: у мечей в списке онлайн — номер боя, по нему открывается просмотр.
+    const listed = (await ChatService.online()).find(row => row.characterId === victim.character.id)
+    expect(listed).toMatchObject({ busy: 'BATTLE', battleId: result.battleId })
     expect(await testPrisma.gameNotice.count({ where: { characterId: victim.character.id, text: { contains: 'застигнуты врасплох' } } })).toBe(1)
 
     // Первый раунд за цель уже сыгран: стоит без ударов и блоков.

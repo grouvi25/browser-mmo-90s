@@ -11,6 +11,8 @@ import { DOG_BASE_POINTS, DOG_GEAR_SLOTS, DOG_STATS, breedOf, cleanStats, dogAll
 import { dogSummary } from './city.config'
 import { CityConfig, artifactBonus, inPrison, validCityPath } from './city.config'
 import { inReanimation } from '../battles/injuries.formulas'
+import { getRedis } from '../../shared/db/redis'
+import { BAG_KEY } from '../outskirts/outskirts-bag'
 
 const DOLLAR_SHOP = { tsum: 'TSUM', berezka: 'BEREZKA' } as const
 
@@ -26,7 +28,11 @@ export const CityService = {
   async location(userId: string) {
     const char = await this.character(userId)
     const reanimation = inReanimation(char)
-    return { path: inPrison(char.jailedUntil) ? '/prison' : reanimation ? '/hospital' : validCityPath(char.lastLocation) ? char.lastLocation : '/',
+    const jailed = inPrison(char.jailedUntil)
+    // Admin №231: ушёл из пригорода не через ворота и не «Выйти» (бой, Обновления, меню) —
+    // место там держится, и в город он возвращается туда же, с мешком, а не в центр.
+    const outskirts = !jailed && !reanimation && await getRedis().exists(BAG_KEY.last(char.id)) === 1
+    return { path: jailed ? '/prison' : reanimation ? '/hospital' : outskirts ? '/outskirts' : validCityPath(char.lastLocation) ? char.lastLocation : '/',
       jailedUntil: char.jailedUntil, jailReason: char.jailReason,
       // Травмы v8: из реанимации не уйти, пока не выпишут.
       reanimationUntil: reanimation ? char.injuryUntil : null }

@@ -311,6 +311,12 @@ export const ChatService = {
     const clans = new Map((await prisma.clan.findMany({
       where: { id: { in: clanIds } }, select: { id: true, name: true, iconVersion: true },
     })).map(c => [c.id, c]))
+    // Admin №231: по мечам в списке — сразу смотреть бой. Идущий бой каждого, кто в бою.
+    const fighting = rows.filter(r => r.status === 'IN_BATTLE').map(r => r.id)
+    const battleOf = new Map(fighting.length ? (await prisma.battleParticipant.findMany({
+      where: { characterId: { in: fighting }, battle: { status: 'ACTIVE' } },
+      select: { characterId: true, battleId: true },
+    })).map(p => [p.characterId!, p.battleId]) : [])
     // Порядок задаёт Redis — свежие первыми; база отдаёт как попало.
     const byId = new Map(rows.map(r => [r.id, r]))
     return ids.flatMap(id => {
@@ -321,7 +327,8 @@ export const ChatService = {
       return row ? [{ characterId: row.id, nickname: row.nickname, level: row.battleLevel, clan: row.clanId ? clans.get(row.clanId) ?? null : null, location: row.location,
         ambush: ambushRefusal(row, seen.get(row.id) ?? null, now) === null,
         // №220 (05.12): в списке видно, кто в бою и кто на смене.
-        busy: row.status === 'IN_BATTLE' ? 'BATTLE' as const : row.status === 'WORKING' ? 'WORK' as const : null }] : []
+        busy: row.status === 'IN_BATTLE' ? 'BATTLE' as const : row.status === 'WORKING' ? 'WORK' as const : null,
+        battleId: battleOf.get(row.id) ?? null }] : []
     })
   },
 

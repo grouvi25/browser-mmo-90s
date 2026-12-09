@@ -14,6 +14,8 @@ import { cleanDatabase, testPrisma, uid } from './helpers'
 import { seedOutskirtsTools } from '../../../prisma/outskirts-tools'
 import { FIELD_TOOLS } from '../../modules/work/tool-substitutes'
 import { GovernmentShopService } from '../../modules/government-shop/government-shop.service'
+import { CityService } from '../../modules/city/city.service'
+import { STALE_MS } from '../../modules/outskirts/outskirts.service'
 
 const c = BalanceConfig.outskirts
 
@@ -325,4 +327,53 @@ describe('пригород', () => {
     expect(winner.bag).toEqual([{ code: 'WOOD', name: 'WOOD', amount: 4 }])
     expect(await testPrisma.gameNotice.count({ where: { characterId: hunter.character.id, text: { contains: 'в ваш мешок' } } })).toBe(1)
   })
+
+  it('добыча не обрывается, если свернул игру или ушёл в меню; погас экран — место помнится; прервать — только «Прекратить» (№230, №232)', async () => {
+    const p = await player()
+    await giveTools(p)
+    await OutskirtsService.join(p.user.id, 'sock-1')
+    const node: Find = { id: crypto.randomUUID(), kind: 'wood', x: field.x, y: field.y, sprite: 42 }
+    await put('nodes', node)
+    await place(p, field)
+    await OutskirtsService.collect(p.user.id, node.id)
+    // Свернул игру / открыл «Ещё»: сокет закрылся — добыча ждёт.
+    await OutskirtsService.leave(p.character.id)
+    expect((await CityService.location(p.user.id)).path).toBe('/outskirts')
+    const back = await OutskirtsService.join(p.user.id, 'sock-2')
+    expect(back.mining?.nodeId).toBe(node.id)
+    expect(back.players.find(w => w.id === p.character.id)!.path[0]).toEqual(field)
+    // Время вышло, пока его не было, — забирает как обычно.
+    await getRedis().set(`outskirts:mining:${p.character.id}`, JSON.stringify({ nodeId: node.id, until: Date.now() - 1 }))
+    const done = await OutskirtsService.collect(p.user.id, node.id)
+    expect('code' in done).toBe(true)
+
+    // Погас экран: пульса нет, с карты пропал — но вернётся туда же, где стоял.
+    await getRedis().hset('outskirts:players', p.character.id, JSON.stringify({ id: p.character.id, nick: 'x', level: 5, path: [field, field], at: Date.now() - STALE_MS - 60_000, seen: Date.now() - STALE_MS - 5_000 }))
+    const other = await player()
+    await OutskirtsService.join(other.user.id)
+    expect((await OutskirtsService.state(other.character.id)).players.some(w => w.id === p.character.id)).toBe(false)
+    const woke = await OutskirtsService.join(p.user.id)
+    expect(woke.players.find(w => w.id === p.character.id)!.path[0]).toEqual(field)
+
+    // «Прекратить» снимает добычу и освобождает находку.
+    const second: Find = { id: crypto.randomUUID(), kind: 'stone', x: field.x + 20, y: field.y, sprite: 71 }
+    await put('nodes', second)
+    await OutskirtsService.collect(p.user.id, second.id)
+    await OutskirtsService.stopMining(p.user.id)
+    const after = await OutskirtsService.state(p.character.id)
+    expect(after.mining).toBeNull()
+    expect(after.nodes.find(n => n.id === second.id)!.busyBy).toBeNull()
+  })
+
+  it('ушёл из пригорода не через ворота — центр возвращает туда же; «Выйти» и ворота — в город (Admin №231)', async () => {
+    const p = await player()
+    await OutskirtsService.join(p.user.id, 'sock-1')
+    await place(p, field)
+    await OutskirtsService.leave(p.character.id)
+    expect((await CityService.location(p.user.id)).path).toBe('/outskirts')
+    await OutskirtsService.join(p.user.id, 'sock-2')
+    await OutskirtsService.abandon(p.user.id)
+    expect((await CityService.location(p.user.id)).path).not.toBe('/outskirts')
+  })
 })
+

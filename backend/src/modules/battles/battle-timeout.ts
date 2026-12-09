@@ -30,3 +30,5 @@ export const IDLE_SKIP = 'Пропустил ход'
 export const IDLE_FROZEN = 'Замёрз'
 /** Цель удачной засады в первом раунде (обращение №196). */
 export const IDLE_SURPRISED = 'Застигнут врасплох'
+/** №229: бил вторым по инициативе, а первый удар противника его уже выбил. */
+export const IDLE_TOO_LATE = 'Не успел ударить'

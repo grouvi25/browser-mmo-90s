@@ -140,6 +140,25 @@ describe('свалка', () => {
     }
   })
 
+  it('норма выросла после полного дня (стал Мусорщиком, №234): последняя раскопка без ошибки и без второй записи дня', async () => {
+    const saved = { brokenChance: c.brokenChance, cooldownSec: c.cooldownSec }
+    c.brokenChance = 0
+    c.cooldownSec = 0
+    try {
+      const p = await player()
+      for (let i = 0; i < c.digsPerDay; i++) await DumpService.dig(p.id, 'metal', randomUUID())
+      expect((await DumpService.status(p.id)).streak.todayFull).toBe(true)
+      await testPrisma.characterProfession.create({ data: { characterId: p.id, professionCode: 'scavenger' } })
+      let last
+      for (let i = 0; i < c.digsBonusScavenger; i++) last = await DumpService.dig(p.id, 'metal', randomUUID())
+      expect(last!.left).toBe(0)
+      expect(last!.streak).toBeNull()
+      expect(await testPrisma.dumpFullDay.count({ where: { characterId: p.id } })).toBe(1)
+    } finally {
+      Object.assign(c, saved)
+    }
+  })
+
   it('пропуск дня обнуляет серию', async () => {
     const p = await player()
     await testPrisma.dumpFullDay.create({ data: { characterId: p.id, day: new Date(moscowDay().getTime() - 2 * 86_400_000), streak: 13 } })

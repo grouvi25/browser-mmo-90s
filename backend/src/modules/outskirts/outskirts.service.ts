@@ -54,6 +54,12 @@ const MAX_POINTS = 80
 const MAX_LENGTH = 5000
 /** Насколько начало нового пути может разойтись с тем, где игрок по расчёту сервера. */
 const START_SLACK = 64
+/**
+ * Добыча живёт и без открытой страницы (№230, №232): свернул игру, погас экран,
+ * открыл «Ещё» — вернулся, и она идёт дальше. Столько секунд сверх срока добычи
+ * её держим, потом находка свободна для других.
+ */
+const MINE_HOLD_SEC = 600
 /** Запас на задержку сети, когда проверяем «подошёл ли». */
 const REACH_SLACK = 40
 
@@ -152,7 +158,11 @@ async function walkers(now = Date.now()): Promise<Walker[]> {
   const all = parse<Walker>(await redis.hgetall(KEY.players))
   const stale = all.filter(w => now - w.seen > STALE_MS)
   for (const w of stale) {
-    if (await redis.hdel(KEY.players, w.id)) publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: w.id })
+    // Погас экран — пропал с карты, но место помним: вернётся туда же (№232).
+    if (await redis.hdel(KEY.players, w.id)) {
+      await rememberSpot(w.id, walkerAt(w, w.seen))
+      publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: w.id })
+    }
   }
   return all.filter(w => now - w.seen <= STALE_MS)
 }
@@ -283,9 +293,10 @@ async function toolFor(characterId: string, code: string) {
   })
 }
 
-async function leaveMap(characterId: string, w?: Walker | null) {
+/** keepMining — ушёл со страницы, а не в бой: добыча ждёт его возвращения (№230, №232). */
+async function leaveMap(characterId: string, w?: Walker | null, keepMining = false) {
   const redis = getRedis()
-  await stopMining(characterId)
+  if (!keepMining) await stopMining(characterId)
   const before = w ?? await walker(characterId)
   if (before) await rememberSpot(characterId, walkerAt(before))
   if (await redis.hdel(KEY.players, characterId)) publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: characterId })
@@ -364,9 +375,11 @@ export const OutskirtsService = {
     // Дима 08.12: «когда на смене, выйти нельзя в пригород».
     if (character.status === 'WORKING') refuse('Вы на смене: в пригород — после смены')
     const now = Date.now()
-    const before = await walker(character.id, now)
+    // Уснувший (погас экран) тоже стоит, где стоял: берём запись без проверки на свежесть.
+    const raw = await getRedis().hget(KEY.players, character.id)
+    const before = raw ? JSON.parse(raw) as Walker : null
     // Где стоял до перестройки карты (карта v2, 09.12), туда уже не дойти: ставим к воротам.
-    const stood = before ? walkerAt(before, now) : null
+    const stood = before ? walkerAt(before, Math.min(now, before.seen + STALE_MS)) : null
     const here = stood && reachable(stood.x, stood.y) ? stood : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
     const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, look: lookOf(character.id, character.gender), path: [here, here], at: now, seen: now, sid }
     await getRedis().hset(KEY.players, w.id, JSON.stringify(w))
@@ -410,7 +423,7 @@ export const OutskirtsService = {
     const w = await walker(characterId)
     if (!w) return
     if (sid && w.sid && w.sid !== sid) return
-    await leaveMap(characterId, w)
+    await leaveMap(characterId, w, true)
   },
 
   /**
@@ -444,8 +457,8 @@ export const OutskirtsService = {
       // Начать: бросить прежнюю добычу и занять эту находку.
       if (mining) await stopMining(character.id)
       const until = now + C().mineSec * 1000
-      if (await redis.set(KEY.claim(nodeId), character.id, 'EX', C().mineSec + 120, 'NX') !== 'OK') refuse('Это уже добывает другой')
-      await redis.set(KEY.mining(character.id), JSON.stringify({ nodeId, until }), 'EX', C().mineSec + 120)
+      if (await redis.set(KEY.claim(nodeId), character.id, 'EX', C().mineSec + MINE_HOLD_SEC, 'NX') !== 'OK') refuse('Это уже добывает другой')
+      await redis.set(KEY.mining(character.id), JSON.stringify({ nodeId, until }), 'EX', C().mineSec + MINE_HOLD_SEC)
       publish(OUTSKIRTS_ROOM, 'outskirts:mining', { id: nodeId, by: character.id })
       return { mining: { nodeId, until }, now }
     }
@@ -484,6 +497,13 @@ export const OutskirtsService = {
       bag: await bagView(await bagOf(character.id)),
       tool: { name: tool!.template.name, usesLeft: toolLeft! },
     }
+  },
+
+  /** «Прекратить» добычу (№230): прервать её можно только этой кнопкой или уйдя от находки. */
+  async stopMining(userId: string) {
+    const character = await me(userId)
+    await stopMining(character.id)
+    return { ok: true }
   },
 
   /** Выйти откуда угодно (Дима 09.12): мешок пропадает, в следующий раз — у ворот. */

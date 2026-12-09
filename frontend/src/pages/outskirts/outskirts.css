@@ -62,8 +62,15 @@
 .outskirts-mining {
   position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%);
   padding: 4px 12px; background: rgba(20, 16, 10, .82); color: #ffe9a6; font-size: 13px; font-weight: 700;
-  font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+  display: flex; align-items: center; gap: 10px;
 }
+.outskirts-mining__stop {
+  padding: 3px 10px; border: 1px solid #e8c35a; background: transparent; color: #ffe9a6;
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.outskirts-mining__stop:hover, .outskirts-mining__stop:focus-visible { background: rgba(232, 195, 90, .22); outline: none; }
+.outskirts-mining__stop:active { background: rgba(232, 195, 90, .35); }
 
 /* Меню «Сумка»: поверх карты справа сверху. */
 .outskirts-satchel {

@@ -36,6 +36,8 @@ export const outskirtsApi = {
   state: () => api.get<OutskirtsState>('/api/outskirts'),
   collect: (nodeId: string) => api.post<OutskirtsCollect>('/api/outskirts/collect', { nodeId }),
   /** Выйти откуда угодно: мешок пропадает. */
+  /** «Прекратить» добычу (№230). */
+  stopMining: () => api.post<{ ok: boolean }>('/api/outskirts/stop'),
   abandon: () => api.post<{ lost: OutskirtsBagItem[] }>('/api/outskirts/abandon'),
   fight: (mobId: string) => api.post<{ battleId: string; bot: { code: string; name: string; level: number } }>('/api/outskirts/fight', { mobId }),
   /** У ворот: мешок на склад и в город. */

@@ -243,7 +243,7 @@ export function OnlineList() {
                     if (p.resident) setSelectedPlayer(p)
                     else mentionPlayer(p.nickname)
                   }}>{p.nickname}</button>}
-            <OnlineBusy busy={p.busy} />
+            <OnlineBusy busy={p.busy} battleId={p.battleId} />
             <span className={`online-lvl online-lvl--${p.tone}`}>{p.level}</span>
           </div>
         ))}

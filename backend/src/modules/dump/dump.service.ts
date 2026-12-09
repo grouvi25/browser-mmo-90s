@@ -204,9 +204,11 @@ export const DumpService = {
       }
       const used = await tx.dumpDig.count({ where: { characterId, day } })
 
-      // Норма дня выкопана — день в серию, на ступени премия.
+      // Норма дня выкопана — день в серию, на ступени премия. День уже мог попасть в серию
+      // при меньшей норме (стал Мусорщиком или норму подняли днём, №234) — второй раз не пишем.
       let streak: { days: number; reward: number } | null = null
-      if (used === perDay) {
+      const counted = used >= perDay && await tx.dumpFullDay.findUnique({ where: { characterId_day: { characterId, day } }, select: { id: true } })
+      if (used >= perDay && !counted) {
         const yesterday = await tx.dumpFullDay.findUnique({
           where: { characterId_day: { characterId, day: new Date(day.getTime() - DAY_MS) } },
         })

@@ -49,6 +49,8 @@ export interface OnlinePlayer {
   clan?: { id: string; name: string; iconVersion: number } | null
   /** Где стоит игрок: значок засады только у тех, кто рядом (травмы v8). */
   location?: string | null
+  /** Идущий бой (Admin №231): по мечам открывается просмотр. */
+  battleId?: string | null
   /** На него сейчас пройдёт засада: в игре последние минуты, не на смене и не в бою (№220). */
   ambush?: boolean
   /** Чем занят: в бою или на смене (№220). */

@@ -23,6 +23,7 @@ import { RegisterPage }        from '../pages/auth/register-page'
 import { ForgotPasswordPage, ResetPasswordPage } from '../pages/auth/password-reset-pages'
 import { CreateCharacterPage } from '../pages/character/create-character-page'
 import { HubPage }             from '../pages/hub/hub-page'
+import { OutskirtsReturn } from './outskirts-return'
 import { DossierPage }         from '../pages/profile/dossier-page'
 import { InventoryPage }       from '../pages/inventory/inventory-page'
 import { GovernmentShopPage }  from '../pages/shop/government-shop-page'
@@ -217,7 +218,7 @@ export function AppRouter() {
 
       {/* ── Город: оболочка постоянна, меняется только вьюпорт ── */}
       <Route element={<RequireAuth><RequireCharacter><GameShell /></RequireCharacter></RequireAuth>}>
-        <Route path="/" element={<HubPage />} />
+        <Route path="/" element={<OutskirtsReturn><HubPage /></OutskirtsReturn>} />
         <Route path="/hospital" element={<ViewportPanel title="Городская больница" subtitle="Травмпункт и реанимация"><HospitalPage /></ViewportPanel>} />
         <Route path="/clinic" element={<ViewportPanel title="ЧМЦ" subtitle="Частный медицинский центр"><ClinicPage /></ViewportPanel>} />
         <Route path="/city-hall" element={<CityPage kind="hall" />} />

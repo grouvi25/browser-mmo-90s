@@ -399,6 +399,16 @@ export function OutskirtsPage() {
     say(`В мешок: ${found.name}${found.amount > 1 ? ` ×${found.amount}` : ''}${found.tool.usesLeft <= 0 ? `. ${found.tool.name}: сломался` : ''}`)
   }
 
+  /** «Прекратить» (№230): добычу прерывает только эта кнопка — тап по карте её больше не сбивает. */
+  const stopMining = useCallback(async () => {
+    const w = world.current
+    if (!w.mining) return
+    w.mining = null
+    w.mineShown = -1
+    setMineLeft(null)
+    try { await outskirtsApi.stopMining() } catch (err) { say(errorText(err), 'bad') }
+  }, [say])
+
   /** Время вышло — забрать добытое. */
   const finishMining = useCallback(async () => {
     const w = world.current
@@ -463,6 +473,11 @@ export function OutskirtsPage() {
     if (status !== 'ready' || w.busy) return
     const p = mapPoint(event)
     const hit = hitTest(p)
+    // Идёт добыча — случайный тап не уводит от находки (№230): уйти можно, нажав «Прекратить».
+    if (w.mining) {
+      if (!(hit?.type === 'node' && hit.id === w.mining.nodeId)) say('Идёт добыча. Чтобы уйти, нажмите «Прекратить»')
+      return
+    }
     w.marker = { at: p, t: performance.now() }
     if (hit) {
       const at = targetPoint(hit)
@@ -792,7 +807,8 @@ export function OutskirtsPage() {
         >
           {leaving ? 'Идём в город…' : 'В город'}
         </button>
-        <button type="button" className="outskirts-btn" onClick={() => void abandon()} disabled={leaving}>Выйти</button>
+        {/* Admin №231: подписать, что выход не через ворота — с потерей всего собранного. */}
+        <button type="button" className="outskirts-btn" onClick={() => void abandon()} disabled={leaving} title="Выйти отсюда, не доходя до ворот: всё из мешка пропадёт">Выйти (мешок пропадёт)</button>
       </div>
       <div className="outskirts-map" ref={box}>
         <canvas
@@ -804,7 +820,12 @@ export function OutskirtsPage() {
           onMouseLeave={() => { world.current.hover = null; setHoverLabel('') }}
         />
         {satchel && <OutskirtsSatchel bag={bag} tools={tools} onClose={() => setSatchel(false)} />}
-        {mineLeft && <div className="outskirts-mining" role="status">Добываете{mineLeft.name ? `: ${mineLeft.name}` : ''} · {clock(mineLeft.sec)}</div>}
+        {mineLeft && (
+          <div className="outskirts-mining" role="status">
+            <span>Добываете{mineLeft.name ? `: ${mineLeft.name}` : ''} · {clock(mineLeft.sec)}</span>
+            <button type="button" className="outskirts-mining__stop" onClick={() => void stopMining()}>Прекратить</button>
+          </div>
+        )}
         {hoverLabel && <div className="outskirts-hint">{hoverLabel}</div>}
         {note && <div className={`outskirts-note is-${note.tone}`} role="status">{note.text}</div>}
         {status === 'loading' && <div className="outskirts-loading">Идём за город…</div>}

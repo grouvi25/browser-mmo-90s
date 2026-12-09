@@ -45,7 +45,7 @@ import { SWAP_FISTS,
   type AttackHand,
   type EquipArmorLike,
 } from './zones'
-import { FREEZE_AFTER_MISSED, IDLE_FROZEN, IDLE_SKIP, IDLE_SURPRISED } from './battle-timeout'
+import { FREEZE_AFTER_MISSED, IDLE_FROZEN, IDLE_SKIP, IDLE_SURPRISED, IDLE_TOO_LATE } from './battle-timeout'
 import { blocksCombat, combatReady, injuryEffects, type InjuryState } from './injuries.formulas'
 import { recordFairInjury } from './hospital.service'
 import { knockOut } from './ambush-knockout'
@@ -2981,11 +2981,16 @@ export const BattleService = {
     const doStrike2 = !moved2 && turn2.attackZones.length > 0
       && turn2.attackHands.every(hand => canAttackTarget(gridPart2, gridPart1, projected, weaponRangeOf(hand === 'RIGHT_HAND' ? weapon2Right : weapon2Left)))
 
+    // №229: второй по инициативе, если его выбили первым ударом, бить уже не успевает —
+    // в журнале это видно строкой, иначе кажется, что удары «не прописались».
+    let late1 = false, late2 = false
     if (p1First) {
       if (doStrike1) doStrike(part1, snap1Atk, { LEFT_HAND: snap1Atk, RIGHT_HAND: snap1RightAtk }, { LEFT_HAND: weapon1Left?.id ?? null, RIGHT_HAND: weapon1Right?.id ?? null }, turn1, part2, snap2Def, { LEFT_HAND: snap2Def, RIGHT_HAND: snap2DefRight }, armorList2, turn2)
+      if (doStrike2 && hp2 <= 0) late2 = true
       if (doStrike2 && hp1 > 0 && hp2 > 0) doStrike(part2, snap2Atk, { LEFT_HAND: snap2Atk, RIGHT_HAND: snap2RightAtk }, { LEFT_HAND: weapon2Left?.id ?? null, RIGHT_HAND: weapon2Right?.id ?? null }, turn2, part1, snap1Def, { LEFT_HAND: snap1Def, RIGHT_HAND: snap1DefRight }, armorList1, turn1)
     } else {
       if (doStrike2) doStrike(part2, snap2Atk, { LEFT_HAND: snap2Atk, RIGHT_HAND: snap2RightAtk }, { LEFT_HAND: weapon2Left?.id ?? null, RIGHT_HAND: weapon2Right?.id ?? null }, turn2, part1, snap1Def, { LEFT_HAND: snap1Def, RIGHT_HAND: snap1DefRight }, armorList1, turn1)
+      if (doStrike1 && hp1 <= 0) late1 = true
       if (doStrike1 && hp1 > 0 && hp2 > 0) doStrike(part1, snap1Atk, { LEFT_HAND: snap1Atk, RIGHT_HAND: snap1RightAtk }, { LEFT_HAND: weapon1Left?.id ?? null, RIGHT_HAND: weapon1Right?.id ?? null }, turn1, part2, snap2Def, { LEFT_HAND: snap2Def, RIGHT_HAND: snap2DefRight }, armorList2, turn2)
     }
 
@@ -3032,6 +3037,8 @@ export const BattleService = {
     const blockRecords = [
       ...(blockedOnly(turn1, moved1) ? [{ battleId, roundNumber, actorCharId: part1.characterId, action: 'BLOCK' as BattleAction, ...idleNote(turn1) }] : []),
       ...(blockedOnly(turn2, moved2) ? [{ battleId, roundNumber, actorCharId: part2.characterId, action: 'BLOCK' as BattleAction, ...idleNote(turn2) }] : []),
+      ...(late1 ? [{ battleId, roundNumber, actorCharId: part1.characterId, action: 'BLOCK' as BattleAction, logLine: IDLE_TOO_LATE }] : []),
+      ...(late2 ? [{ battleId, roundNumber, actorCharId: part2.characterId, action: 'BLOCK' as BattleAction, logLine: IDLE_TOO_LATE }] : []),
     ]
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await prisma.battleTurn.createMany({ data: [...moveRecords, ...blockRecords, ...turnRecords] as any })

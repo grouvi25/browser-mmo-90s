@@ -95,6 +95,8 @@ describe('журнал боя', () => {
     expect(describeTurn({ ...base, action: 'MOVE', zone: null })).toEqual({ kind: 'move', text: 'делает шаг' })
     expect(describeTurn({ ...base, action: 'BLOCK', zone: null, logLine: 'Пропустил ход' })).toEqual({ kind: 'idle', text: 'пропустил ход и стоит' })
     expect(describeTurn({ ...base, action: 'BLOCK', zone: null, logLine: 'Замёрз' })).toEqual({ kind: 'idle', text: 'замёрз до конца боя' })
+    // №229: выбили первым ударом — свой удар он уже не нанёс, и это видно.
+    expect(describeTurn({ ...base, action: 'BLOCK', zone: null, logLine: 'Не успел ударить' })).toEqual({ kind: 'idle', text: 'не успел ударить: противник быстрее и выбил первым' })
   })
 
   it('дальнобойный ход подписывается выстрелом — без руки (просьба из чата 22.10)', () => {
