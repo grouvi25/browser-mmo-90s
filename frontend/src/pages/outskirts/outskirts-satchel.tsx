@@ -1,21 +1,24 @@
 // =============================================================
 // Пригород: меню «Сумка» (Дима 09.12): «смотреть сумку с собранными ресами,
 // вторая вкладка — карманы, потом ещё что-то будет». Сумка — мешок и
-// инструмент под каждую находку; карманы — то, что возьмётся в бой.
+// инструмент под каждую находку; карманы — то, что возьмётся в бой;
+// вещи — переодеться на месте (задача 159).
 // =============================================================
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { inventoryApi } from '../../shared/api/inventory.api'
 import { POCKET_SLOTS, useBattleLoadout } from '../../shared/lib/battle-loadout'
+import { OutskirtsWardrobe } from './outskirts-wardrobe'
 import type { OutskirtsBagItem, OutskirtsTool } from '../../shared/api/outskirts.api'
 
-type Tab = 'bag' | 'pockets'
+type Tab = 'bag' | 'pockets' | 'gear'
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: 'bag', label: 'Сумка' },
   { key: 'pockets', label: 'Карманы' },
+  { key: 'gear', label: 'Вещи' },
 ]
 
-export function OutskirtsSatchel({ bag, tools, onClose }: { bag: OutskirtsBagItem[]; tools: OutskirtsTool[]; onClose: () => void }) {
+export function OutskirtsSatchel({ bag, tools, say, onClose }: { bag: OutskirtsBagItem[]; tools: OutskirtsTool[]; say: (text: string, tone?: 'ok' | 'bad') => void; onClose: () => void }) {
   const [tab, setTab] = useState<Tab>('bag')
   const pockets = useBattleLoadout()
   const items = useQuery({ queryKey: ['inventory'], queryFn: () => inventoryApi.getItems(), enabled: tab === 'pockets' })
@@ -60,6 +63,12 @@ export function OutskirtsSatchel({ bag, tools, onClose }: { bag: OutskirtsBagIte
               return <li key={i}><span>{i + 1}. {id ? names.get(id) ?? '…' : 'пусто'}</span></li>
             })}
           </ul>
+        </div>
+      )}
+
+      {tab === 'gear' && (
+        <div className="outskirts-satchel__body" role="tabpanel">
+          <OutskirtsWardrobe say={say} />
         </div>
       )}
     </section>

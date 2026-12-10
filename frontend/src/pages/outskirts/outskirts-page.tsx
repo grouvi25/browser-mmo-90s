@@ -862,7 +862,7 @@ export function OutskirtsPage() {
           onMouseLeave={() => { world.current.hover = null; setHoverLabel('') }}
         />
         {minimap && status === 'ready' && <OutskirtsMinimap read={readMinimap} />}
-        {satchel && <OutskirtsSatchel bag={bag} tools={tools} onClose={() => setSatchel(false)} />}
+        {satchel && <OutskirtsSatchel bag={bag} tools={tools} say={say} onClose={() => setSatchel(false)} />}
         {mineLeft && (
           <div className="outskirts-mining" role="status">
             <span>Добываете{mineLeft.name ? `: ${mineLeft.name}` : ''} · {clock(mineLeft.sec)}</span>
