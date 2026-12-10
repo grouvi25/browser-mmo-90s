@@ -3374,7 +3374,7 @@ button { font-family: inherit; }
 .auth-forgot { display: inline-block; margin-top: 6px; font-size: 13px; color: inherit; text-decoration: underline; }
 .auth-forgot:hover { text-decoration: none; }
 .auth-policy-link { margin-top: 6px; font-size: 12.5px; opacity: .85; }
-.stats-derived { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 12px; padding: 10px; background: var(--bg-panel2); border: 1px solid var(--border); font-size: 13.9px; }
+.stats-derived { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; margin-bottom: 12px; padding: 10px; background: var(--bg-panel2); border: 1px solid var(--border); font-size: 13.9px; }
 .stats-derived > div { display: flex; flex-direction: column; gap: 2px; }
 .stats-derived span { color: var(--text-dim); display: flex; align-items: center; gap: 3px; }
 .stats-derived b { font-family: var(--font-mono); }
@@ -3387,6 +3387,7 @@ button { font-family: inherit; }
 .stats-respec p { flex-basis: 100%; margin: 0; font-size: 13.5px; }
 .player-search { display: flex; gap: 8px; align-items: flex-end; margin-bottom: 8px; }
 .player-search label { display: grid; gap: 4px; flex: 1; }
+.player-search input { min-height: 30px; padding: 3px 8px; }
 
 /* Ловушка для ботов на регистрации: вне экрана, не display:none — иначе
    часть ботов пропускает скрытые поля. */

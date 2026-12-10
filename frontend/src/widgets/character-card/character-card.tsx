@@ -32,6 +32,8 @@ import { dogTitle } from '../../shared/lib/dog'
 import { dogImage } from '../../shared/assets/dogs/dog-images'
 
 const C = MENU.card
+/** Ник с рейтингом: правый край черты под ником, дальше кончается бумага. */
+const NICK_WITH_RATING_W = 170
 
 type CardTab = 'overview' | 'gear' | 'person'
 
@@ -292,7 +294,8 @@ export function CharacterCard({ profile, wounds, liveHp, showRating }: {
 
       {/* ── ник ──────────────────────────────────────────── */}
       <FitText
-        x={C.nickname.x} y={C.nickname.y} w={C.nickname.w}
+        // С рейтингом строка длиннее макетной: держим её в пределах черты под ником.
+        x={C.nickname.x} y={C.nickname.y} w={rating != null ? NICK_WITH_RATING_W : C.nickname.w}
         size={C.nickname.size} className="nick-badge"
         title={own ? 'Открыть личное дело' : nickname}
         as={own ? 'button' : 'div'}

@@ -360,8 +360,8 @@
 .battle-drawer__scrim { position: absolute; inset: 0; border: 0; background: oklch(15% .02 250 / .58); cursor: pointer; }
 .battle-drawer > section { position: relative; width: min(100%, 620px); max-height: 90%; margin: 0 auto; overflow: auto; border: 1px solid oklch(38% .035 55); background: oklch(92% .025 70); }
 .battle-drawer > section > header { position: sticky; top: 0; z-index: 2; min-height: 38px; display: flex; align-items: center; justify-content: space-between; padding: 5px 8px; border-bottom: 1px solid oklch(58% .035 55); background: oklch(87% .032 70); }
-.battle-drawer > section > header button { min-height: 30px; border: 1px solid oklch(58% .035 55); background: oklch(96% .017 75); }
-.battle-drawer .log-body-v2 { max-height: none; background: oklch(96% .017 75); }
+.battle-drawer > section > header button { min-height: 30px; padding: 0 12px; cursor: pointer; border: 1px solid oklch(58% .035 55); background: oklch(96% .017 75); }
+.battle-drawer .log-body-v2 { max-height: none; padding: 4px 8px 8px; background: oklch(96% .017 75); }
 .battle-drawer .battle-disclosure { border: 0; }
 .battle-drawer .battle-disclosure__toggle { display: none; }
 /* У переодевания подпись остаётся: в ящике два раздела подряд, и без
@@ -1513,16 +1513,16 @@
    Живёт в выдвижном ящике рядом с карманом: макет боевого экрана
    переодевания не рисует, и его геометрию это не трогает. */
 .battle-swap { display: grid; gap: 9px; }
-.battle-swap__row { display: grid; gap: 4px; font-size: 13.25px; }
+.battle-swap__row { display: grid; align-content: end; gap: 4px; font-size: 13.25px; }
 .battle-swap__row > span { display: inline-flex; align-items: center; gap: 5px; color: oklch(45% .02 55); }
-.battle-swap__row select { width: 100%; min-height: 32px; font: inherit; }
+.battle-swap__row select { width: 100%; height: 38px; font: inherit; }
 /* Цена размена стоит текстом: игрок должен видеть её до нажатия. */
 .battle-swap__hint { margin: 0; font-size: 13px; color: oklch(48% .02 55); }
 .battle-swap__hint--warn { color: #a12a2a; }
 /* Кнопка «Переодеться»: отправляет ход с заменой сразу (Дима 05.12). */
 .battle-swap__go {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 40px; padding: 6px 14px;
+  align-self: end; min-height: 38px; padding: 6px 14px;
   border: 1px solid var(--battle-btn-ink, #3a2c24); border-radius: 5px;
   background: #f3b8a3; color: var(--battle-btn-ink, #3a2c24);
   font: 700 12.75px/1 var(--font-sign); text-transform: uppercase; letter-spacing: .04em;

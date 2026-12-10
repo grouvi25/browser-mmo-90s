@@ -308,6 +308,11 @@ export const DevBoard = {
     return next
   },
 
+  /** Сообщение карточки в группе: по нему отличаем кнопку карточки от кнопки напоминания. */
+  async cardMessageId(id: number): Promise<number | null> {
+    return (await prisma.devBoardItem.findUnique({ where: { id }, select: { messageId: true } }))?.messageId ?? null
+  },
+
   async free(id: number) {
     const item = await prisma.devBoardItem.findUnique({ where: { id } })
     if (!item) throw new AppError(ErrorCode.NOT_FOUND, 'Нет такой карточки', 404)

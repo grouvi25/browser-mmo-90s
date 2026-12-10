@@ -5,7 +5,7 @@ import { cityApi } from '../../shared/api/city.api'
 import { locationLabel } from '../../shared/lib/city-locations'
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import {
-  Sword, Heart, ChevronDown, Skull,
+  Sword, Heart, Skull,
   CircleDot, Trophy, AlertTriangle, Backpack, Flag,
 } from 'lucide-react'
 import { battlesApi, type AttackHand, type BodyZone, type Stance, type SubmitActionOpts, type BattleScene } from '../../shared/api/battles.api'
@@ -662,7 +662,6 @@ export function BattlePage() {
           {battleId && (
             <div className="battle-log-v2" style={{ marginTop: 8 }}>
               <div className="log-toggle-v2" style={{ cursor: 'default' }}>
-                <ChevronDown size={12} />
                 <span>Журнал боя</span>
               </div>
               <div className="log-body-v2"><BattleJournal battleId={battleId} refreshKey={currentRound} /></div>

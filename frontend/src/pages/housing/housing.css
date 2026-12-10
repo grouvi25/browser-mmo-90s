@@ -72,3 +72,8 @@
 .housing__boxes { list-style: none; margin: 4px 0 8px; padding: 0; display: grid; gap: 3px; }
 .housing__boxes li { display: grid; grid-template-columns: minmax(0, 1fr) 60px auto; align-items: center; gap: 8px; padding: 3px 6px; border: 1px solid #c8b39a; background: #fbf3e8; }
 .housing__boxes b { text-align: right; font-variant-numeric: tabular-nums; }
+/* Телефон: «свободно» помещается в клетку целиком. */
+@media (max-width: 767px) {
+  .housing-plan .housing-lot { padding: 4px 2px; justify-items: center; text-align: center; }
+  .housing-lot span { font-size: 11px; letter-spacing: -.02em; max-width: 100%; }
+}

@@ -10,7 +10,7 @@
 .bj-line { display: grid; grid-template-columns: auto auto 1fr; gap: 6px; align-items: baseline; padding: 3px 6px; border-bottom: 1px solid var(--border); }
 .bj-time, .bj-round { color: var(--text-dim); font-family: var(--font-mono); font-size: 12.8px; white-space: nowrap; }
 .bj-text { min-width: 0; overflow-wrap: anywhere; }
-.bj-side-1 .bj-actor { color: var(--accent-light); }
+.bj-side-1 .bj-actor { color: #7d5410; }
 .bj-side-2 .bj-actor { color: var(--danger); }
 .bj-icon { vertical-align: -1px; }
 /* Дима 15.11: обычный удар серый, крит красный, удачный синий, крито-удачный пополам. */
@@ -50,6 +50,8 @@
   .bj-round { display: none; }
   .bj-pages button { min-width: 40px; min-height: 40px; }
   .bj-copy { min-height: 40px; }
+  .bj-actions { width: 100%; }
+  .bj-actions .bj-copy { flex: 1 1 auto; min-width: 0; }
 }
 
 /* Итог боя (№63): погибшие, сдавшиеся и опыт. */

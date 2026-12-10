@@ -161,9 +161,9 @@
    сколько зон ещё выбрать. */
 .m-battle__field .battle-desk__plan { flex-basis: 100%; order: 3; white-space: normal; overflow: visible; }
 
-/* Узкий телефон (360 px): «Левая рука» и «Правая рука» резались
+/* Узкий телефон (360–400 px): «Левая рука» и «Правая рука» резались
    многоточием — кнопки зон чуть уже, подпись мельче. */
-@media (max-width: 370px) {
+@media (max-width: 400px) {
   .m-battle__zones .zone-list__row { grid-template-columns: 9px minmax(0, 1fr) 33px 33px; }
   .m-battle__zones .zone-list__label { font-size: 12.5px; }
 }

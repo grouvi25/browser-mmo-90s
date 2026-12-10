@@ -21,6 +21,12 @@ export const RETIRED_GEAR_RECIPES = [
   'rcp_tb_jwl_a1', 'rcp_tb_jwl_a2', 'rcp_craft_chain',
 ]
 
+// №236: Кованая сталь и Плотная ткань шли только в снятые выше вещи, а делать их
+// было можно: игрок тратил смену и сырьё впустую. Вернутся вещи — вернуть и эти два.
+// Бронепластина остаётся: она идёт на улучшение магазинной брони в Кузнице.
+export const RETIRED_MATERIAL_RECIPES = ['rcp_prem_steel', 'rcp_prem_cloth']
+const RETIRED = [...RETIRED_GEAR_RECIPES, ...RETIRED_MATERIAL_RECIPES]
+
 // Дима 09.12: «у столяра забрали шмот весь производство? надо вернуть в эту профу
 // производство шмота, если что, забрать у тех, кто уже делает, чтобы равномерно было».
 // После отбора 07.12 у Столяра не осталось ни одной вещи, у Портного было шесть слотов.
@@ -46,13 +52,13 @@ async function moveToCarpenter(prisma: PrismaClient) {
 
 // Идёт после всех таблиц рецептов: они при каждом сиде ставят is_active заново.
 export async function retireGearRecipes(prisma: PrismaClient) {
-  await prisma.productionRecipe.updateMany({ where: { code: { in: RETIRED_GEAR_RECIPES } }, data: { isActive: false } })
+  await prisma.productionRecipe.updateMany({ where: { code: { in: RETIRED } }, data: { isActive: false } })
   // Цех, у которого выбран снятый рецепт, переключается на первый живой свой.
-  const retired = await prisma.productionRecipe.findMany({ where: { code: { in: RETIRED_GEAR_RECIPES } }, select: { id: true, productionObjectCode: true } })
+  const retired = await prisma.productionRecipe.findMany({ where: { code: { in: RETIRED } }, select: { id: true, productionObjectCode: true } })
   for (const recipe of retired) {
     const live = await prisma.productionRecipe.findFirst({ where: { productionObjectCode: recipe.productionObjectCode, isActive: true }, orderBy: { code: 'asc' }, select: { id: true } })
     await prisma.productionObject.updateMany({ where: { activeRecipeId: recipe.id }, data: { activeRecipeId: live?.id ?? null } })
   }
   await moveToCarpenter(prisma)
-  console.log(`  ✓ Craft gear lineup: ${RETIRED_GEAR_RECIPES.length} recipes retired, ${MOVED_TO_CARPENTER.length} moved to carpenter`)
+  console.log(`  ✓ Craft gear lineup: ${RETIRED.length} recipes retired, ${MOVED_TO_CARPENTER.length} moved to carpenter`)
 }

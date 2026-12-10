@@ -48,6 +48,8 @@ export function LocationTabs() {
     const hint = LOCATION_HINTS[key]
     return lock ? `Откроется с ${lock}-го боевого уровня. ${hint ?? ''}`.trim() : hint
   }
+  // В пригороде вкладок нет: пустая рамка под картой не нужна.
+  if (tabs.length === 0) return null
   return <nav className={'city-locations' + (menu.key === 'center' ? '' : ' city-locations--place')}
     aria-label={menu.key === 'center' ? 'Локации Центра' : 'Разделы локации'}>
     {tabs.map(item => {

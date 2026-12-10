@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { BoardGate, type GateCommit } from '../../modules/dev-board/dev-board.gate'
+import { pressedEdit } from '../../modules/dev-board/dev-board.routes'
 import { cleanDatabase, testPrisma } from './helpers'
 
 const sha = (n: number) => n.toString(16).padStart(40, 'b')
@@ -41,8 +42,8 @@ describe('замок доски на выкладке', () => {
     expect(blocked.problems[0]).toContain('их правит Егор')
     const blocks = ((await testPrisma.siteSetting.findUniqueOrThrow({ where: { key: 'dev_board' } })).value as { blocks: Record<string, unknown> }).blocks
     const blockId = Object.keys(blocks)[0]
-    expect(await BoardGate.yieldFor(blockId, 0, 'Миша')).toBe('Уступить может только Егор')
-    expect(await BoardGate.yieldFor(blockId, 0, 'Егор')).toBe('Уступил')
+    expect(await BoardGate.yieldFor(blockId, 0, 'Миша')).toEqual({ answer: 'Уступить может только Егор' })
+    expect((await BoardGate.yieldFor(blockId, 0, 'Егор')).answer).toBe('Уступил')
     expect((await BoardGate.check(clash, { dry: false, sha: sha(2) })).ok).toBe(true)
 
     // Теперь этот файл правит и Миша: Егор в него тоже не выкатит, пока Миша не закончит.
@@ -60,8 +61,8 @@ describe('замок доски на выкладке', () => {
     expect((await BoardGate.check(lone, { dry: false, sha: sha(5) })).ok).toBe(false)
     const blocks = ((await testPrisma.siteSetting.findUniqueOrThrow({ where: { key: 'dev_board' } })).value as { blocks: Record<string, unknown> }).blocks
     const blockId = Object.keys(blocks)[0]
-    expect(await BoardGate.allow(blockId, 'Егор', false)).toBe('Пропускает только Миша')
-    expect(await BoardGate.allow(blockId, 'Миша', true)).toBe('Пропущено')
+    expect(await BoardGate.allow(blockId, 'Егор', false)).toEqual({ answer: 'Пропускает только Миша' })
+    expect((await BoardGate.allow(blockId, 'Миша', true)).answer).toBe('Пропущено')
     expect((await BoardGate.check(lone, { dry: false, sha: sha(5) })).ok).toBe(true)
   })
 
@@ -72,8 +73,30 @@ describe('замок доски на выкладке', () => {
     await BoardGate.sweep(async id => { freed.push(id) })
     expect((await testPrisma.devBoardItem.findUniqueOrThrow({ where: { id: t.id } })).remindedAt).not.toBeNull()
     expect(freed).toEqual([])
-    expect(await BoardGate.alive(t.id, 'Миша')).toBe('Подтверждает Егор')
+    expect(await BoardGate.alive(t.id, 'Миша')).toEqual({ answer: 'Задачу взял Егор, отвечает только он' })
     await BoardGate.sweep(async id => { freed.push(id) }, Date.now() + 25 * 3_600_000)
     expect(freed).toEqual([t.id])
+  })
+
+  it('«Отпустить» под напоминанием: чужой не может, хозяин может, закрытую задачу старая кнопка не открывает', async () => {
+    const t = await testPrisma.devBoardItem.create({ data: { title: 'Свиток', status: 'TAKEN', takenBy: 'Егор' } })
+    const free = async (id: number) => { await testPrisma.devBoardItem.update({ where: { id }, data: { status: 'OPEN', takenBy: null } }) }
+    expect((await BoardGate.release(t.id, 'Гость', false, free)).note).toBeUndefined()
+    expect((await testPrisma.devBoardItem.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('TAKEN')
+    expect((await BoardGate.release(t.id, 'Егор', false, free)).note).toContain('отпустил')
+    expect((await testPrisma.devBoardItem.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('OPEN')
+    await done(t.id, 'Егор')
+    expect((await BoardGate.release(t.id, 'Егор', false, free)).answer).toBe('Уже не в работе')
+    expect((await testPrisma.devBoardItem.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('DONE')
+  })
+
+  it('нажатие видно в сообщении: дописан ответ, кнопки убраны; при нескольких хозяевах остаются чужие кнопки', () => {
+    const one = { text: 'Егор: уступаю', callback_data: 'gy:x:0' }, two = { text: 'Миша: уступаю', callback_data: 'gy:x:1' }
+    const message = { message_id: 5, chat: { id: -1 }, text: 'Ещё делаете?', entities: [{ type: 'bold', offset: 0, length: 3 }], reply_markup: { inline_keyboard: [[one], [two]] } }
+    const all = pressedEdit(message, 'gl:1', '✅ Егор: ещё делаю', false)
+    expect(all).toMatchObject({ method: 'editMessageText', body: { text: 'Ещё делаете?\n\n✅ Егор: ещё делаю', entities: message.entities, reply_markup: { inline_keyboard: [] } } })
+    expect(pressedEdit(message, 'gy:x:0', 'ок', true).body.reply_markup).toEqual({ inline_keyboard: [[two]] })
+    // Старое сообщение приходит без текста: убираем только кнопки.
+    expect(pressedEdit({ ...message, text: undefined }, 'gl:1', 'ок', false).method).toBe('editMessageReplyMarkup')
   })
 })

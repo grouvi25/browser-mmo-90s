@@ -461,7 +461,10 @@ html, body {
 .stat-num--hp     { color: var(--stat-hp); }
 
 .nick-badge { position: absolute; font-family: var(--font-ui); line-height: 1;
-              color: #cf2a37; cursor: pointer; }
+              color: #cf2a37; cursor: pointer;
+              /* Свой ник — кнопка: без сброса вокруг него серая рамка браузера. */
+              background: none; border: 0; }
+.nick-badge:focus-visible { outline: 2px dashed #cf2a37; outline-offset: 3px; }
 /* Ник при наведении цвет не меняет: на карточке персонажа эффектов
    не остаётся вовсе. Что он кликабелен, показывает курсор. */
 
@@ -668,6 +671,23 @@ button.online-list__nick:focus-visible { outline: 2px solid var(--ink-red); outl
 .viewport__content .btn:disabled { opacity: .45; }
 .viewport__content .btn-primary { background: #d9c19a; border-color: #8a6a10; }
 .viewport__content .btn-danger  { background: #e8c4c4; border-color: #b81e2c; color: #7d1119; }
+/* Итог боя открывается без вьюпорта: те же бумажные кнопки, а не старая тёмная тема. */
+.battle-result-v2 .btn {
+  display: inline-flex; align-items: center; justify-content: center; min-height: 36px; padding: 6px 14px;
+  background: #efe0c9; border: 1px solid #6b5c4e; color: #1e1a17; font-family: var(--font-ui); border-radius: 2px;
+}
+.battle-result-v2 .btn:hover:not(:disabled) { background: #fff3e0; border-color: #b81e2c; color: #1e1a17; }
+.battle-result-v2 .btn:focus-visible { outline: 2px dashed #2b2b2b; outline-offset: 2px; }
+.battle-result-v2 .btn-primary { background: #d9c19a; border-color: #8a6a10; font-weight: 700; }
+.battle-result-v2 .btn-danger { background: #e8c4c4; border-color: #b81e2c; color: #7d1119; }
+.battle-result-v2 .btn-danger:hover:not(:disabled) { color: #7d1119; }
+/* Журнал под итогом лежит на бумаге и виден целиком, без второй прокрутки внутри. */
+.battle-page-v2 .battle-result-v2 + .battle-log-v2 { background: var(--bg-panel); }
+.battle-page-v2 .battle-result-v2 + .battle-log-v2 .log-body-v2 { max-height: none; padding: 8px; background: var(--bg-panel); }
+@media (max-width: 767px) {
+  .battle-result-v2 .brv2-actions { display: grid; grid-template-columns: 1fr 1fr; width: 100%; }
+  .battle-result-v2 .btn { min-height: 44px; padding: 6px 8px; white-space: normal; }
+}
 .viewport__content .money { color: #4f3700; }
 .shop-resale { margin-left: 6px; font-size: 13.65px; color: #4b3d35; }
 .shop-resale .money { font-size: 13.65px; }

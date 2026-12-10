@@ -7,7 +7,7 @@ import { env } from '../../config/env'
 import { logger } from '../../shared/logger/logger'
 import { AppError } from '../../shared/errors/app-error'
 import { DevBoard, devBoardConfigured, devBoardWebhookSecret, devName } from './dev-board.service'
-import { BoardGate, parseRefs } from './dev-board.gate'
+import { BoardGate, parseRefs, type Pressed } from './dev-board.gate'
 
 const same = (a: string, b: string) => {
   const x = Buffer.from(a), y = Buffer.from(b)
@@ -28,15 +28,36 @@ const Who = z.string().trim().min(1).max(60)
 const IdParam = z.coerce.number().int().positive()
 
 type TgUser = { username?: string; first_name?: string }
+type TgButton = { text: string; callback_data?: string }
+type TgPressedMessage = { message_id: number; chat: { id: number }; text?: string; entities?: unknown[]; reply_markup?: { inline_keyboard: TgButton[][] } }
 type TgUpdate = {
-  callback_query?: { id: string; from: TgUser; data?: string; message?: { chat: { id: number } } }
+  callback_query?: { id: string; from: TgUser; data?: string; message?: TgPressedMessage }
   message?: { message_id: number; chat: { id: number; type?: string }; from?: TgUser; text?: string }
 }
 
 async function tgCall(method: string, body: Record<string, unknown>) {
-  await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
-  }).catch(err => logger.warn({ err, method }, '[DevBoard] ответ в Telegram не ушёл'))
+  try {
+    const res = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(8000),
+    })
+    if (!res.ok) logger.warn({ method, status: res.status, body: (await res.text()).slice(0, 300) }, '[DevBoard] Telegram отказал')
+  } catch (err) {
+    logger.warn({ err, method }, '[DevBoard] ответ в Telegram не ушёл')
+  }
+}
+
+/**
+ * Сообщение замка после нажатия: дописать, кто что нажал, и убрать кнопки.
+ * keepOthers — убрать только нажатую (в остановке выкладки хозяев может быть несколько).
+ */
+export function pressedEdit(message: TgPressedMessage, data: string, note: string, keepOthers: boolean): { method: string; body: Record<string, unknown> } {
+  const rows = keepOthers
+    ? (message.reply_markup?.inline_keyboard ?? []).map(row => row.filter(b => b.callback_data !== data)).filter(row => row.length)
+    : []
+  const base = { chat_id: message.chat.id, message_id: message.message_id, reply_markup: { inline_keyboard: rows } }
+  // Старше двух суток текст в нажатии не приходит — тогда только кнопки.
+  if (!message.text) return { method: 'editMessageReplyMarkup', body: base }
+  return { method: 'editMessageText', body: { ...base, text: `${message.text}\n\n${note}`, entities: message.entities ?? [], link_preview_options: { is_disabled: true } } }
 }
 
 export async function devBoardRoutes(fastify: FastifyInstance): Promise<void> {
@@ -53,6 +74,8 @@ export async function devBoardRoutes(fastify: FastifyInstance): Promise<void> {
         const id = Number(raw)
         const who = devName(cb.from)
         let answer = ''
+        let pressed: Pressed | null = null
+        let failed = false
         try {
           const isOwner = (cb.from.username ?? '').toLowerCase() === env.DEV_BOARD_OWNER.replace(/^@/, '').toLowerCase()
           if (action === 'rate') {
@@ -65,16 +88,27 @@ export async function devBoardRoutes(fastify: FastifyInstance): Promise<void> {
             else { const r = await DevBoard.rateItem(id, Number(cb.data!.split(':')[2]), who); answer = `${r.who}: ${r.delta > 0 ? '+' : ''}${r.delta}` }
           } else if (action === 'take') { await DevBoard.take(id, who); answer = 'Взял' }
           else if (action === 'done') { await DevBoard.done(id, who); answer = 'Готово' }
-          else if (action === 'free') { await DevBoard.free(id); answer = 'Свободно' }
+          else if (action === 'free') {
+            // «Отпустить» есть и на карточке, и под напоминанием; карточка перерисуется сама.
+            const card = (await DevBoard.cardMessageId(id)) === cb.message!.message_id
+            if (card) { await DevBoard.free(id); answer = 'Свободно' }
+            else pressed = await BoardGate.release(id, who, isOwner, itemId => DevBoard.free(itemId))
+          }
           // Замок (dev-board.gate.ts): уступить по остановленной выкладке, пропустить, просьба уступить, «ещё делаю».
-          else if (action === 'gy') answer = await BoardGate.yieldFor(raw, Number(cb.data!.split(':')[2]), who)
-          else if (action === 'ga') answer = await BoardGate.allow(raw, who, isOwner)
-          else if (action === 'gk' || action === 'gn') answer = await BoardGate.answerAsk(id, cb.data!.split(':').slice(2).join(':'), action === 'gk', who)
-          else if (action === 'gl') answer = await BoardGate.alive(id, who)
+          else if (action === 'gy') pressed = await BoardGate.yieldFor(raw, Number(cb.data!.split(':')[2]), who)
+          else if (action === 'ga') pressed = await BoardGate.allow(raw, who, isOwner)
+          else if (action === 'gk' || action === 'gn') pressed = await BoardGate.answerAsk(id, cb.data!.split(':').slice(2).join(':'), action === 'gk', who)
+          else if (action === 'gl') pressed = await BoardGate.alive(id, who)
         } catch (err) {
           answer = err instanceof AppError ? err.message : 'Не получилось'
+          failed = true
+          if (!(err instanceof AppError)) logger.error({ err, action, id }, '[DevBoard] кнопка не сработала')
         }
-        await tgCall('answerCallbackQuery', { callback_query_id: cb.id, text: answer })
+        await tgCall('answerCallbackQuery', { callback_query_id: cb.id, text: pressed?.answer ?? answer, show_alert: failed || (!!pressed && !pressed.note) })
+        if (pressed?.note) {
+          const edit = pressedEdit(cb.message!, cb.data!, pressed.note, action === 'gy')
+          await tgCall(edit.method, edit.body)
+        }
       }
       const msg = update.message
       // Личка владельца с ботом: всё, что Миша пересылает, уходит в тему «Дима» (18.11).

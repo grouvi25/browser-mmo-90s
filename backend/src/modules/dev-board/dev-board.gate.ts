@@ -195,6 +195,13 @@ async function itemsFor(commits: GateCommit[], cfg: GateSettings) {
 
 const subjectOf = (message: string) => message.split('\n')[0].slice(0, 120)
 
+/**
+ * Ответ на кнопку. note — сработало: бот допишет это в сообщение и уберёт кнопку,
+ * иначе нажатие не видно (Егор 10.12: «кнопки не нажимаются», а они сработали).
+ * Без note — отказ: сообщение не меняется, текст показываем окном.
+ */
+export type Pressed = { answer: string; note?: string }
+
 export const BoardGate = {
   /**
    * Проверить коммиты перед выкладкой. dry — только ответ (хук до пуша);
@@ -274,27 +281,27 @@ export const BoardGate = {
   },
 
   /** «Уступаю»: хозяин задачи пускает второго в свои файлы (и в саму задачу). */
-  async yieldFor(blockId: string, index: number, presser: string) {
+  async yieldFor(blockId: string, index: number, presser: string): Promise<Pressed> {
     const cfg = await load()
     const ask = cfg.blocks?.[blockId]?.asks[index]
-    if (!ask) return 'Устарело'
-    if (presser !== ask.owner) return `Уступить может только ${ask.owner}`
+    if (!ask) return { answer: 'Устарело', note: '⌛ Устарело' }
+    if (presser !== ask.owner) return { answer: `Уступить может только ${ask.owner}` }
     const item = await prisma.devBoardItem.findUnique({ where: { id: ask.itemId } })
-    if (!item) return 'Нет такой задачи'
+    if (!item) return { answer: 'Нет такой задачи', note: '⌛ Задачи уже нет' }
     if (!item.yieldTo.includes(ask.person)) await prisma.devBoardItem.update({ where: { id: item.id }, data: { yieldTo: [...item.yieldTo, ask.person] } })
     await tgSend(`🤝 ${esc(ask.owner)} уступил ${esc(ask.person)} ${label(item)}. Перевыкатите: новый пуш или Re-run в GitHub.`)
-    return 'Уступил'
+    return { answer: 'Уступил', note: `🤝 ${ask.owner} уступил ${ask.person} ${label(item)}` }
   },
 
   /** «Пропустить»: Миша разрешает выкатить эти коммиты как есть. */
-  async allow(blockId: string, presser: string, isOwner: boolean) {
-    if (!isOwner) return 'Пропускает только Миша'
+  async allow(blockId: string, presser: string, isOwner: boolean): Promise<Pressed> {
+    if (!isOwner) return { answer: 'Пропускает только Миша' }
     const cfg = await load()
     const block = cfg.blocks?.[blockId]
-    if (!block) return 'Устарело'
+    if (!block) return { answer: 'Устарело', note: '⌛ Устарело' }
     await save({ allowed: [...new Set([...(cfg.allowed ?? []), ...block.shas])].slice(-200) })
     await tgSend(`✅ ${esc(presser)} пропустил ${block.shas.map(s => s.slice(0, 8)).join(', ')}. Перевыкатите: новый пуш или Re-run в GitHub.`)
-    return 'Пропущено'
+    return { answer: 'Пропущено', note: `✅ Пропустил ${presser}` }
   },
 
   /** /yield 233 — попросить уступить заранее, до пуша. */
@@ -309,14 +316,14 @@ export const BoardGate = {
       [[{ text: `Уступаю ${who}`, data: `gk:${item.id}:${who}` }, { text: 'Нет', data: `gn:${item.id}:${who}` }]])
   },
 
-  async answerAsk(itemId: number, to: string, yes: boolean, presser: string) {
+  async answerAsk(itemId: number, to: string, yes: boolean, presser: string): Promise<Pressed> {
     const item = await prisma.devBoardItem.findUnique({ where: { id: itemId } })
-    if (!item) return 'Нет такой задачи'
+    if (!item || item.status !== 'TAKEN') return { answer: 'Уже не в работе', note: '⌛ Задача уже не в работе' }
     const owner = person(item.takenBy)
-    if (presser !== owner) return `Отвечает ${owner}`
+    if (presser !== owner) return { answer: `Отвечает ${owner}` }
     if (yes && !item.yieldTo.includes(to)) await prisma.devBoardItem.update({ where: { id: itemId }, data: { yieldTo: [...item.yieldTo, to] } })
     await tgSend(yes ? `🤝 ${esc(owner)} уступил ${esc(to)} ${label(item)}` : `✋ ${esc(owner)} пока не уступает ${label(item)} — договоритесь в чате`)
-    return yes ? 'Уступил' : 'Отказал'
+    return yes ? { answer: 'Уступил', note: `🤝 ${owner} уступил` } : { answer: 'Отказал', note: `✋ ${owner} пока не уступает` }
   },
 
   /** Коммит без номера — привязать к задаче задним числом (для нейронок). */
@@ -334,12 +341,21 @@ export const BoardGate = {
   },
 
   /** «Ещё делаю»: хозяин подтверждает, что задача живая. */
-  async alive(itemId: number, presser: string) {
+  async alive(itemId: number, presser: string): Promise<Pressed> {
     const item = await prisma.devBoardItem.findUnique({ where: { id: itemId } })
-    if (!item || item.status !== 'TAKEN') return 'Уже не в работе'
-    if (person(item.takenBy) !== presser) return `Подтверждает ${person(item.takenBy)}`
+    if (!item || item.status !== 'TAKEN') return { answer: 'Уже не в работе', note: '⌛ Задача уже не в работе' }
+    if (person(item.takenBy) !== presser) return { answer: `Задачу взял ${person(item.takenBy)}, отвечает только он` }
     await prisma.devBoardItem.update({ where: { id: itemId }, data: { lastPushAt: new Date(), remindedAt: null } })
-    return 'Отметил: ещё делаете'
+    return { answer: 'Отметил: ещё делаете', note: `✅ ${presser}: ещё делаю` }
+  },
+
+  /** «Отпустить» под напоминанием: хозяин или Миша. Закрытую задачу старая кнопка не откроет. */
+  async release(itemId: number, presser: string, isOwner: boolean, free: (itemId: number) => Promise<unknown>): Promise<Pressed> {
+    const item = await prisma.devBoardItem.findUnique({ where: { id: itemId } })
+    if (!item || item.status !== 'TAKEN') return { answer: 'Уже не в работе', note: '⌛ Задача уже не в работе' }
+    if (person(item.takenBy) !== presser && !isOwner) return { answer: `Задачу взял ${person(item.takenBy)}, отпускает только он` }
+    await free(itemId)
+    return { answer: 'Отпущена, можно брать', note: `🔓 ${presser}: отпустил, можно брать` }
   },
 
   /**
