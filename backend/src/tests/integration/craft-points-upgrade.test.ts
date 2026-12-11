@@ -57,6 +57,29 @@ describe('Улучшение крафтовой вещи очками', () => {
     expect(log.upgradeType).toBe('POINTS')
   })
 
+  it('золотое кольцо на смене: рассчитывает цену, объясняет ограничение и улучшает после получения результата', async () => {
+    const { character, item, template, resource } = await fixture()
+    await testPrisma.itemTemplate.update({ where: { id: template.id }, data: {
+      name: 'Золотое кольцо', type: 'ACCESSORY', armorSlot: 'RING', priceBase: 5442,
+    } })
+    await testPrisma.character.update({ where: { id: character.id }, data: { status: 'WORKING' } })
+    const preview = await UpgradesService.preview(character.id, item.id, 'DAMAGE')
+    expect(preview).toMatchObject({ mode: 'POINTS', cost: 816, enoughMoney: true, canCommit: false })
+    expect(preview.blockedReason).toContain('заберите её результат')
+    expect(preview.requiredResources).toEqual([expect.objectContaining({ amount: 2, available: 10, enough: true })])
+    const key = uid('k')
+    await expect(UpgradesService.commit(character.id, item.id, 'DAMAGE', key, () => 0))
+      .rejects.toMatchObject({ statusCode: 409, message: preview.blockedReason })
+    expect(await testPrisma.upgradeLog.count()).toBe(0)
+    expect((await testPrisma.character.findUniqueOrThrow({ where: { id: character.id } })).money).toBe(character.money)
+    expect((await testPrisma.resourceStack.findFirstOrThrow({ where: { characterId: character.id, resourceTemplateId: resource.id } })).amount).toBe(10)
+
+    await testPrisma.character.update({ where: { id: character.id }, data: { status: 'ACTIVE' } })
+    expect(await UpgradesService.preview(character.id, item.id, 'DAMAGE')).toMatchObject({ blockedReason: null, canCommit: true })
+    expect(await UpgradesService.commit(character.id, item.id, 'DAMAGE', key, () => 0))
+      .toMatchObject({ success: true, levelAfter: 1, pointsGain: 10 })
+  })
+
   it('неудача: ресурсы и деньги ушли, очков нет; без ресурсов отказ без списания', async () => {
     const { character, item } = await fixture(3)
     const r = await UpgradesService.commit(character.id, item.id, 'DAMAGE', uid('k'), () => 0.99)

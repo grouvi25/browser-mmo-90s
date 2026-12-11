@@ -19,6 +19,13 @@ type Db = Prisma.TransactionClient | typeof prisma
 function isPointsUpgrade(item: { sourceType: string }): boolean {
   return item.sourceType === 'CRAFTED'
 }
+
+function busyReason(status: string): string | null {
+  if (status === 'WORKING') return 'Чтобы улучшить вещь, закончите смену и заберите её результат.'
+  if (status === 'IN_BATTLE') return 'Улучшить вещь можно после боя.'
+  return null
+}
+
 async function craftUpgradeResources(db: Db, templateCode: string, nextLevel: number) {
   const recipe = await db.productionRecipe.findFirst({
     where: { outputItemTemplateCode: templateCode, isActive: true },
@@ -80,19 +87,22 @@ export const UpgradesService = {
     const available = (stack?.amount ?? 0) - (stack?.reservedAmount ?? 0)
     const mods = (item.upgradeModifiersJson as Partial<Record<UpgradeKind, number>> | null) ?? {}
     const nextMods = { ...mods, [upgradeType]: (mods[upgradeType] ?? 0) + 1 }
+    const blockedReason = busyReason(character.status)
+    const enoughMoney = character.money >= cost
     return {
       mode: 'MODIFIERS' as const,
       itemId: item.id, upgradeType, currentTotalLevel: item.upgradeLevel, nextTotalLevel: next,
       cost, chance, profession: craft,
       requiredResources: [{ resourceCode: required.code, resourceName: template.name, amount: required.amount, available, enough: available >= required.amount }],
-      canCommit: character.money >= cost && available >= required.amount,
+      blockedReason, enoughMoney,
+      canCommit: !blockedReason && enoughMoney && available >= required.amount,
       effectiveStats: applyUpgradeModifiers(item.template, nextMods, item.statAllocation, item.socketsJson),
     }
   },
 
   /** Предпросмотр улучшения крафтовой вещи: +upgradePoints очков за ресурсы её рецепта. */
   async previewPoints(
-    character: { id: string; money: number },
+    character: { id: string; money: number; status: string },
     item: { id: string; upgradeLevel: number; extraPoints: number; status: string; template: { code: string; type: string; priceBase: number; statBudget: number; upgradeAllowed: boolean; craftProfessionCode: string | null } },
   ) {
     if (!item.template.upgradeAllowed) throw new AppError(ErrorCode.UPG_INVALID_TYPE, 'Эту вещь улучшать нельзя', 400)
@@ -104,13 +114,16 @@ export const UpgradesService = {
     const chance = calcUpgradeSuccessChance(item.upgradeLevel, craft.level)
     const required = await resourceAvailability(prisma, character.id, await craftUpgradeResources(prisma, item.template.code, next))
     const gain = BalanceConfig.economy.crafting.upgradePoints
+    const blockedReason = busyReason(character.status)
+    const enoughMoney = character.money >= cost
     return {
       mode: 'POINTS' as const,
       itemId: item.id, upgradeType: 'POINTS', currentTotalLevel: item.upgradeLevel, nextTotalLevel: next,
       cost, chance, profession: craft, pointsGain: gain,
       budgetNow: item.template.statBudget + item.extraPoints, budgetAfter: item.template.statBudget + item.extraPoints + gain,
       requiredResources: required.map(row => ({ resourceCode: row.resourceCode, resourceName: row.resourceName, amount: row.amount, available: row.available, enough: row.enough })),
-      canCommit: character.money >= cost && required.every(row => row.enough),
+      blockedReason, enoughMoney,
+      canCommit: !blockedReason && enoughMoney && required.every(row => row.enough),
       effectiveStats: {},
     }
   },
@@ -118,7 +131,8 @@ export const UpgradesService = {
   async commit(characterId: string, itemInstanceId: string, upgradeType: UpgradeKind, key: string, rng = Math.random) {
     return withIdempotency({ characterId, scope: 'upgrades.commit', key, execute: async tx => {
       const character = await tx.character.findUniqueOrThrow({ where: { id: characterId } })
-      if (['IN_BATTLE', 'WORKING'].includes(character.status)) throw new AppError(ErrorCode.UPG_CHARACTER_BUSY, 'Character is busy', 409)
+      const blockedReason = busyReason(character.status)
+      if (blockedReason) throw new AppError(ErrorCode.UPG_CHARACTER_BUSY, blockedReason, 409)
       const item = await tx.itemInstance.findUnique({ where: { id: itemInstanceId }, include: { template: true } })
       if (!item || item.ownerId !== characterId) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
       if (isPointsUpgrade(item)) {

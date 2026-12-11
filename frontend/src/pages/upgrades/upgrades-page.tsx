@@ -101,7 +101,10 @@ export function UpgradesPage() {
         : 'Не вышло. Деньги и ресурсы потрачены.')
       refresh()
     },
-    onError: (e: Error) => setMsg(e.message),
+    onError: (e: Error) => {
+      setMsg(e.message)
+      void preview.refetch()
+    },
   })
 
   const chosen = bag.data?.find(x => x.id === itemId)
@@ -125,6 +128,7 @@ export function UpgradesPage() {
       ? `Станет: +${p.nextTotalLevel}, очков на вещи ${p.budgetAfter} вместо ${p.budgetNow}. Шанс успеха: ${Math.round(p.chance * 100)}%.`
       : `Станет: +${p.nextTotalLevel}. Шанс успеха: ${Math.round(p.chance * 100)}%.`)
     if (lacking.length > 0) status.push(`Не хватает: ${lacking.map(r => r.resourceName).join(', ')}.`)
+    if (p.enoughMoney === false) status.push('Не хватает рублей на улучшение.')
     status.push(points ? 'Вещь из крафта: ресурсы из ее рецепта, с каждым уровнем их нужно больше. При неудаче деньги и ресурсы спишутся.' : 'При неудаче деньги и детали спишутся.')
   }
 
@@ -318,6 +322,8 @@ export function UpgradesPage() {
               onClick={() => commit.mutate()}>
               <span>Улучшить</span>
             </button>
+            {p?.blockedReason && <p className="upg-note" role="status">{p.blockedReason}</p>}
+            {preview.isError && <p className="upg-note upg-lack" role="alert">{preview.error.message}</p>}
           </>
         )}
       </section>
