@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Beget становится основным только после отзыва аренды Aeza. DNS меняет watch.sh.
+# Повышение этого сервера до основного (оба сервера, 12.12). Запускает watch.sh только после
+# отзыва аренды соседа и получения своей. DNS меняет watch.sh.
+#   --preflight — только проверить, что сервер готов принять игру, ничего не меняя.
 set -euo pipefail
 P=/opt/mmo90s
 S="$(dirname "$(realpath "$0")")"
@@ -23,10 +25,9 @@ check_nginx() (
 )
 
 preflight() {
-  local service image host available
+  local service image site cert
   [ "$(df --output=avail -k "$P" | tail -1)" -gt 1048576 ]
-  available="$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)"
-  [ "$available" -ge 700 ]
+  [ "$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)" -ge 700 ]
   for service in postgres redis; do
     [ "$(docker inspect -f '{{.State.Health.Status}}' "mmo90s-$service-1")" = healthy ] || return 1
   done
@@ -36,10 +37,12 @@ preflight() {
   done
   "${C[@]}" config --quiet || return 1
   [ "$(postgres 'SELECT CASE WHEN pg_is_in_recovery() THEN NOT pg_is_wal_replay_paused() ELSE true END')" = t ] || return 1
-  [ -s /etc/nginx/sites-available/kooperativ-main ] && [ -s /etc/nginx/sites-available/kooperativ-admin ] || return 1
-  for host in "$KOOP_SITE" "admin.$KOOP_SITE"; do
-    openssl x509 -in "/etc/nginx/koop-certs/$host/fullchain.pem" -noout -checkend 900 >/dev/null || return 1
-    [ -s "/etc/nginx/koop-certs/$host/privkey.pem" ] || return 1
+  # Сертификаты берём из самих сайтов: на Aeza это letsencrypt, на Beget копии в koop-certs.
+  for site in kooperativ-main kooperativ-admin; do
+    [ -s "/etc/nginx/sites-available/$site" ] || return 1
+    while read -r cert; do
+      openssl x509 -in "$cert" -noout -checkend 900 >/dev/null || return 1
+    done < <(awk '$1 == "ssl_certificate" {gsub(";", "", $2); print $2}' "/etc/nginx/sites-available/$site")
   done
   check_nginx
 }
@@ -47,15 +50,17 @@ preflight() {
 if [ "${1:-}" = --preflight ]; then preflight; exit; fi
 [ "$#" -eq 0 ]
 [ -e "$ST/promotion-approved" ]
-stamp "Проверка резерва"
+stamp "Проверка сервера $KOOP_SELF"
 preflight
 
-stamp "Остановка туннеля репликации"
-systemctl disable --now koop-pitr-base.timer koop-wal-receive.service koop-tunnel.service
+stamp "Остановка туннеля репликации к $KOOP_PEER"
+systemctl disable --now koop-tunnel.service 2>/dev/null || true
+for unit in koop-pitr-base.timer koop-wal-receive.service; do
+  systemctl disable --now "$unit" 2>/dev/null || true
+done
 
 stamp "Повышение PostgreSQL и Redis"
-role="$(postgres 'SELECT pg_is_in_recovery()')"
-case "$role" in
+case "$(postgres 'SELECT pg_is_in_recovery()')" in
   t) [ "$(postgres 'SELECT pg_promote(true, 60)')" = t ] ;;
   f) ;;
   *) exit 1 ;;
@@ -63,6 +68,7 @@ esac
 [ "$(postgres 'SELECT pg_is_in_recovery()')" = f ]
 docker exec mmo90s-redis-1 redis-cli replicaof no one >/dev/null
 docker exec mmo90s-redis-1 redis-cli --raw info replication | grep -Fxq $'role:master\r'
+# Без файла реплики Redis пересоздаётся обычным основным, данные остаются в томе.
 "${C[@]}" up -d --no-build --pull never --wait --wait-timeout 90 postgres redis pgbouncer
 
 if [ ! -e "$ST/battles-extended" ]; then
@@ -91,7 +97,7 @@ ln -sfn /etc/nginx/sites-available/kooperativ-admin /etc/nginx/sites-enabled/koo
 nginx -t
 systemctl reload nginx
 
-stamp "Проверка HTTPS на Beget"
-beget_ready
+stamp "Проверка HTTPS на $KOOP_SELF"
+local_ready
 touch "$P/.failover-done"
-stamp "Beget готов принимать игроков"
+stamp "$KOOP_SELF готов принимать игроков"

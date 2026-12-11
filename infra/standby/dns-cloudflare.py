@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Переносит три игровых A-записи с Aeza на Beget. Повторный запуск безопасен."""
+"""Переносит три игровых A-записи на нужный сервер (--to aeza|beget, по умолчанию beget).
+Повторный запуск безопасен. С 12.12 работает в обе стороны."""
 import argparse
 import json
 import subprocess
@@ -58,7 +59,9 @@ def records(token):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--to", choices=("aeza", "beget"), default="beget")
     options = parser.parse_args()
+    target = AEZA if options.to == "aeza" else BEGET
     token = Path("/etc/koop-cloudflare.token").read_text().strip()
     if not token:
         raise RuntimeError("Пустой токен Cloudflare")
@@ -67,14 +70,14 @@ def main():
         raise RuntimeError("Делегирование Cloudflare не подтверждено")
     patches = []
     for record in records(token):
-        print(f'{record["name"]}: {record["content"]} → {BEGET}', flush=True)
-        if record["content"] != BEGET:
-            patches.append({"id": record["id"], "content": BEGET})
+        print(f'{record["name"]}: {record["content"]} → {target}', flush=True)
+        if record["content"] != target:
+            patches.append({"id": record["id"], "content": target})
     if options.dry_run:
         return
     if patches:
         request(token, "/dns_records/batch", {"patches": patches})
-    if any(r["content"] != BEGET for r in records(token)):
+    if any(r["content"] != target for r in records(token)):
         raise RuntimeError("Не все A-записи обновились в API")
     for server in NS:
         for name in NAMES:
@@ -82,9 +85,9 @@ def main():
                 ["dig", "+time=3", "+tries=1", "+short", "@" + server, name, "A"],
                 text=True, timeout=5,
             )
-            if answer.strip() != BEGET:
+            if answer.strip() != target:
                 raise RuntimeError(f"{server}: ещё не опубликована новая A-запись {name}")
-    print("Оба NS Cloudflare направляют игру на Beget")
+    print(f"Оба NS Cloudflare направляют игру на {options.to}")
 
 
 if __name__ == "__main__":

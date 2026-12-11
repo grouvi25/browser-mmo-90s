@@ -25,16 +25,13 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy verified commit to VPS
+    name: Deploy verified commit to the primary server
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.head_branch == 'main')
     runs-on: ubuntu-latest
     environment: production
     timeout-minutes: 45
-    env:
-      STANDBY_HOST: ${{ secrets.STANDBY_HOST }}
-      STANDBY2_HOST: ${{ secrets.STANDBY2_HOST }}
     steps:
       - name: Resolve deploy commit
         id: target
@@ -48,26 +45,38 @@ jobs:
         with:
           ref: ${{ steps.target.outputs.sha }}
 
-      - name: Setup SSH
-        uses: webfactory/ssh-agent@v0.9.0
-        with:
-          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
-
-      - name: Add VPS to known hosts
+      # С 12.12 игра переезжает между Aeza и Beget сама (infra/standby). Ключ к каждому
+      # серверу пускает только в cd-gate.sh; основной тот, кто отвечает «primary».
+      - name: Setup SSH keys
         run: |
           install -m 700 -d ~/.ssh
-          printf '%s\n' "${{ secrets.VPS_KNOWN_HOSTS }}" >> ~/.ssh/known_hosts
+          install -m 600 /dev/null ~/.ssh/aeza
+          install -m 600 /dev/null ~/.ssh/beget
+          printf '%s\n' "${{ secrets.AEZA_SSH_KEY }}" > ~/.ssh/aeza
+          printf '%s\n' "${{ secrets.BEGET_SSH_KEY }}" > ~/.ssh/beget
+          printf '%s\n' "${{ secrets.AEZA_KNOWN_HOSTS }}" "${{ secrets.BEGET_KNOWN_HOSTS }}" >> ~/.ssh/known_hosts
           chmod 600 ~/.ssh/known_hosts
 
-      - name: Check server gate
-        run: ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} ping
+      - name: Find primary server
+        id: nodes
+        run: |
+          role() { timeout 40 ssh -i ~/.ssh/$1 -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=15 "root@$2" role 2>/dev/null || echo down; }
+          a="$(role aeza 82.148.244.248)"; b="$(role beget 85.198.67.48)"
+          echo "Aeza: $a, Beget: $b"
+          if [ "$a" = primary ] && [ "$b" != primary ]; then
+            printf 'primary=aeza\nprimary_ip=82.148.244.248\nreplica=beget\nreplica_ip=85.198.67.48\nreplica_role=%s\n' "$b" >> "$GITHUB_OUTPUT"
+          elif [ "$b" = primary ] && [ "$a" != primary ]; then
+            printf 'primary=beget\nprimary_ip=85.198.67.48\nreplica=aeza\nreplica_ip=82.148.244.248\nreplica_role=%s\n' "$a" >> "$GITHUB_OUTPUT"
+          else
+            echo "Не найден ровно один основной сервер — выкладка стоит"; exit 1
+          fi
 
       # Замок доски (09.12): коммит без задачи, чужая задача или чужие файлы —
       # выкладка стоит, бот пишет в «Задачи». Подробно: docs/dev-board-lock.md.
       - name: Board lock
-        run: ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} board-gate ${{ steps.target.outputs.sha }}
+        run: ssh -i ~/.ssh/${{ steps.nodes.outputs.primary }} -o IdentitiesOnly=yes root@${{ steps.nodes.outputs.primary_ip }} board-gate ${{ steps.target.outputs.sha }}
 
-      # Сервер чужой и маленький, поэтому образы собираются здесь, а не на нём.
+      # Серверы маленькие и чужие, поэтому образы собираются здесь, а не на них.
       # Сам выкат и откат описаны в infra/deploy/timeweb/cd-deploy.sh.
       - name: Build Docker images
         run: |
@@ -77,51 +86,31 @@ jobs:
 
       # Раньше образы шли потоком отсюда по SSH (docker save | ssh load), и на Beget
       # этот поток вставал намертво (18.11 и 11.12). Теперь образы кладутся в ghcr.io,
-      # а сервер скачивает их сам: пропуск прогона уходит ему через stdin и живёт,
+      # а серверы скачивают их сами: пропуск прогона уходит через stdin и живёт,
       # только пока идёт прогон.
       - name: Push images to registry
         run: |
           echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
           for s in backend worker frontend; do
-            docker tag "mmo90s-$s:incoming" "ghcr.io/grouvi25/mmo90s-$s:${{ steps.target.outputs.sha }}"
-            docker push -q "ghcr.io/grouvi25/mmo90s-$s:${{ steps.target.outputs.sha }}"
+            img="ghcr.io/grouvi25/mmo90s-$s:${{ steps.target.outputs.sha }}"
+            docker tag "mmo90s-$s:incoming" "$img"
+            for try in 1 2 3; do docker push -q "$img" && break; sleep 10; done
           done
 
-      - name: Send images to server
+      - name: Send images to primary
         timeout-minutes: 15
-        run: echo "${{ secrets.GITHUB_TOKEN }}" | ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} pull-ghcr ${{ steps.target.outputs.sha }}
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | ssh -i ~/.ssh/${{ steps.nodes.outputs.primary }} -o IdentitiesOnly=yes root@${{ steps.nodes.outputs.primary_ip }} pull-ghcr ${{ steps.target.outputs.sha }}
 
-      - name: Deploy on server
-        run: ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} deploy ${{ steps.target.outputs.sha }}
+      - name: Deploy on primary
+        run: ssh -i ~/.ssh/${{ steps.nodes.outputs.primary }} -o IdentitiesOnly=yes root@${{ steps.nodes.outputs.primary_ip }} deploy ${{ steps.target.outputs.sha }}
 
-      # Горячий резерв: те же образы и код уходят на второй сервер, но игра там не
-      # запускается (база приходит репликацией, см. infra/standby). Сбой резерва
-      # не валит выкат основного, но виден в прогоне.
-      - name: Stage release on standby
-        # Резерв не должен держать выкат основного: зависшая передача обрывается.
+      # Горячий резерв: та же версия на втором сервере, но игра там не запускается
+      # (база приходит репликацией). Сбой резерва не валит выкат, но виден в прогоне.
+      - name: Stage release on replica
+        if: steps.nodes.outputs.replica_role == 'replica'
         timeout-minutes: 15
-        if: env.STANDBY_HOST != ''
         continue-on-error: true
         run: |
-          install -m 600 /dev/null ~/.ssh/standby
-          printf '%s\n' "${{ secrets.STANDBY_SSH_KEY }}" > ~/.ssh/standby
-          printf '%s\n' "${{ secrets.STANDBY_KNOWN_HOSTS }}" >> ~/.ssh/known_hosts
-          S="ssh -i $HOME/.ssh/standby -o IdentitiesOnly=yes root@$STANDBY_HOST"
-          $S ping
-          # Образы резерв забирает сам с основного: передача отсюда на резерв зависала.
-          $S pull ${{ steps.target.outputs.sha }}
-
-      # Третий узел (Timeweb): такая же копия, на случай если лягут оба первых.
-      - name: Stage release on second standby
-        # Резерв не должен держать выкат основного: зависшая передача обрывается.
-        timeout-minutes: 15
-        if: env.STANDBY2_HOST != ''
-        continue-on-error: true
-        run: |
-          install -m 600 /dev/null ~/.ssh/standby2
-          printf '%s\n' "${{ secrets.STANDBY2_SSH_KEY }}" > ~/.ssh/standby2
-          printf '%s\n' "${{ secrets.STANDBY2_KNOWN_HOSTS }}" >> ~/.ssh/known_hosts
-          S="ssh -i $HOME/.ssh/standby2 -o IdentitiesOnly=yes root@$STANDBY2_HOST"
-          $S ping
-          docker save mmo90s-backend:incoming mmo90s-worker:incoming mmo90s-frontend:incoming | gzip -1 | $S load
-          $S stage ${{ steps.target.outputs.sha }}
+          R="ssh -i $HOME/.ssh/${{ steps.nodes.outputs.replica }} -o IdentitiesOnly=yes root@${{ steps.nodes.outputs.replica_ip }}"
+          echo "${{ secrets.GITHUB_TOKEN }}" | $R pull-ghcr ${{ steps.target.outputs.sha }}
+          $R stage ${{ steps.target.outputs.sha }}

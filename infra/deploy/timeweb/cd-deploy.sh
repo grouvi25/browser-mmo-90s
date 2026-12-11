@@ -15,7 +15,7 @@ cd "$P"
 stamp() { echo "== $(date +%H:%M:%S) $*"; }
 check_lease() {
   if [ -e /etc/koop-lease-network ]; then
-    bash "$T/lease-primary.sh" --check
+    bash "$T/standby/lease-primary.sh" --check
   fi
 }
 check_lease

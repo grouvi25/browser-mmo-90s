@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
-# На Aeza правила ядра прекращают доступ к сети игры даже при остановленном таймере.
+# Аренда игры. Стоит на обоих серверах: правила ядра закрывают сеть игры (мост mmo90s_network),
+# пока у сервера нет аренды свидетеля, даже при остановленном таймере. Реплике оставлен
+# только путь к туннелю репликации (172.17.0.1:15432 и :16379), иначе она не догонит основной.
+#   --init  — загрузить правила (до Docker, юнит koop-lease-firewall);
+#   --renew — продлить аренду на 90 с у Timeweb, а если он молчит — у соседа-реплики;
+#   --check — аренда сейчас действует (для выката).
 set -euo pipefail
+S="$(dirname "$(realpath "$0")")"
+source "$S/health.sh"
 source /etc/koop-lease-network
 [[ "$KOOP_BRIDGE" =~ ^br-[a-f0-9]{12}$ ]]
 [[ "$KOOP_SUBNET" =~ ^[0-9.]+/[0-9]+$ ]]
-witness=195.133.81.121
-peer=85.198.67.48
+witness="$KOOP_WITNESS"
+peer="$KOOP_PEER_IP"
+tunnel=172.17.0.1
 
 clear_lease() {
   nft -f - <<'NFT'
@@ -27,6 +35,8 @@ table inet koop_lease {
   chain guard {
     iifname @active accept
     oifname @active accept
+    ip saddr $KOOP_SUBNET ip daddr $tunnel tcp dport { 15432, 16379 } accept
+    ip saddr $tunnel ip daddr $KOOP_SUBNET tcp sport { 15432, 16379 } accept
     iifname "$KOOP_BRIDGE" drop
     oifname "$KOOP_BRIDGE" drop
     ip saddr $KOOP_SUBNET drop

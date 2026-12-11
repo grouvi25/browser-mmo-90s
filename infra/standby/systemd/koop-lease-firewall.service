@@ -4,8 +4,8 @@ Before=docker.service
 
 [Service]
 Type=oneshot
-ExecStart=/opt/mmo90s-tools/lease-primary.sh --init
+ExecStart=/opt/mmo90s-tools/standby/lease-primary.sh --init
 RemainAfterExit=yes
 
 [Install]
-RequiredBy=docker.service
+WantedBy=docker.service

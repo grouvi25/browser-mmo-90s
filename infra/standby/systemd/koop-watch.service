@@ -1,5 +1,5 @@
 [Unit]
-Description=Kooperativ failover monitor on Beget
+Description=Kooperativ failover monitor (both nodes)
 After=docker.service
 
 [Service]

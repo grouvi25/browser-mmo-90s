@@ -1,0 +1,13 @@
+[Unit]
+Description=Туннель репликации Кооператива к основному (база и Redis соседа на 172.17.0.1)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/koop-node.env
+ExecStart=/usr/bin/ssh -N -i /root/.ssh/koop_tunnel -o BatchMode=yes -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -o ServerAliveInterval=10 -o ServerAliveCountMax=3 -o ConnectTimeout=15 -L 172.17.0.1:15432:127.0.0.1:15432 -L 172.17.0.1:16379:127.0.0.1:16379 root@${KOOP_PEER_IP}
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

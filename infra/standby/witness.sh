@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# Свидетель для автопереключения. Стоит на каждом сервере за forced command ключей соседей.
-#   status — видит ли этот сервер игру на основном и кем здесь работает база:
-#            "aeza=up|down role=replica|primary|unknown"
-#   role   — только роль базы (быстро, без проверки основного)
+# Свидетель. Стоит на Timeweb и на обоих серверах за forced command ключей соседей.
+#   status [aeza|beget] — отвечает ли игра на этом сервере и кем здесь работает база:
+#                         «<имя>=up|down role=replica|primary|unknown» (по умолчанию aeza)
+#   role                — только роль базы здесь (быстро, без проверки соседа)
 set -uo pipefail
-PRIMARY=82.148.244.248
 
 role() {
   local r
@@ -12,14 +11,17 @@ role() {
   case "$r" in t) echo replica ;; f) echo primary ;; *) echo unknown ;; esac
 }
 
-case "${SSH_ORIGINAL_COMMAND:-status}" in
-  status)
-    aeza=down
-    for i in 1 2 3; do
-      if curl -sk -m 6 --resolve "kooperativ.space:443:$PRIMARY" https://kooperativ.space/ready | grep -q '"ready"'; then aeza=up; break; fi
+cmd="${SSH_ORIGINAL_COMMAND:-status}"
+case "$cmd" in
+  status|status\ aeza|status\ beget)
+    name="${cmd#status}"; name="${name# }"; name="${name:-aeza}"
+    case "$name" in aeza) ip=82.148.244.248 ;; beget) ip=85.198.67.48 ;; esac
+    up=down
+    for _ in 1 2 3; do
+      if curl -sk -m 6 --resolve "kooperativ.space:443:$ip" https://kooperativ.space/ready | grep -q '"ready"'; then up=up; break; fi
       sleep 2
     done
-    echo "aeza=$aeza role=$(role)"
+    echo "$name=$up role=$(role)"
     ;;
   role)
     echo "role=$(role)"
