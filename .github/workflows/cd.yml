@@ -16,6 +16,8 @@ on:
 
 permissions:
   contents: read
+  # Образы идут через ghcr.io: сервер забирает их сам (см. «Send images to server»).
+  packages: write
 
 concurrency:
   group: deploy-production
@@ -73,9 +75,21 @@ jobs:
           docker build -t mmo90s-worker:incoming -f infra/docker/worker.Dockerfile ./backend
           docker build -t mmo90s-frontend:incoming --build-arg VITE_ADMIN_ORIGIN=https://admin.kooperativ.space -f infra/docker/frontend.Dockerfile ./frontend
 
-      - name: Send images to server
+      # Раньше образы шли потоком отсюда по SSH (docker save | ssh load), и на Beget
+      # этот поток вставал намертво (18.11 и 11.12). Теперь образы кладутся в ghcr.io,
+      # а сервер скачивает их сам: пропуск прогона уходит ему через stdin и живёт,
+      # только пока идёт прогон.
+      - name: Push images to registry
         run: |
-          docker save mmo90s-backend:incoming mmo90s-worker:incoming mmo90s-frontend:incoming             | gzip -1             | ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} load
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          for s in backend worker frontend; do
+            docker tag "mmo90s-$s:incoming" "ghcr.io/grouvi25/mmo90s-$s:${{ steps.target.outputs.sha }}"
+            docker push -q "ghcr.io/grouvi25/mmo90s-$s:${{ steps.target.outputs.sha }}"
+          done
+
+      - name: Send images to server
+        timeout-minutes: 15
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} pull-ghcr ${{ steps.target.outputs.sha }}
 
       - name: Deploy on server
         run: ssh ${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }} deploy ${{ steps.target.outputs.sha }}
