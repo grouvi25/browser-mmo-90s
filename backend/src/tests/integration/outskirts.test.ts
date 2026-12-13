@@ -15,7 +15,7 @@ import { seedOutskirtsTools } from '../../../prisma/outskirts-tools'
 import { FIELD_TOOLS } from '../../modules/work/tool-substitutes'
 import { GovernmentShopService } from '../../modules/government-shop/government-shop.service'
 import { CityService } from '../../modules/city/city.service'
-import { STALE_MS } from '../../modules/outskirts/outskirts.service'
+import { awayMs } from '../../modules/outskirts/outskirts.service'
 
 const c = BalanceConfig.outskirts
 /** Шанс нападения на добытчика (задача 202): в тестах по умолчанию 0, чтобы добыча не уводила в бой случайно. */
@@ -395,10 +395,19 @@ describe('пригород', () => {
     const done = await OutskirtsService.collect(p.user.id, node.id)
     expect('code' in done).toBe(true)
 
-    // Погас экран: пульса нет, с карты пропал — но вернётся туда же, где стоял.
-    await getRedis().hset('outskirts:players', p.character.id, JSON.stringify({ id: p.character.id, nick: 'x', level: 5, path: [field, field], at: Date.now() - STALE_MS - 60_000, seen: Date.now() - STALE_MS - 5_000 }))
+    // Дима 13.12: свернул игру — сокет оборвался, а персонаж стоит на карте «отошёл».
     const other = await player()
     await OutskirtsService.join(other.user.id)
+    await OutskirtsService.away(p.character.id, 'sock-2')
+    const seen = (await OutskirtsService.state(other.character.id)).players.find(w => w.id === p.character.id)
+    expect(seen).toMatchObject({ away: true })
+    expect(seen!.path[0]).toEqual(field)
+    // Пульс вернувшейся вкладки снимает пометку.
+    await OutskirtsService.ping(p.character.id, 'sock-3')
+    expect((await OutskirtsService.state(other.character.id)).players.find(w => w.id === p.character.id)).toMatchObject({ away: false })
+
+    // Не вернулся за awayMin минут: с карты пропал — но вернётся туда же, где стоял.
+    await getRedis().hset('outskirts:players', p.character.id, JSON.stringify({ id: p.character.id, nick: 'x', level: 5, path: [field, field], at: Date.now() - awayMs() - 60_000, seen: Date.now() - awayMs() - 5_000 }))
     expect((await OutskirtsService.state(other.character.id)).players.some(w => w.id === p.character.id)).toBe(false)
     const woke = await OutskirtsService.join(p.user.id)
     expect(woke.players.find(w => w.id === p.character.id)!.path[0]).toEqual(field)
