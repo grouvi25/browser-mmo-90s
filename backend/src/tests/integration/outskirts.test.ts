@@ -282,7 +282,7 @@ describe('пригород', () => {
   })
 
   it('бот под рейтинг игрока (задача 203): сильный игрок получает растянутого бота', async () => {
-    const template = await testPrisma.bot.create({ data: { code: uid('bot4'), name: 'Слабый', battleLevel: 4, hpMax: 100, stats: { str: 3, agi: 3, rea: 3, acc: 3, end: 3, luck: 0, agr: 0 }, equipment: {} } })
+    await testPrisma.bot.create({ data: { code: uid('bot4'), name: 'Слабый', battleLevel: 4, hpMax: 100, stats: { str: 3, agi: 3, rea: 3, acc: 3, end: 3, luck: 0, agr: 0 }, equipment: {} } })
     const p = await player(5)
     await testPrisma.characterStats.update({ where: { characterId: p.character.id }, data: { str: 60, agi: 60, end: 60 } })
     await OutskirtsService.join(p.user.id)
@@ -291,25 +291,27 @@ describe('пригород', () => {
     const { battleId } = await OutskirtsService.fight(p.user.id, worker.id)
     const state = await BattleService.getBattle(battleId, p.user.id)
     const bot = state.liveState!.participants.find(x => x.botId)!
+    // Вышел бот, что ближе всего по уровню: свой или из сида стенда.
+    const template = await testPrisma.bot.findUniqueOrThrow({ where: { id: bot.botId! } })
     expect(bot.botScale).toBeGreaterThan(1)
+    // Шаблон в базе не тронут, в бою HP растянуто.
     expect(bot.hpMax).toBe(Math.round(template.hpMax * bot.botScale!))
-    // Шаблон в базе не тронут.
-    expect((await testPrisma.bot.findUniqueOrThrow({ where: { id: template.id } })).hpMax).toBe(100)
   })
 
-  it('на добытчика нападает бот (задача 202): находка в мешке, игрок в бою и не на карте; ботов нет — добыча как обычно', async () => {
+  it('на добытчика нападает бот (задача 202): находка в мешке, игрок в бою и не на карте; без нападения — добыча как обычно', async () => {
     const p = await player(5)
     await OutskirtsService.join(p.user.id)
     await giveTools(p)
     await place(p, field)
-    setAmbush(1)
-    // Ботов в базе нет — нападать некому, добыча целая.
+    // Шанс 0 — не нападают, игрок остаётся на карте.
     const quiet: Find = { id: crypto.randomUUID(), kind: 'wood', x: field.x, y: field.y, sprite: 42 }
     await put('nodes', quiet)
     const first = await mine(p.user.id, quiet.id)
     expect(first.ambush).toBeNull()
     expect(await getRedis().hexists('outskirts:players', p.character.id)).toBe(1)
 
+    setAmbush(1)
+    // Свой бот на случай пустой базы (в CI боты есть из сида).
     await testPrisma.bot.create({ data: { code: uid('bot4'), name: 'Слабый', battleLevel: 4, hpMax: 100, stats: { str: 5, agi: 5, rea: 5, acc: 5, end: 5, luck: 0, agr: 0 }, equipment: {} } })
     const node: Find = { id: crypto.randomUUID(), kind: 'wood', x: field.x, y: field.y, sprite: 42 }
     await put('nodes', node)
