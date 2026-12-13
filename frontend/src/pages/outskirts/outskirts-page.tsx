@@ -565,7 +565,7 @@ export function OutskirtsPage() {
     else if (hit?.type === 'player') {
       const pl = w.walkers.get(hit.id)
       const quiet = pl && gateDistance(whereIs(pl).at) <= w.gate.safeRadius
-      label = pl ? `${pl.nick}, ${pl.level} ур.${quiet ? ' (у ворот не нападают)' : ': напасть'}` : ''
+      label = pl ? `${pl.nick}, ${pl.level} ур.${pl.away ? ', отошёл' : ''}${quiet ? ' (у ворот не нападают)' : ': напасть'}` : ''
     } else if (exitAt(p)) label = 'Ворота'
     setHoverLabel(label)
   }
@@ -717,7 +717,7 @@ export function OutskirtsPage() {
         const sheet = image(walkSrc(look))
         const act = image(actSrc(look))
         const mined = pos.moving ? undefined : miningBy.get(walker.id)
-        labels.push({ x: pos.at.x, y: pos.at.y - 86, text: `${walker.nick} [${walker.level}]`, mine })
+        labels.push({ x: pos.at.x, y: pos.at.y - 86, text: `${walker.nick} [${walker.level}]${walker.away ? ' · отошёл' : ''}`, mine })
         items.push({ y: depth(pos.at.x, pos.at.y), draw: () => {
           ctx.fillStyle = mine ? 'rgba(255, 236, 160, .45)' : 'rgba(0, 0, 0, .28)'
           ctx.beginPath()

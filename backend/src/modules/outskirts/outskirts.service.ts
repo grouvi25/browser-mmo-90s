@@ -48,8 +48,15 @@ const KEY = {
 const MINE_SLACK_MS = 1500
 
 type Mining = { nodeId: string; until: number }
-/** Игрок без пульса дольше этого считается ушедшим (закрыл вкладку без прощания). */
+/** Пульс страницы: раз в столько её ждём, сервер за открытый сокет пульсует втрое чаще. */
 export const STALE_MS = 90_000
+/**
+ * Дима 13.12: «свернуть вкладку — перс пропал, открыть — появляется; надо пофиксить».
+ * Сокет оборвался (свернул приложение, погас экран, закрыл вкладку) — персонаж стоит,
+ * где стоял, с пометкой «отошёл», и на него можно напасть. С карты уходит, только если
+ * не вернулся за outskirts.awayMin минут или вышел сам.
+ */
+export const awayMs = () => C().awayMin * 60_000
 const MAX_POINTS = 80
 const MAX_LENGTH = 5000
 /** Насколько начало нового пути может разойтись с тем, где игрок по расчёту сервера. */
@@ -64,7 +71,7 @@ const MINE_HOLD_SEC = 600
 const REACH_SLACK = 40
 
 /** look — какой персонаж нарисован: m1–m3 или w1–w3 (комплект анимаций Димы 09.12). */
-export type Walker = { id: string; nick: string; level: number; look?: string; path: Path; at: number; seen: number; sid?: string }
+export type Walker = { id: string; nick: string; level: number; look?: string; path: Path; at: number; seen: number; sid?: string; away?: boolean }
 export type Find = { id: string; kind: string; x: number; y: number; sprite: number }
 /** x, y — место бота; route/pause/at — его прогулка вокруг места (strollAt). */
 export type Mob = { id: string; kind: string; x: number; y: number } & Partial<Stroll>
@@ -156,7 +163,7 @@ const parse = <T>(raw: Record<string, string>): T[] => Object.values(raw).flatMa
 async function walkers(now = Date.now()): Promise<Walker[]> {
   const redis = getRedis()
   const all = parse<Walker>(await redis.hgetall(KEY.players))
-  const stale = all.filter(w => now - w.seen > STALE_MS)
+  const stale = all.filter(w => now - w.seen > awayMs())
   for (const w of stale) {
     // Погас экран — пропал с карты, но место помним: вернётся туда же (№232).
     if (await redis.hdel(KEY.players, w.id)) {
@@ -164,17 +171,17 @@ async function walkers(now = Date.now()): Promise<Walker[]> {
       publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: w.id })
     }
   }
-  return all.filter(w => now - w.seen <= STALE_MS)
+  return all.filter(w => now - w.seen <= awayMs())
 }
 
 async function walker(characterId: string, now = Date.now()): Promise<Walker | null> {
   const raw = await getRedis().hget(KEY.players, characterId)
   if (!raw) return null
   const w = JSON.parse(raw) as Walker
-  return now - w.seen > STALE_MS ? null : w
+  return now - w.seen > awayMs() ? null : w
 }
 
-const publicWalker = (w: Walker) => ({ id: w.id, nick: w.nick, level: w.level, look: w.look ?? 'm1', path: w.path, at: w.at })
+const publicWalker = (w: Walker) => ({ id: w.id, nick: w.nick, level: w.level, look: w.look ?? 'm1', path: w.path, at: w.at, away: !!w.away })
 
 /** Персонаж на карте: по полу из анкеты, а из трёх вариантов — всегда один и тот же у игрока. */
 export function lookOf(characterId: string, gender: string | null | undefined): string {
@@ -379,7 +386,7 @@ export const OutskirtsService = {
     const raw = await getRedis().hget(KEY.players, character.id)
     const before = raw ? JSON.parse(raw) as Walker : null
     // Где стоял до перестройки карты (карта v2, 09.12), туда уже не дойти: ставим к воротам.
-    const stood = before ? walkerAt(before, Math.min(now, before.seen + STALE_MS)) : null
+    const stood = before ? walkerAt(before, Math.min(now, before.seen + awayMs())) : null
     const here = stood && reachable(stood.x, stood.y) ? stood : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
     const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, look: lookOf(character.id, character.gender), path: [here, here], at: now, seen: now, sid }
     await getRedis().hset(KEY.players, w.id, JSON.stringify(w))
@@ -410,12 +417,29 @@ export const OutskirtsService = {
     return publicWalker(next)
   },
 
-  /** Пульс открытой вкладки: без него через STALE_MS игрок пропадёт с карты. Отдаёт время сервера. */
-  async ping(characterId: string) {
+  /** Пульс открытой вкладки: без него через awayMin минут игрок пропадёт с карты. */
+  async ping(characterId: string, sid?: string) {
     const w = await walker(characterId)
     if (!w) return false
-    await getRedis().hset(KEY.players, characterId, JSON.stringify({ ...w, seen: Date.now() }))
+    const next: Walker = { ...w, seen: Date.now(), away: false, sid: sid ?? w.sid }
+    await getRedis().hset(KEY.players, characterId, JSON.stringify(next))
+    if (w.away) publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(next))
     return true
+  },
+
+  /**
+   * Связь оборвалась (свернул игру, погас экран), а не «вышел»: стоит на месте с пометкой
+   * «отошёл». sid — оборвался именно этот сокет (в другой вкладке игрок мог остаться).
+   */
+  async away(characterId: string, sid?: string) {
+    const w = await walker(characterId)
+    if (!w || w.away) return
+    if (sid && w.sid && w.sid !== sid) return
+    const now = Date.now()
+    const here = walkerAt(w, now)
+    const next: Walker = { ...w, path: [here, here], at: now, away: true }
+    await getRedis().hset(KEY.players, characterId, JSON.stringify(next))
+    publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(next))
   },
 
   /** Ушёл с карты. sid — закрылся именно этот сокет (другая вкладка могла остаться). */

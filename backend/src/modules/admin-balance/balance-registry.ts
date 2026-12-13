@@ -765,6 +765,7 @@ export function balanceRegistry(): BalanceGroup[] {
             p('outskirts.minLevel', B.outskirts.minLevel, 'с какого боевого уровня пускают'),
             p('outskirts.speed', B.outskirts.speed, 'скорость ходьбы, px в секунду'),
             p('outskirts.reach', B.outskirts.reach, 'с какого расстояния поднять / ударить / напасть, px'),
+            p('outskirts.awayMin', B.outskirts.awayMin, 'свернул игру: столько минут стоит на карте «отошёл»'),
             p('outskirts.pickupsPerDay', B.outskirts.pickupsPerDay, 'находок в сутки (0 — без лимита)'),
             p('outskirts.nodes', B.outskirts.nodes, 'находок на карте разом'),
             p('outskirts.nodeRespawnMinSec', B.outskirts.nodeRespawnMinSec, 'находка вернётся не раньше, сек'),

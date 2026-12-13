@@ -16,7 +16,8 @@ async function characterOf(socket: Socket): Promise<string | null> {
 // Дима 09.12: «пропадаете иногда, когда вкладка другая открывается». Фоновая вкладка
 // почти не крутит таймеры, и её пульс опаздывает дольше STALE_MS. Пока сокет жив
 // (соединение держит сам браузер, без таймеров страницы), пульс за неё даёт сервер;
-// закрыли вкладку или усыпили телефон — сокет рвётся, и игрок уходит с карты как раньше.
+// закрыли вкладку или усыпили телефон — сокет рвётся, и игрок стоит на карте «отошёл»
+// (Дима 13.12), пока не вернётся или не выйдет outskirts.awayMin.
 const SERVER_PULSE_MS = Math.floor(STALE_MS / 3)
 
 function stopPulse(socket: Socket) {
@@ -60,7 +61,7 @@ export function registerOutskirtsSocket(socket: Socket) {
 
   socket.on('outskirts:ping', safe(async ack => {
     const characterId = await characterOf(socket)
-    ack?.({ ok: !!characterId && await OutskirtsService.ping(characterId), now: Date.now() })
+    ack?.({ ok: !!characterId && await OutskirtsService.ping(characterId, socket.id), now: Date.now() })
   }))
 
   socket.on('outskirts:leave', safe(async ack => {
@@ -75,6 +76,6 @@ export function registerOutskirtsSocket(socket: Socket) {
   socket.on('disconnect', () => {
     stopPulse(socket)
     const characterId = socket.data.outskirts
-    if (typeof characterId === 'string') void OutskirtsService.leave(characterId, socket.id).catch(() => undefined)
+    if (typeof characterId === 'string') void OutskirtsService.away(characterId, socket.id).catch(() => undefined)
   })
 }
