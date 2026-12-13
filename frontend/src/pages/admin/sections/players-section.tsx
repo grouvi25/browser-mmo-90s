@@ -364,7 +364,7 @@ function PlayerCard({ player, onTrace, onRenamed }: {
                 <td>
                   {/* Цепочка по вещи — то, чем ловят дюп: две копии совпадают
                       по истории до момента раздвоения. */}
-                  {onTrace && <button type="button" className="adm-link" onClick={() => onTrace(item.id)}>цепочка</button>}
+                  {onTrace && <button type="button" className="adm-link" onClick={() => onTrace(`item:${item.id}`)}>цепочка</button>}
                 </td>
               </tr>
             ))}

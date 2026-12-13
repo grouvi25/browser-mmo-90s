@@ -19,20 +19,31 @@ const LABEL: Record<Subject, string> = {
   clan: 'Бригада',
 }
 
+// focus приходит как «item:<id>» или «clan:<id>»; без приставки это персонаж.
+// Раньше тип не передавался, и кнопка «цепочка» у вещи искала персонажа с
+// идентификатором вещи: «Персонаж не найден».
+function parseFocus(focus?: string): { type: Subject; id: string } | null {
+  if (!focus) return null
+  const [head, ...rest] = focus.split(':')
+  if (rest.length && head in LABEL) return { type: head as Subject, id: rest.join(':') }
+  return { type: 'character', id: focus }
+}
+
 export function TraceSection({ focus }: { focus?: string }) {
-  const [type, setType] = useState<Subject>('character')
-  const [id, setId] = useState(focus ?? '')
-  const [asked, setAsked] = useState<{ type: Subject; id: string } | null>(
-    focus ? { type: 'character', id: focus } : null,
-  )
+  const initial = parseFocus(focus)
+  const [type, setType] = useState<Subject>(initial?.type ?? 'character')
+  const [id, setId] = useState(initial?.id ?? '')
+  const [asked, setAsked] = useState<{ type: Subject; id: string } | null>(initial)
 
   // Переход из карточки игрока или из его вещи. Раньше сюда приходили с
   // пустой формой и полем «Идентификатор», значение для которого взять
   // было неоткуда, — оттого раздел и казался лишним.
   useEffect(() => {
-    if (!focus) return
-    setId(focus)
-    setAsked(current => (current?.id === focus ? current : { type: 'character', id: focus }))
+    const next = parseFocus(focus)
+    if (!next) return
+    setType(next.type)
+    setId(next.id)
+    setAsked(current => (current?.id === next.id && current.type === next.type ? current : next))
   }, [focus])
 
   const trace = useQuery({
