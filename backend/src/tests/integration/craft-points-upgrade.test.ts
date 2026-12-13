@@ -4,7 +4,7 @@ import { UpgradesService } from '../../modules/upgrades/upgrades.service'
 import { itemBudget } from '../../modules/items/item-stats.formulas'
 
 // Крафт (Дима 17.11): вещь из крафта улучшается очками на раскладку (+10 за уровень с 30.11, было +20)
-// за ресурсы своего рецепта, на уровне N ресурсов нужно ×N.
+// за ресурсы своего рецепта; с №273 каждый следующий уровень втрое дороже (×1, ×3, ×9…).
 async function fixture(leather = 10, money = 10_000) {
   const login = uid('craftupg')
   const user = await testPrisma.user.create({ data: { login, email: `${login}@test.local`, passwordHash: 'x' } })
@@ -41,7 +41,7 @@ describe('Улучшение крафтовой вещи очками', () => {
     expect(stack.amount).toBe(10)
   })
 
-  it('удача: +10 к бюджету вещи, ресурсы ×уровень, второй уровень дороже', async () => {
+  it('удача: +10 к бюджету вещи, второй уровень втрое дороже по ресурсам', async () => {
     const { character, item, template } = await fixture()
     const first = await UpgradesService.commit(character.id, item.id, 'DAMAGE', uid('k'), () => 0)
     expect(first).toMatchObject({ success: true, levelAfter: 1, pointsGain: 10 })
@@ -52,7 +52,8 @@ describe('Улучшение крафтовой вещи очками', () => {
     await UpgradesService.commit(character.id, item.id, 'DAMAGE', uid('k'), () => 0)
     fresh = await testPrisma.itemInstance.findUniqueOrThrow({ where: { id: item.id } })
     expect(fresh).toMatchObject({ upgradeLevel: 2, extraPoints: 20 })
-    expect((await testPrisma.resourceStack.findFirstOrThrow({ where: { characterId: character.id } })).amount).toBe(4)
+    // 10 − 2 (1-й уровень) − 6 (2-й, ×3) = 2.
+    expect((await testPrisma.resourceStack.findFirstOrThrow({ where: { characterId: character.id } })).amount).toBe(2)
     const log = await testPrisma.upgradeLog.findFirstOrThrow({ where: { itemInstanceId: item.id }, orderBy: { createdAt: 'desc' } })
     expect(log.upgradeType).toBe('POINTS')
   })
