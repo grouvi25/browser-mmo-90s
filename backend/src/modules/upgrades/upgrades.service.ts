@@ -12,9 +12,12 @@ import type { Prisma } from '@prisma/client'
 
 /**
  * Крафт (Дима 17.11): вещь из крафта улучшается не процентами, а очками на раскладку:
- * +10 за уровень (Дима 30.11, было +20). Платится ресурсами из рецепта этой же вещи, на уровне N — ×N.
+ * +10 за уровень (Дима 30.11, было +20). Платится ресурсами из рецепта этой же вещи.
+ * Обращение №273 (12.12): каждый уровень втрое дороже предыдущего по ресурсам,
+ * 1-й уровень = рецепт, дальше ×3, ×9, ×27… (было ×N: 1, 2, 3…).
  */
 const MAX_LEVEL = 5
+const CRAFT_RESOURCE_GROWTH = 3
 type Db = Prisma.TransactionClient | typeof prisma
 function isPointsUpgrade(item: { sourceType: string }): boolean {
   return item.sourceType === 'CRAFTED'
@@ -33,7 +36,7 @@ async function craftUpgradeResources(db: Db, templateCode: string, nextLevel: nu
     orderBy: { code: 'asc' },
   })
   if (!recipe || recipe.inputs.length === 0) throw new AppError(ErrorCode.UPG_NOT_ALLOWED, 'Для этой вещи нет рецепта, улучшать нечем', 400)
-  return recipe.inputs.map(input => ({ code: input.resourceCode, amount: input.amount * nextLevel }))
+  return recipe.inputs.map(input => ({ code: input.resourceCode, amount: input.amount * Math.pow(CRAFT_RESOURCE_GROWTH, Math.max(0, nextLevel - 1)) }))
 }
 async function resourceAvailability(db: Db, characterId: string, needs: { code: string; amount: number }[]) {
   const templates = await db.resourceTemplate.findMany({ where: { code: { in: needs.map(n => n.code) } }, select: { id: true, code: true, name: true } })
