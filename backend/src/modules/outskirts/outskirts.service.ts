@@ -116,6 +116,26 @@ async function pickBot(character: { id: string; battleLevel: number }, stronger:
   return { code: bot!.code, name: bot!.name, battleLevel: bot!.battleLevel, scale }
 }
 
+/**
+ * Нападение на добытчика (задача 202): бот по весам бродячих ботов (работяга
+ * или бандит), бой с ним, игрок уходит с карты, как после «Подраться». Бой не
+ * начался (травма, опьянение, уже в бою) — нападения просто нет, добыча цела.
+ */
+async function ambushMiner(userId: string, character: { id: string; battleLevel: number }, w: Walker) {
+  const [, kind] = pickWeighted(C().mobs)
+  let bot: Awaited<ReturnType<typeof pickBot>>
+  let started: Awaited<ReturnType<typeof BattleService.startPve>>
+  try {
+    bot = await pickBot(character, kind.stronger)
+    started = await BattleService.startPve(userId, bot.code, { botScale: bot.scale })
+  } catch {
+    return null
+  }
+  await leaveMap(character.id, w)
+  audit('outskirts.ambush', { characterId: character.id, bot: bot.code, scale: bot.scale, battleId: started.battleId })
+  return { battleId: started.battleId, bot: { name: kind.name, level: bot.battleLevel } }
+}
+
 export function pathRefusal(path: unknown, from: Point): string | null {
   if (!Array.isArray(path) || path.length < 2 || path.length > MAX_POINTS) return 'Маршрут не годится'
   for (const p of path) {
@@ -508,12 +528,16 @@ export const OutskirtsService = {
     await addToBag(character.id, { [row.code]: amount })
     await scheduleRespawn('node')
     publish(OUTSKIRTS_ROOM, 'outskirts:taken', { id: nodeId, by: character.id })
-    return {
+    const found = {
       nodeId, code: row.code, name: template!.name, amount,
       left: C().pickupsPerDay > 0 ? Math.max(0, C().pickupsPerDay - usedToday) : null,
       bag: await bagView(await bagOf(character.id)),
       tool: { name: tool!.template.name, usesLeft: toolLeft! },
     }
+    // Задача 202 (Дима 13.12): примерно на 1 из 3–4 добыч нападает бот.
+    // Находка уже в мешке, мешок остаётся при игроке, как в обычной драке.
+    const ambush = roll() < C().ambushChance ? await ambushMiner(userId, character, w!) : null
+    return { ...found, ambush }
   },
 
   /** «Прекратить» добычу (№230): прервать её можно только этой кнопкой или уйдя от находки. */

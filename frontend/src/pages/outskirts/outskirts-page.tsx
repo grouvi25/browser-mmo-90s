@@ -419,6 +419,12 @@ export function OutskirtsPage() {
     setBag(found.bag)
     setTools(list => list.map(t => t.name === found.tool.name ? { ...t, usesLeft: Math.max(0, t.usesLeft - 1) } : t))
     say(`В мешок: ${found.name}${found.amount > 1 ? ` ×${found.amount}` : ''}${found.tool.usesLeft <= 0 ? `. ${found.tool.name}: сломался` : ''}`)
+    // Задача 202: пока добывали, напал бот. Находка уже в мешке, бой идёт.
+    if (found.ambush) {
+      say(`На вас напал ${found.ambush.bot.name}! Находка в мешке, отбивайтесь.`, 'bad')
+      void qc.invalidateQueries({ queryKey: ['character', 'me'] })
+      navigate(`/battle/${found.ambush.battleId}`)
+    }
   }
 
   /** «Прекратить» (№230): добычу прерывает только эта кнопка — тап по карте её больше не сбивает. */

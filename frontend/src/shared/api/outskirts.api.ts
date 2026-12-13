@@ -28,7 +28,11 @@ export type OutskirtsState = {
 export type OutskirtsMining = { nodeId: string; until: number }
 export type OutskirtsTool = { kind: string; find: string; code: string; name: string; usesLeft: number }
 export type OutskirtsBagItem = { code: string; name: string; amount: number }
-export type OutskirtsFound = { nodeId: string; code: string; name: string; amount: number; left: number | null; bag: OutskirtsBagItem[]; tool: { name: string; usesLeft: number } }
+export type OutskirtsFound = {
+  nodeId: string; code: string; name: string; amount: number; left: number | null; bag: OutskirtsBagItem[]; tool: { name: string; usesLeft: number }
+  /** Задача 202: на добытчика напал бот, бой уже идёт. */
+  ambush?: { battleId: string; bot: { name: string; level: number } } | null
+}
 /** Добыча: либо началась / ещё идёт, либо готова. */
 export type OutskirtsCollect = { mining: OutskirtsMining; now: number } | OutskirtsFound
 

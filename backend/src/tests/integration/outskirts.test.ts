@@ -18,6 +18,9 @@ import { CityService } from '../../modules/city/city.service'
 import { STALE_MS } from '../../modules/outskirts/outskirts.service'
 
 const c = BalanceConfig.outskirts
+/** Шанс нападения на добытчика (задача 202): в тестах по умолчанию 0, чтобы добыча не уводила в бой случайно. */
+const AMBUSH_CHANCE = c.ambushChance
+const setAmbush = (chance: number) => { (c as unknown as { ambushChance: number }).ambushChance = chance }
 
 async function player(level = 5) {
   const login = uid('osk')
@@ -83,13 +86,14 @@ describe('пригород', () => {
     await testPrisma.$connect()
   })
   beforeEach(async () => {
+    setAmbush(0)
     await cleanDatabase()
     await wipe()
     for (const find of Object.values(c.finds)) for (const row of find.loot) {
       await testPrisma.resourceTemplate.upsert({ where: { code: row.code }, update: {}, create: { code: row.code, name: `Сырьё ${row.code}`, category: 'PRIMARY', tier: 1, basePrice: 10, weight: 0.1 } })
     }
   })
-  afterAll(async () => { await wipe(); await testPrisma.$disconnect() })
+  afterAll(async () => { setAmbush(AMBUSH_CHANCE); await wipe(); await testPrisma.$disconnect() })
 
   it('вход: с уровня, у въезда, на карте лежат находки и бродят боты', async () => {
     const rookie = await player(1)
@@ -275,6 +279,46 @@ describe('пригород', () => {
     await expect(OutskirtsService.fight(q.user.id, worker.id)).rejects.toThrow('уже побили')
     const second = await OutskirtsService.fight(q.user.id, bandit.id)
     expect(second.bot.level).toBeGreaterThan(5)
+  })
+
+  it('бот под рейтинг игрока (задача 203): сильный игрок получает растянутого бота', async () => {
+    const template = await testPrisma.bot.create({ data: { code: uid('bot4'), name: 'Слабый', battleLevel: 4, hpMax: 100, stats: { str: 3, agi: 3, rea: 3, acc: 3, end: 3, luck: 0, agr: 0 }, equipment: {} } })
+    const p = await player(5)
+    await testPrisma.characterStats.update({ where: { characterId: p.character.id }, data: { str: 60, agi: 60, end: 60 } })
+    await OutskirtsService.join(p.user.id)
+    const worker: Mob = { id: crypto.randomUUID(), kind: 'b1', x: spot.x, y: spot.y }
+    await put('mobs', worker)
+    const { battleId } = await OutskirtsService.fight(p.user.id, worker.id)
+    const state = await BattleService.getBattle(battleId, p.user.id)
+    const bot = state.liveState!.participants.find(x => x.botId)!
+    expect(bot.botScale).toBeGreaterThan(1)
+    expect(bot.hpMax).toBe(Math.round(template.hpMax * bot.botScale!))
+    // Шаблон в базе не тронут.
+    expect((await testPrisma.bot.findUniqueOrThrow({ where: { id: template.id } })).hpMax).toBe(100)
+  })
+
+  it('на добытчика нападает бот (задача 202): находка в мешке, игрок в бою и не на карте; ботов нет — добыча как обычно', async () => {
+    const p = await player(5)
+    await OutskirtsService.join(p.user.id)
+    await giveTools(p)
+    await place(p, field)
+    setAmbush(1)
+    // Ботов в базе нет — нападать некому, добыча целая.
+    const quiet: Find = { id: crypto.randomUUID(), kind: 'wood', x: field.x, y: field.y, sprite: 42 }
+    await put('nodes', quiet)
+    const first = await mine(p.user.id, quiet.id)
+    expect(first.ambush).toBeNull()
+    expect(await getRedis().hexists('outskirts:players', p.character.id)).toBe(1)
+
+    await testPrisma.bot.create({ data: { code: uid('bot4'), name: 'Слабый', battleLevel: 4, hpMax: 100, stats: { str: 5, agi: 5, rea: 5, acc: 5, end: 5, luck: 0, agr: 0 }, equipment: {} } })
+    const node: Find = { id: crypto.randomUUID(), kind: 'wood', x: field.x, y: field.y, sprite: 42 }
+    await put('nodes', node)
+    const got = await mine(p.user.id, node.id)
+    expect(got.ambush?.battleId).toBeTruthy()
+    expect(Object.values(c.mobs).map(m => m.name)).toContain(got.ambush!.bot.name)
+    expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.character.id } })).status).toBe('IN_BATTLE')
+    expect(await getRedis().hexists('outskirts:players', p.character.id)).toBe(0)
+    expect(got.bag.reduce((sum, row) => sum + row.amount, 0)).toBe(first.amount + got.amount)
   })
 
   it('нападение: только рядом и не у ворот; дуэль; проигравший отдаёт мешок и уходит в город', async () => {
