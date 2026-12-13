@@ -275,7 +275,14 @@ describe('пригород', () => {
     expect(first.bot.level).toBeLessThanOrEqual(5)
     expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.character.id } })).status).toBe('IN_BATTLE')
     expect(await getRedis().hexists('outskirts:mobs', worker.id)).toBe(0)
-    expect(await getRedis().hexists('outskirts:players', p.character.id)).toBe(0)
+    // Дима 13.12: в бою с ботом игрок стоит на карте «в бою», напасть на него нельзя.
+    const inFight = (await OutskirtsService.state(q.character.id)).players.find(w => w.id === p.character.id)
+    expect(inFight).toMatchObject({ battle: first.battleId })
+    await place(q, inFight!.path[0])
+    await expect(OutskirtsService.attack(q.user.id, p.character.id)).rejects.toThrow('дерётся с ботом')
+    // Бой кончился, а он не вернулся — пометка снимается, стоит «отошёл».
+    await testPrisma.battle.update({ where: { id: first.battleId }, data: { status: 'FINISHED' } })
+    expect((await OutskirtsService.state(q.character.id)).players.find(w => w.id === p.character.id)).toMatchObject({ battle: null, away: true })
     await expect(OutskirtsService.fight(q.user.id, worker.id)).rejects.toThrow('уже побили')
     const second = await OutskirtsService.fight(q.user.id, bandit.id)
     expect(second.bot.level).toBeGreaterThan(5)
@@ -298,7 +305,7 @@ describe('пригород', () => {
     expect(bot.hpMax).toBe(Math.round(template.hpMax * Math.sqrt(bot.botScale!)))
   })
 
-  it('на добытчика нападает бот (задача 202): находка в мешке, игрок в бою и не на карте; без нападения — добыча как обычно', async () => {
+  it('на добытчика нападает бот (задача 202): находка в мешке, игрок в бою стоит на карте «в бою» (задача 201); без нападения — добыча как обычно', async () => {
     const p = await player(5)
     await OutskirtsService.join(p.user.id)
     await giveTools(p)
@@ -319,7 +326,9 @@ describe('пригород', () => {
     expect(got.ambush?.battleId).toBeTruthy()
     expect(Object.values(c.mobs).map(m => m.name)).toContain(got.ambush!.bot.name)
     expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.character.id } })).status).toBe('IN_BATTLE')
-    expect(await getRedis().hexists('outskirts:players', p.character.id)).toBe(0)
+    // Задача 201: в бою с ботом игрок не пропадает, другие видят его «в бою».
+    const onMap = (await OutskirtsService.state(p.character.id)).players.find(w => w.id === p.character.id)
+    expect(onMap?.battle).toBe(got.ambush!.battleId)
     expect(got.bag.reduce((sum, row) => sum + row.amount, 0)).toBe(first.amount + got.amount)
   })
 

@@ -393,6 +393,12 @@ export function OutskirtsPage() {
       if (target.type === 'player') {
         const p = w.walkers.get(target.id)
         if (!p) { w.busy = false; return }
+        if (p.battle) {
+          // Дерётся с ботом: можно посмотреть бой, напасть нельзя.
+          w.busy = false
+          navigate(`/battle/${p.battle}/watch`)
+          return
+        }
         const yes = await askConfirm(`Напасть на ${p.nick} (${p.level} ур.)? Начнётся дуэль. Проигравший отдаёт мешок.`)
         if (!yes) { w.busy = false; return }
         const result = await outskirtsApi.attack(target.id)
@@ -571,7 +577,7 @@ export function OutskirtsPage() {
     else if (hit?.type === 'player') {
       const pl = w.walkers.get(hit.id)
       const quiet = pl && gateDistance(whereIs(pl).at) <= w.gate.safeRadius
-      label = pl ? `${pl.nick}, ${pl.level} ур.${pl.away ? ', отошёл' : ''}${quiet ? ' (у ворот не нападают)' : ': напасть'}` : ''
+      label = pl ? (pl.battle ? `${pl.nick} дерётся с ботом: смотреть бой` : `${pl.nick}, ${pl.level} ур.${pl.away ? ', отошёл' : ''}${quiet ? ' (у ворот не нападают)' : ': напасть'}`) : ''
     } else if (exitAt(p)) label = 'Ворота'
     setHoverLabel(label)
   }
@@ -723,7 +729,7 @@ export function OutskirtsPage() {
         const sheet = image(walkSrc(look))
         const act = image(actSrc(look))
         const mined = pos.moving ? undefined : miningBy.get(walker.id)
-        labels.push({ x: pos.at.x, y: pos.at.y - 86, text: `${walker.nick} [${walker.level}]${walker.away ? ' · отошёл' : ''}`, mine })
+        labels.push({ x: pos.at.x, y: pos.at.y - 86, text: `${walker.nick} [${walker.level}]${walker.battle ? ' · в бою' : walker.away ? ' · отошёл' : ''}`, mine })
         items.push({ y: depth(pos.at.x, pos.at.y), draw: () => {
           ctx.fillStyle = mine ? 'rgba(255, 236, 160, .45)' : 'rgba(0, 0, 0, .28)'
           ctx.beginPath()
