@@ -32,6 +32,7 @@ type AuditEvent =
   | 'ambush.finished'
   | 'ambush.started'
   | 'outskirts.fight'
+  | 'outskirts.ambush'
   | 'outskirts.attack'
   | 'outskirts.abandon'
   | 'battle.cleanup.orphaned'

@@ -23,6 +23,9 @@ import { privateRoom } from '../chat/chat.formulas'
 import { ResourcesService } from '../resources/resources.service'
 import { BattleService } from '../battles/battles.service'
 import { ambushRefusal } from '../battles/ambush-rules'
+import { botScaleFor } from '../battles/bot-scale'
+import { characterRating } from '../battles/exp-rating'
+import { calcBotRating } from '../stats/stats.formulas'
 import { blocksCombat, combatReady } from '../battles/injuries.formulas'
 import { moscowDay } from '../tickets/daily-ticket.service'
 import { MAP, positionAlong, randomSpot, reachable, segmentWalkable, pathLength, strollAt, strollRoute, type Path, type Point, type Stroll } from './outskirts-map'
@@ -99,6 +102,40 @@ export function chooseBot<T extends { battleLevel: number }>(bots: T[], level: n
 }
 
 /** Почему маршрут не годится, или null. from — где игрок по расчёту сервера. */
+/**
+ * Бот на игрока (задача 203, Дима 13.12): ступень из базы по уровню, как раньше,
+ * и множитель силы до доли рейтинга игрока (работяга 0,9, бандит 1,1).
+ */
+async function pickBot(character: { id: string; battleLevel: number }, stronger: boolean) {
+  const bots = await prisma.bot.findMany({ where: { isActive: true }, select: { code: true, name: true, battleLevel: true, stats: true, equipment: true } })
+  const bot = chooseBot(bots, character.battleLevel, stronger)
+  if (!bot) refuse('Ботов нет')
+  const asJson = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
+  const share = stronger ? C().botRatingShare.stronger : C().botRatingShare.regular
+  const scale = botScaleFor(await characterRating(character.id), calcBotRating(asJson(bot!.stats), asJson(bot!.equipment)), share, C().botMaxScale)
+  return { code: bot!.code, name: bot!.name, battleLevel: bot!.battleLevel, scale }
+}
+
+/**
+ * Нападение на добытчика (задача 202): бот по весам бродячих ботов (работяга
+ * или бандит), бой с ним, игрок уходит с карты, как после «Подраться». Бой не
+ * начался (травма, опьянение, уже в бою) — нападения просто нет, добыча цела.
+ */
+async function ambushMiner(userId: string, character: { id: string; battleLevel: number }, w: Walker) {
+  const [, kind] = pickWeighted(C().mobs)
+  let bot: Awaited<ReturnType<typeof pickBot>>
+  let started: Awaited<ReturnType<typeof BattleService.startPve>>
+  try {
+    bot = await pickBot(character, kind.stronger)
+    started = await BattleService.startPve(userId, bot.code, { botScale: bot.scale })
+  } catch {
+    return null
+  }
+  await leaveMap(character.id, w)
+  audit('outskirts.ambush', { characterId: character.id, bot: bot.code, scale: bot.scale, battleId: started.battleId })
+  return { battleId: started.battleId, bot: { name: kind.name, level: bot.battleLevel } }
+}
+
 export function pathRefusal(path: unknown, from: Point): string | null {
   if (!Array.isArray(path) || path.length < 2 || path.length > MAX_POINTS) return 'Маршрут не годится'
   for (const p of path) {
@@ -491,12 +528,16 @@ export const OutskirtsService = {
     await addToBag(character.id, { [row.code]: amount })
     await scheduleRespawn('node')
     publish(OUTSKIRTS_ROOM, 'outskirts:taken', { id: nodeId, by: character.id })
-    return {
+    const found = {
       nodeId, code: row.code, name: template!.name, amount,
       left: C().pickupsPerDay > 0 ? Math.max(0, C().pickupsPerDay - usedToday) : null,
       bag: await bagView(await bagOf(character.id)),
       tool: { name: tool!.template.name, usesLeft: toolLeft! },
     }
+    // Задача 202 (Дима 13.12): примерно на 1 из 3–4 добыч нападает бот.
+    // Находка уже в мешке, мешок остаётся при игроке, как в обычной драке.
+    const ambush = roll() < C().ambushChance ? await ambushMiner(userId, character, w!) : null
+    return { ...found, ambush }
   },
 
   /** «Прекратить» добычу (№230): прервать её можно только этой кнопкой или уйдя от находки. */
@@ -559,14 +600,11 @@ export const OutskirtsService = {
     if (!raw) refuse('Этого уже побили')
     const mob = JSON.parse(raw!) as Mob
     if (!mobNear(walkerAt(w!), mob, Date.now())) refuse('Подойдите ближе')
-    const kind = C().mobs[mob.kind]
-    const bots = await prisma.bot.findMany({ where: { isActive: true }, select: { code: true, name: true, battleLevel: true } })
-    const bot = chooseBot(bots, character.battleLevel, !!kind?.stronger)
-    if (!bot) refuse('Ботов нет')
+    const bot = await pickBot(character, !!C().mobs[mob.kind]?.stronger)
     if (!await redis.hdel(KEY.mobs, mobId)) refuse('Этого уже побили')
     let started: Awaited<ReturnType<typeof BattleService.startPve>>
     try {
-      started = await BattleService.startPve(userId, bot!.code)
+      started = await BattleService.startPve(userId, bot.code, { botScale: bot.scale })
     } catch (error) {
       await redis.hset(KEY.mobs, mobId, raw!)
       throw error
@@ -574,8 +612,8 @@ export const OutskirtsService = {
     await scheduleRespawn('mob')
     publish(OUTSKIRTS_ROOM, 'outskirts:mob-gone', { id: mobId, by: character.id })
     await leaveMap(character.id, w)
-    audit('outskirts.fight', { characterId: character.id, mob: mob.kind, bot: bot!.code, battleId: started.battleId })
-    return { battleId: started.battleId, bot: { code: bot!.code, name: bot!.name, level: bot!.battleLevel } }
+    audit('outskirts.fight', { characterId: character.id, mob: mob.kind, bot: bot.code, scale: bot.scale, battleId: started.battleId })
+    return { battleId: started.battleId, bot: { code: bot.code, name: bot.name, level: bot.battleLevel } }
   },
 
   /** Напасть на игрока рядом: обычная дуэль; проигравший отдаёт мешок (outskirts-bag.settleDuel). */
