@@ -5,6 +5,7 @@ import { DAMAGE_STEP, companionDamageHp, roundDamage, roundHp } from './combat-h
 import { buffTotals, effectText, liveEffects, parseActiveEffects, parseUseEffect, regenPercentAt, withAppliedEffect, withEffectStats } from '../items/item-effects'
 import { loadCombatDog, type LiveDog } from './combat-dog'
 import { armsHolding, heldWeapon, registerWound, woundedArmor, woundedBotEquip, type Wounds } from './wounds'
+import { scaleBot } from './bot-scale'
 import { awardCombatHelper, damageHelper, helperIntercepts, loadCombatHelper, type LiveHelper } from './combat-helper'
 import { INTERCEPT_MARK, companionCells, companionDamage, companionDefenceStats, companionTurn, damageCompanion, parseCompanionId, summonCell, type CompanionEvent, type CompanionKind, type CompanionOwner } from './companions'
 import { prisma } from '../../shared/db/prisma'
@@ -183,6 +184,8 @@ export interface LiveParticipant {
   dog?: LiveDog
   characterId?: string
   botId?: string
+  /** Во сколько раз бот сильнее своего шаблона (пригород, задача 203; bot-scale.ts). */
+  botScale?: number
   hpCurrent: number
   hpMax: number
   side: number
@@ -451,10 +454,10 @@ async function loadBattlePocket(char: CharacterWithStats): Promise<string[]> {
 // ---------------------------------------------------------------
 // Bot data loader
 // ---------------------------------------------------------------
-async function loadBotData(botId: string) {
+async function loadBotData(botId: string, scale?: number) {
   const bot = await prisma.bot.findUnique({ where: { id: botId } })
   if (!bot) throw AppError.notFound('Bot', botId)
-  return bot
+  return scaleBot(bot, scale)
 }
 
 // ---------------------------------------------------------------
@@ -828,7 +831,7 @@ async function applyPendingSwaps(battleId: string, roundNumber: number, part: Li
 }
 
 /** Кто дерётся: имя, уровень и оружие бойца или бота — для экрана боя и для зрителя. */
-function loadParticipantProfiles(participants: { id: string; characterId: string | null; botId: string | null }[]) {
+function loadParticipantProfiles(participants: { id: string; characterId: string | null; botId: string | null }[], live?: { participants?: LiveParticipant[] } | null) {
   return Promise.all(participants.map(async participant => {
     if (participant.characterId) {
       const character = await prisma.character.findUnique({
@@ -891,9 +894,11 @@ function loadParticipantProfiles(participants: { id: string; characterId: string
         stats: character?.stats ?? null,
       }
     }
-    const bot = participant.botId ? await prisma.bot.findUnique({
-      where: { id: participant.botId }, select: { name: true, battleLevel: true, equipment: true, stats: true },
+    const stored = participant.botId ? await prisma.bot.findUnique({
+      where: { id: participant.botId }, select: { name: true, battleLevel: true, equipment: true, stats: true, hpMax: true },
     }) : null
+    // Бот пригорода под силу игрока (задача 203): карточка показывает того же бота, что бьётся.
+    const bot = stored ? scaleBot(stored, live?.participants?.find(p => p.participantId === participant.id)?.botScale) : null
     const equipment = bot?.equipment && typeof bot.equipment === 'object' && !Array.isArray(bot.equipment)
       ? bot.equipment as Record<string, unknown> : {}
     const mainWeapon = typeof equipment.mainWeapon === 'string' ? equipment.mainWeapon
@@ -937,15 +942,18 @@ export const BattleService = {
   // -------------------------------------------------------
   // Start PvE
   // -------------------------------------------------------
-  async startPve(userId: string, botCode: string) {
+  /** opts.botScale: во сколько раз бот сильнее шаблона (пригород, задача 203). */
+  async startPve(userId: string, botCode: string, opts: { botScale?: number } = {}) {
     const char = await CharactersRepository.findByUserId(userId)
     if (!char) throw new AppError(ErrorCode.CHARACTER_NOT_FOUND, 'Персонаж не найден', 404)
     assertIntoxicationAllowsBattle(char)
     if (!char.stats) throw AppError.internal('Character stats missing')
     if (char.status === 'IN_BATTLE') throw new AppError(ErrorCode.CHARACTER_IN_BATTLE, 'Вы уже в бою', 400)
 
-    const bot = await prisma.bot.findUnique({ where: { code: botCode, isActive: true } })
-    if (!bot) throw AppError.notFound('Bot', botCode)
+    const stored = await prisma.bot.findUnique({ where: { code: botCode, isActive: true } })
+    if (!stored) throw AppError.notFound('Bot', botCode)
+    const botScale = opts.botScale && opts.botScale > 1 ? opts.botScale : undefined
+    const bot = scaleBot(stored, botScale)
 
     const weapons = await ItemsRepository.findEquippedWeapons(char.id)
     const weapon = weapons.LEFT_HAND
@@ -1023,6 +1031,7 @@ export const BattleService = {
           {
             participantId: botPart.id,
             botId: bot.id,
+            ...(botScale ? { botScale } : {}),
             hpCurrent: bot.hpMax,
             hpMax: bot.hpMax,
             side: 2,
@@ -1537,7 +1546,7 @@ export const BattleService = {
     const liveState = await BattleRedis.getState<LiveBattleState>(battleId)
     // Полоса дуэли и бочки видны с первого раунда, а не после первого хода.
     if (liveState?.participants?.length) ensureGridState(liveState)
-    const participantProfiles = await loadParticipantProfiles(battle.participants)
+    const participantProfiles = await loadParticipantProfiles(battle.participants, liveState)
     return { battle, liveState, participantProfiles, scene: await battleScene(battleId) }
   },
 
@@ -1560,7 +1569,7 @@ export const BattleService = {
       name: body.name, hp: body.hp, hpMax: body.hpMax, alive: body.alive,
       damageDealt: body.damageDealt, position: body.position, summoned: body.summoned,
     }
-    const profiles = await loadParticipantProfiles(battle.participants)
+    const profiles = await loadParticipantProfiles(battle.participants, live)
     return {
       battle: {
         id: battle.id, type: battle.type, status: battle.status, roundCount: battle.roundCount, maxRounds: battle.type === 'PVE_BOT' || battle.type === 'PVP_DUEL' ? BalanceConfig.battleRounds.duel : BalanceConfig.battleRounds.team,
@@ -1686,7 +1695,7 @@ export const BattleService = {
         if (state.type === 'PVE_BOT') {
           const botPart = state.participants.find(p => p.botId)
           if (!botPart?.botId) throw AppError.internal('PvE opponent missing')
-          const bot = await loadBotData(botPart.botId)
+          const bot = await loadBotData(botPart.botId, botPart.botScale)
           const weapon = playerPart.weaponInstanceId
             ? await ItemsRepository.findInstanceById(playerPart.weaponInstanceId)
             : null
@@ -1958,7 +1967,7 @@ export const BattleService = {
     // этом же ходу, её цена уже снята бюджетом.
     const swapNotes = await applyTurnSwaps(char.id, playerPart, playerTurn)
 
-    const bot = await loadBotData(botPart.botId!)
+    const bot = await loadBotData(botPart.botId!, botPart.botScale)
     const botStats = bot.stats as Record<string, number>
     const botEquip = woundedBotEquip(botPart, bot.equipment as Record<string, unknown>)
 
