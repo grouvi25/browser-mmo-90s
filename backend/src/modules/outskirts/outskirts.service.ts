@@ -71,7 +71,8 @@ const MINE_HOLD_SEC = 600
 const REACH_SLACK = 40
 
 /** look — какой персонаж нарисован: m1–m3 или w1–w3 (комплект анимаций Димы 09.12). */
-export type Walker = { id: string; nick: string; level: number; look?: string; path: Path; at: number; seen: number; sid?: string; away?: boolean }
+/** battle — идёт бой с ботом пригорода (Дима 13.12: «в бою перс не пропадает»). */
+export type Walker = { id: string; nick: string; level: number; look?: string; path: Path; at: number; seen: number; sid?: string; away?: boolean; battle?: string }
 export type Find = { id: string; kind: string; x: number; y: number; sprite: number }
 /** x, y — место бота; route/pause/at — его прогулка вокруг места (strollAt). */
 export type Mob = { id: string; kind: string; x: number; y: number } & Partial<Stroll>
@@ -171,7 +172,22 @@ async function walkers(now = Date.now()): Promise<Walker[]> {
       publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: w.id })
     }
   }
-  return all.filter(w => now - w.seen <= awayMs())
+  const live = all.filter(w => now - w.seen <= awayMs())
+  // Бой с ботом кончился, а игрок в пригород не вернулся: снимаем «в бою», он «отошёл».
+  const fighting = live.filter(w => w.battle)
+  if (fighting.length) {
+    const active = new Set((await prisma.battle.findMany({
+      where: { id: { in: fighting.map(w => w.battle!) }, status: 'ACTIVE' }, select: { id: true },
+    })).map(b => b.id))
+    for (const w of fighting) {
+      if (active.has(w.battle!)) continue
+      const next: Walker = { ...w, battle: undefined, away: true }
+      await redis.hset(KEY.players, w.id, JSON.stringify(next))
+      Object.assign(w, next)
+      publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(next))
+    }
+  }
+  return live
 }
 
 async function walker(characterId: string, now = Date.now()): Promise<Walker | null> {
@@ -181,7 +197,7 @@ async function walker(characterId: string, now = Date.now()): Promise<Walker | n
   return now - w.seen > awayMs() ? null : w
 }
 
-const publicWalker = (w: Walker) => ({ id: w.id, nick: w.nick, level: w.level, look: w.look ?? 'm1', path: w.path, at: w.at, away: !!w.away })
+const publicWalker = (w: Walker) => ({ id: w.id, nick: w.nick, level: w.level, look: w.look ?? 'm1', path: w.path, at: w.at, away: !!w.away, battle: w.battle ?? null })
 
 /** Персонаж на карте: по полу из анкеты, а из трёх вариантов — всегда один и тот же у игрока. */
 export function lookOf(characterId: string, gender: string | null | undefined): string {
@@ -597,7 +613,15 @@ export const OutskirtsService = {
     }
     await scheduleRespawn('mob')
     publish(OUTSKIRTS_ROOM, 'outskirts:mob-gone', { id: mobId, by: character.id })
-    await leaveMap(character.id, w)
+    // Дима 13.12: пока идёт бой с ботом, игрок стоит на карте с пометкой «в бою»,
+    // другие видят его и могут смотреть бой. Вернётся из боя — на это же место.
+    await stopMining(character.id)
+    const now = Date.now()
+    const here = walkerAt(w!, now)
+    const fighting: Walker = { ...w!, path: [here, here], at: now, seen: now, away: false, battle: started.battleId }
+    await redis.hset(KEY.players, character.id, JSON.stringify(fighting))
+    await rememberSpot(character.id, here)
+    publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(fighting))
     audit('outskirts.fight', { characterId: character.id, mob: mob.kind, bot: bot!.code, battleId: started.battleId })
     return { battleId: started.battleId, bot: { code: bot!.code, name: bot!.name, level: bot!.battleLevel } }
   },
@@ -610,6 +634,7 @@ export const OutskirtsService = {
     const [mine, theirs] = await Promise.all([walker(attacker.id, now), walker(targetId, now)])
     if (!mine) refuse('Вы не в пригороде')
     if (!theirs) refuse('Его уже нет в пригороде')
+    if (theirs!.battle) refuse('Он дерётся с ботом')
     const myPos = walkerAt(mine!, now), theirPos = walkerAt(theirs!, now)
     if (!near(myPos, theirPos)) refuse('Подойдите ближе')
     if (inSafeZone(myPos) || inSafeZone(theirPos)) refuse('У ворот не нападают')

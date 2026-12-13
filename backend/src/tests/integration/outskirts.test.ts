@@ -271,7 +271,14 @@ describe('пригород', () => {
     expect(first.bot.level).toBeLessThanOrEqual(5)
     expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.character.id } })).status).toBe('IN_BATTLE')
     expect(await getRedis().hexists('outskirts:mobs', worker.id)).toBe(0)
-    expect(await getRedis().hexists('outskirts:players', p.character.id)).toBe(0)
+    // Дима 13.12: в бою с ботом игрок стоит на карте «в бою», напасть на него нельзя.
+    const inFight = (await OutskirtsService.state(q.character.id)).players.find(w => w.id === p.character.id)
+    expect(inFight).toMatchObject({ battle: first.battleId })
+    await place(q, inFight!.path[0])
+    await expect(OutskirtsService.attack(q.user.id, p.character.id)).rejects.toThrow('дерётся с ботом')
+    // Бой кончился, а он не вернулся — пометка снимается, стоит «отошёл».
+    await testPrisma.battle.update({ where: { id: first.battleId }, data: { status: 'FINISHED' } })
+    expect((await OutskirtsService.state(q.character.id)).players.find(w => w.id === p.character.id)).toMatchObject({ battle: null, away: true })
     await expect(OutskirtsService.fight(q.user.id, worker.id)).rejects.toThrow('уже побили')
     const second = await OutskirtsService.fight(q.user.id, bandit.id)
     expect(second.bot.level).toBeGreaterThan(5)
