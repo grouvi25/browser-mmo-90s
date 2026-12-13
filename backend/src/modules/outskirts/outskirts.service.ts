@@ -47,7 +47,8 @@ const KEY = {
 /** Запас на сеть: клиент может спросить «готово?» чуть раньше сервера. */
 const MINE_SLACK_MS = 1500
 
-type Mining = { nodeId: string; until: number }
+/** ambushAt — когда на добытчика нападёт бот (Дима 13.12), если на этот раз нападёт. */
+type Mining = { nodeId: string; until: number; ambushAt?: number }
 /** Пульс страницы: раз в столько её ждём, сервер за открытый сокет пульсует втрое чаще. */
 export const STALE_MS = 90_000
 /**
@@ -297,6 +298,58 @@ async function miningOf(characterId: string): Promise<Mining | null> {
   try { return JSON.parse(raw) as Mining } catch { return null }
 }
 
+/**
+ * Игрок ушёл в бой с ботом пригорода: стоит на месте с пометкой «в бою» (Дима 13.12),
+ * добыча брошена, место запомнено — из боя вернётся сюда же.
+ */
+async function intoBattle(characterId: string, w: Walker, battleId: string) {
+  await stopMining(characterId)
+  const now = Date.now()
+  const here = walkerAt(w, now)
+  const fighting: Walker = { ...w, path: [here, here], at: now, seen: now, away: false, battle: battleId }
+  await getRedis().hset(KEY.players, characterId, JSON.stringify(fighting))
+  await rememberSpot(characterId, here)
+  publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(fighting))
+}
+
+/** Какой бот выходит на игрока: вид по весам, бандиты сильнее работяг. */
+async function botFor(level: number, kind: string) {
+  const bots = await prisma.bot.findMany({ where: { isActive: true }, select: { code: true, name: true, battleLevel: true } })
+  return chooseBot(bots, level, !!C().mobs[kind]?.stronger)
+}
+
+/**
+ * Дима 13.12: «в лесу во время добычи боты на 1 из 3–4 сборов нападали». Нападение
+ * назначается при начале добычи (ambushAt) и случается с пульсом страницы или сервера.
+ * Добыча при этом брошена, игрок уходит в бой, страница получает outskirts:attacked.
+ */
+async function ambushIfDue(characterId: string, w: Walker, now = Date.now()) {
+  if (w.battle) return
+  const redis = getRedis()
+  const mining = await miningOf(characterId)
+  if (!mining?.ambushAt || now < mining.ambushAt) return
+  // Одно нападение на одну добычу, даже если пульсы пришли разом.
+  if (await redis.set(`outskirts:ambush:${characterId}`, mining.nodeId, 'EX', 60, 'NX') !== 'OK') return
+  await redis.set(KEY.mining(characterId), JSON.stringify({ nodeId: mining.nodeId, until: mining.until }), 'KEEPTTL')
+  const character = await prisma.character.findUnique({
+    where: { id: characterId },
+    select: { userId: true, battleLevel: true, status: true, hpCurrent: true, injuryTier: true, injuryUntil: true, injuryTreatedAt: true, injuryCriticalAt: true },
+  })
+  if (!character || character.status !== 'ACTIVE' || blocksCombat(character)) return
+  const [kind, mob] = pickWeighted(C().mobs)
+  const bot = await botFor(character.battleLevel, kind)
+  if (!bot) return
+  let started: Awaited<ReturnType<typeof BattleService.startPve>>
+  try {
+    started = await BattleService.startPve(character.userId, bot.code)
+  } catch {
+    return
+  }
+  await intoBattle(characterId, w, started.battleId)
+  publish(privateRoom(characterId), 'outskirts:attacked', { battleId: started.battleId, by: mob.name })
+  audit('outskirts.ambush', { characterId, mob: kind, bot: bot.code, battleId: started.battleId })
+}
+
 /** Бросил добычу (ушёл, ввязался в бой, вышел): находка свободна для других. */
 async function stopMining(characterId: string) {
   const redis = getRedis()
@@ -440,6 +493,7 @@ export const OutskirtsService = {
     const next: Walker = { ...w, seen: Date.now(), away: false, sid: sid ?? w.sid }
     await getRedis().hset(KEY.players, characterId, JSON.stringify(next))
     if (w.away) publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(next))
+    await ambushIfDue(characterId, next)
     return true
   },
 
@@ -498,7 +552,9 @@ export const OutskirtsService = {
       if (mining) await stopMining(character.id)
       const until = now + C().mineSec * 1000
       if (await redis.set(KEY.claim(nodeId), character.id, 'EX', C().mineSec + MINE_HOLD_SEC, 'NX') !== 'OK') refuse('Это уже добывает другой')
-      await redis.set(KEY.mining(character.id), JSON.stringify({ nodeId, until }), 'EX', C().mineSec + MINE_HOLD_SEC)
+      // Нападёт ли бот за эту добычу, решается сразу: где-то в середине срока.
+      const ambushAt = roll() < C().ambushChance ? now + Math.round(C().mineSec * 1000 * (0.25 + roll() * 0.5)) : undefined
+      await redis.set(KEY.mining(character.id), JSON.stringify({ nodeId, until, ambushAt }), 'EX', C().mineSec + MINE_HOLD_SEC)
       publish(OUTSKIRTS_ROOM, 'outskirts:mining', { id: nodeId, by: character.id })
       return { mining: { nodeId, until }, now }
     }
@@ -599,9 +655,7 @@ export const OutskirtsService = {
     if (!raw) refuse('Этого уже побили')
     const mob = JSON.parse(raw!) as Mob
     if (!mobNear(walkerAt(w!), mob, Date.now())) refuse('Подойдите ближе')
-    const kind = C().mobs[mob.kind]
-    const bots = await prisma.bot.findMany({ where: { isActive: true }, select: { code: true, name: true, battleLevel: true } })
-    const bot = chooseBot(bots, character.battleLevel, !!kind?.stronger)
+    const bot = await botFor(character.battleLevel, mob.kind)
     if (!bot) refuse('Ботов нет')
     if (!await redis.hdel(KEY.mobs, mobId)) refuse('Этого уже побили')
     let started: Awaited<ReturnType<typeof BattleService.startPve>>
@@ -615,13 +669,7 @@ export const OutskirtsService = {
     publish(OUTSKIRTS_ROOM, 'outskirts:mob-gone', { id: mobId, by: character.id })
     // Дима 13.12: пока идёт бой с ботом, игрок стоит на карте с пометкой «в бою»,
     // другие видят его и могут смотреть бой. Вернётся из боя — на это же место.
-    await stopMining(character.id)
-    const now = Date.now()
-    const here = walkerAt(w!, now)
-    const fighting: Walker = { ...w!, path: [here, here], at: now, seen: now, away: false, battle: started.battleId }
-    await redis.hset(KEY.players, character.id, JSON.stringify(fighting))
-    await rememberSpot(character.id, here)
-    publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(fighting))
+    await intoBattle(character.id, w!, started.battleId)
     audit('outskirts.fight', { characterId: character.id, mob: mob.kind, bot: bot!.code, battleId: started.battleId })
     return { battleId: started.battleId, bot: { code: bot!.code, name: bot!.name, level: bot!.battleLevel } }
   },

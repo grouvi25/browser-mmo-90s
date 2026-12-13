@@ -145,6 +145,40 @@ describe('пригород', () => {
     expect(at).toEqual(spot)
   })
 
+  it('добыча: посреди работы может напасть бот — игрок в бою, добыча брошена (Дима 13.12)', async () => {
+    await testPrisma.bot.create({ data: { code: uid('bot5'), name: 'Засадный', battleLevel: 5, hpMax: 120, stats: { str: 6, agi: 6, rea: 6, acc: 6, end: 6, luck: 0, agr: 0 }, equipment: {} } })
+    const chance = c.ambushChance
+    c.ambushChance = 1
+    try {
+      const p = await player(5)
+      await OutskirtsService.join(p.user.id, 'sock-a')
+      const node: Find = { id: crypto.randomUUID(), kind: 'wood', x: field.x, y: field.y, sprite: 42 }
+      await put('nodes', node)
+      await place(p, field)
+      await giveTools(p)
+      await OutskirtsService.collect(p.user.id, node.id)
+      const planned = JSON.parse((await getRedis().get(`outskirts:mining:${p.character.id}`))!)
+      // Нападение назначено на середину добычи, а не на её начало или конец.
+      expect(planned.ambushAt).toBeGreaterThan(Date.now() + c.mineSec * 1000 * 0.2)
+      expect(planned.ambushAt).toBeLessThan(planned.until)
+      // Пока срок не пришёл, пульс ничего не делает.
+      await OutskirtsService.ping(p.character.id)
+      expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.character.id } })).status).toBe('ACTIVE')
+      await getRedis().set(`outskirts:mining:${p.character.id}`, JSON.stringify({ ...planned, ambushAt: Date.now() - 1 }))
+      await OutskirtsService.ping(p.character.id)
+      expect((await testPrisma.character.findUniqueOrThrow({ where: { id: p.character.id } })).status).toBe('IN_BATTLE')
+      expect(await getRedis().exists(`outskirts:mining:${p.character.id}`)).toBe(0)
+      expect(await getRedis().exists(`outskirts:claim:${node.id}`)).toBe(0)
+      const stands = (await OutskirtsService.state(p.character.id)).players.find(w => w.id === p.character.id)
+      expect(stands?.battle).toBeTruthy()
+      // Второй пульс второго боя не начинает.
+      await OutskirtsService.ping(p.character.id)
+      expect(await testPrisma.battle.count({ where: { participants: { some: { characterId: p.character.id } } } })).toBe(1)
+    } finally {
+      c.ambushChance = chance
+    }
+  })
+
   it('находка: только рядом, один раз, в мешок; на склад — только у ворот', async () => {
     const p = await player()
     await OutskirtsService.join(p.user.id)

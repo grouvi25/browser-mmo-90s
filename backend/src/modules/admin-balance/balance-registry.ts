@@ -766,6 +766,7 @@ export function balanceRegistry(): BalanceGroup[] {
             p('outskirts.speed', B.outskirts.speed, 'скорость ходьбы, px в секунду'),
             p('outskirts.reach', B.outskirts.reach, 'с какого расстояния поднять / ударить / напасть, px'),
             p('outskirts.awayMin', B.outskirts.awayMin, 'свернул игру: столько минут стоит на карте «отошёл»'),
+            p('outskirts.ambushChance', B.outskirts.ambushChance, 'доля добыч, на которые нападает бот (0.28 ≈ 1 из 3–4)'),
             p('outskirts.pickupsPerDay', B.outskirts.pickupsPerDay, 'находок в сутки (0 — без лимита)'),
             p('outskirts.nodes', B.outskirts.nodes, 'находок на карте разом'),
             p('outskirts.nodeRespawnMinSec', B.outskirts.nodeRespawnMinSec, 'находка вернётся не раньше, сек'),
