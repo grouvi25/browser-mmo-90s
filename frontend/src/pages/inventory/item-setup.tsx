@@ -20,11 +20,15 @@ import type { Character, ItemBonuses, ItemInstance, ItemStatKey } from '../../sh
 
 // Урон оружия очками (обращение №89): единицы к нижней и верхней границе.
 const DAMAGE_STATS: [ItemStatKey, string, string][] = [['MIN_DAMAGE', 'Мин. урон', '+4'], ['MAX_DAMAGE', 'Макс. урон', '+4']]
+// №273 (13.12): все очки «Самой вещи» на любой вещи, и на кольцах. Урон единицами,
+// меткость, крит и антикрит идут в бой с любой надетой вещи.
+const ANY_STATS: [ItemStatKey, string, string][] = [...DAMAGE_STATS, ['ACCURACY', 'Точность', '+1%'], ['CRIT', 'Крит', '+0,5%'], ['ARMOR', 'Броня', ''], ['ANTI_CRIT', 'Защита от крита', '+0,5%']]
+const BODY_STATS: [ItemStatKey, string, string][] = ANY_STATS.map(row => row[0] === 'ARMOR' ? ['ARMOR', 'Броня', '+6% или хотя бы +1'] : row)
 const OWN_STATS: Record<string, [ItemStatKey, string, string][]> = {
-  WEAPON: [...DAMAGE_STATS, ['ACCURACY', 'Точность', '+1%'], ['CRIT', 'Крит', '+0,5%'], ['ARMOR', 'Броня', '']],
-  ACCESSORY: [['ARMOR', 'Броня', '']],
-  ARMOR: [['ARMOR', 'Броня', '+6% или хотя бы +1'], ['ANTI_CRIT', 'Защита от крита', '+0,5%']],
-  SHIELD: [['ARMOR', 'Броня', '+6% или хотя бы +1'], ['ANTI_CRIT', 'Защита от крита', '+0,5%']],
+  WEAPON: ANY_STATS,
+  ACCESSORY: ANY_STATS,
+  ARMOR: BODY_STATS,
+  SHIELD: BODY_STATS,
 }
 
 type Numbers = Record<string, number>
@@ -123,11 +127,11 @@ export function ItemSetupDialog({ item, disabled, tutorial, onClose, onMessage }
 }) {
   const qc = useQueryClient()
   const t = item.template
-  // У вещей ЦУМа из «Самой вещи» только урон оружия. Старые очки в процентный
+  // У вещей ЦУМа «Сама вещь» та же, что у остальных (№273), кроме процентов урона. Старые очки в процентный
   // урон видны, пока они есть: их можно снять и переложить.
   const [own, setOwn] = useState<Numbers>(() => ({ ...(item.statAllocation ?? {}) }) as Numbers)
   const ownStats: [ItemStatKey, string, string][] = [
-    ...(item.canSetIcon ? [...(t.type === 'WEAPON' ? DAMAGE_STATS : []), ['ARMOR', 'Броня', ''] as [ItemStatKey, string, string]] : OWN_STATS[t.type] ?? []),
+    ...(OWN_STATS[t.type] ?? []),
     ...(t.type === 'WEAPON' && (item.statAllocation?.DAMAGE ?? 0) > 0 ? [['DAMAGE', 'Урон', '+4%, прежний расклад'] as [ItemStatKey, string, string]] : []),
   ]
   const perDamage = item.damagePerPoint ?? 4

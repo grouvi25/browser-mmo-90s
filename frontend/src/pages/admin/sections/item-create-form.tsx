@@ -40,17 +40,18 @@ const SLOTS: [string, string][] = [
 /** Очки улучшения: что даёт одно очко (формулы улучшений игры). */
 const STAT_INFO: Record<StatKey, { title: string; perPoint: string }> = {
   DAMAGE: { title: 'Урон', perPoint: '+4% урона оружия' },
-  ACCURACY: { title: 'Точность', perPoint: '+1% точности оружия' },
+  ACCURACY: { title: 'Точность', perPoint: '+1% точности' },
   CRIT: { title: 'Крит', perPoint: '+0,5% шанса крита' },
   ARMOR: { title: 'Броня', perPoint: '+6% брони вещи' },
   ANTI_CRIT: { title: 'Защита от крита', perPoint: '−0,5% шанса, что по вам пройдёт крит' },
   DURABILITY: { title: 'Прочность', perPoint: '' },
 }
 const STATS_FOR: Partial<Record<Kind, StatKey[]>> = {
-  WEAPON: ['DAMAGE', 'ACCURACY', 'CRIT'],
-  ARMOR: ['ARMOR', 'ANTI_CRIT'],
-  SHIELD: ['ARMOR', 'ANTI_CRIT'],
-  ACCESSORY: ['ARMOR', 'ANTI_CRIT'],
+  // №273: точность, крит, броня и защита от крита на любой вещи.
+  WEAPON: ['DAMAGE', 'ACCURACY', 'CRIT', 'ARMOR', 'ANTI_CRIT'],
+  ARMOR: ['ARMOR', 'ANTI_CRIT', 'ACCURACY', 'CRIT'],
+  SHIELD: ['ARMOR', 'ANTI_CRIT', 'ACCURACY', 'CRIT'],
+  ACCESSORY: ['ARMOR', 'ANTI_CRIT', 'ACCURACY', 'CRIT'],
 }
 
 const toNumber = (raw: string) => { const n = Number(String(raw).replace(',', '.')); return Number.isFinite(n) ? n : 0 }

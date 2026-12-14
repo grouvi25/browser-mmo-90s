@@ -28,17 +28,21 @@ export function bonusCost(bonuses: ItemBonuses): number {
   const sum = (values: Record<string, number | undefined>) => Object.values(values).reduce<number>((total, value) => total + Math.abs(value ?? 0), 0)
   return sum(bonuses.stats) + sum(bonuses.mastery) + sum(bonuses.minusMastery) + sum(bonuses.charms) + sum(bonuses.minusCharms)
 }
+/**
+ * Очки «Самой вещи», доступные на любой вещи (№273, заказчик 13.12: «статы во всех
+ * предметах должны распределяться на все, включая броню… на кольцах и так далее»).
+ * С 15.11 так было только с бронёй. Урон с одежды и колец идёт единицами
+ * (MIN/MAX_DAMAGE): у них нет своего урона, от которого считать проценты.
+ */
+export const ANY_ITEM_STATS: ItemStatKey[] = ['MIN_DAMAGE', 'MAX_DAMAGE', 'ACCURACY', 'CRIT', 'ARMOR', 'ANTI_CRIT']
 export function allowedItemStats(itemType: string): ItemStatKey[] {
-  // 15.11 (Nobody, Дима): броню можно вкладывать в любую вещь.
-  if (itemType === 'WEAPON') return ['DAMAGE', 'MIN_DAMAGE', 'MAX_DAMAGE', 'ACCURACY', 'CRIT', 'ARMOR']
-  if (itemType === 'ARMOR' || itemType === 'SHIELD') return ['ARMOR', 'ANTI_CRIT']
-  if (itemType === 'ACCESSORY') return ['ARMOR']
+  if (itemType === 'WEAPON') return ['DAMAGE', ...ANY_ITEM_STATS]
+  if (itemType === 'ARMOR' || itemType === 'SHIELD' || itemType === 'ACCESSORY') return [...ANY_ITEM_STATS]
   return []
 }
-/** Что из «Самой вещи» можно вписать в именную вещь: только урон оружия (№89). */
+/** Что из «Самой вещи» можно вписать в именную вещь: всё, кроме процентов урона (№89, №273). */
 export function namedItemStats(itemType: string): ItemStatKey[] {
-  // 15.11: в именную вещь ещё и броня — в любую.
-  return itemType === 'WEAPON' ? ['MIN_DAMAGE', 'MAX_DAMAGE', 'ARMOR'] : ['ARMOR']
+  return allowedItemStats(itemType).filter(key => key !== 'DAMAGE')
 }
 export function normalizeAllocation(value: unknown): ItemStatAllocation {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}

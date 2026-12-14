@@ -78,10 +78,18 @@ export interface GearBonuses {
   antiCounter: number
   /** Прибавка к здоровью. */
   hp: number
+  /**
+   * №273: очки «Самой вещи» не из своего гнезда. Меткость, крит и урон (единицами)
+   * с одежды и колец прибавляются к удару любой рукой; антикрит с оружия и щита
+   * уже сложен в antiCrit. Свои очки оружия и брони считаются там же, где раньше.
+   */
+  points?: { accuracy: number; crit: number; minDamage: number; maxDamage: number }
 }
 
 type TemplateLike = {
   type?: string
+  /** Очки вещи с фиксированной раскладкой. */
+  statAllocation?: unknown
   statBonuses?: unknown
   extraBonuses?: unknown
   antiDodge?: number | null
@@ -97,6 +105,8 @@ type ItemLike = {
   template: TemplateLike
   /** Effective values supplied by profile/UI calculations (e.g. armor upgrades). */
   effective?: { antiCrit?: number | null }
+  /** Очки, расставленные игроком (№273: работают с любой вещи). */
+  statAllocation?: unknown
 } | null | undefined
 
 const zeroStats = (): GearStats => ({ str: 0, end: 0, luck: 0, agi: 0, agr: 0, rea: 0, aluck: 0 })
@@ -164,8 +174,33 @@ export function healAmount(template: { healPercent?: number | null; hpBonus?: nu
   return roundHp((template.healPercent ?? 0) > 0 ? hpMax * (template.healPercent ?? 0) / 100 : template.hpBonus ?? 0)
 }
 
+/**
+ * №273: очки вещи, которые работают не в её гнезде. Цена очка та же, что у оружия
+ * и брони (applyUpgradeModifiers): меткость +1%, крит и антикрит +0,5%, урон
+ * namedItems.damagePerPoint единиц. Броня с любой вещи уже идёт по зонам
+ * (armorListFromEquipped), антикрит одежды и колец считает защита сама.
+ */
+function addItemPoints(gear: GearBonuses, item: NonNullable<ItemLike>) {
+  const own = [item.template.statAllocation, item.statAllocation]
+  const sum = (key: string) => own.reduce<number>((total, value) => {
+    const amount = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : 0
+    return total + (Number.isInteger(amount) && Number(amount) > 0 ? Number(amount) : 0)
+  }, 0)
+  const type = item.template.type
+  if ((type === 'ARMOR' || type === 'ACCESSORY') && gear.points) {
+    const perPoint = BalanceConfig.economy.namedItems.damagePerPoint
+    gear.points.accuracy += 0.01 * sum('ACCURACY')
+    gear.points.crit += 0.005 * sum('CRIT')
+    gear.points.minDamage += perPoint * sum('MIN_DAMAGE')
+    gear.points.maxDamage += perPoint * sum('MAX_DAMAGE')
+  }
+  // Если вызывающий передал effective, антикрит вещи в нём уже есть.
+  if ((type === 'WEAPON' || type === 'SHIELD') && item.effective?.antiCrit == null) gear.antiCrit += 0.005 * sum('ANTI_CRIT')
+}
+
 export function gearOf(items: ItemLike[]): GearBonuses {
-  const gear: GearBonuses = { stats: zeroStats(), minus: zeroCharms(), mastery: zeroMastery(), minusMastery: zeroMastery(), antiDodge: 0, antiLuck: 0, antiCrit: 0, antiCounter: 0, hp: 0 }
+  const gear: GearBonuses = { stats: zeroStats(), minus: zeroCharms(), mastery: zeroMastery(), minusMastery: zeroMastery(), antiDodge: 0, antiLuck: 0, antiCrit: 0, antiCounter: 0, hp: 0,
+    points: { accuracy: 0, crit: 0, minDamage: 0, maxDamage: 0 } }
   // У шаблона в процентах записано прямо, у вещи игрока — очки.
   const add = (bonuses: ItemBonuses, percentPerPoint = 1) => {
     const share = (amount = 0) => amount * percentPerPoint / 100
@@ -198,6 +233,7 @@ export function gearOf(items: ItemLike[]): GearBonuses {
       else if (value < 0) gear.minus[key] += -value
     }
     gear.hp += t.hpBonus ?? 0
+    addItemPoints(gear, item)
     add(readItemBonuses(t.extraBonuses))
     add(readItemBonuses(item.bonuses, true), BalanceConfig.economy.namedItems.percentPerPoint)
   }
