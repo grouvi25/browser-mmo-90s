@@ -96,7 +96,8 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
       budget: itemBudget(item.template, item.namedLevel, item.extraPoints),
       canSetIcon: tsum.has(item.templateId),
       // №132 (Monnarhh 16.11): за сколько вещь купит государство — видно до продажи.
-      sellPrice: item.template.isSellable ? governmentBuyPrice(item.template.priceBase) : null,
+      // №275: инструмент и лицензия — по оставшимся применениям.
+      sellPrice: item.template.isSellable ? governmentBuyPrice(item.template.priceBase, { usesLeft: item.usesLeft, usesMax: item.template.usesMax }) : null,
       percentPerPoint: named.percentPerPoint,
       damagePerPoint: named.damagePerPoint,
       fixedDamageAllocation: item.template.type === 'WEAPON' && item.template.allocationMode === 'PLAYER' ? (() => {

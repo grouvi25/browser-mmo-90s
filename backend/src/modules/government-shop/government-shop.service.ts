@@ -18,8 +18,16 @@ export type ShopItemWithTemplate = GovernmentShopItem & {
 }
 
 /** Сколько государство платит за вещь: половина базовой цены. Её же показывает склад (№132). */
-export function governmentBuyPrice(priceBase: number): number {
-  return Math.floor(priceBase * BalanceConfig.shop.sellBackMultiplier)
+/**
+ * Сколько государство платит за вещь. Инструмент или лицензия на N применений
+ * (№275, 14.12: «лицензии на 1 использование в госскупку продаются как целые
+ * за 1500 рублей») стоят пропорционально тому, сколько применений осталось.
+ */
+export function governmentBuyPrice(priceBase: number, uses?: { usesLeft: number | null; usesMax: number | null } | null): number {
+  const full = priceBase * BalanceConfig.shop.sellBackMultiplier
+  const max = uses?.usesMax ?? 0
+  if (max > 0 && uses?.usesLeft != null) return Math.floor(full * Math.min(1, Math.max(0, uses.usesLeft) / max))
+  return Math.floor(full)
 }
 
 export const GovernmentShopService = {
@@ -154,7 +162,7 @@ export const GovernmentShopService = {
         throw new AppError(ErrorCode.ITEM_NOT_SELLABLE, 'Item is no longer available to sell', 409)
       }
 
-      const sellPrice = governmentBuyPrice(item.template.priceBase)
+      const sellPrice = governmentBuyPrice(item.template.priceBase, { usesLeft: item.usesLeft, usesMax: item.template.usesMax })
 
       const char = await tx.character.findUnique({ where: { id: characterId } })
       if (!char) throw AppError.notFound('Character', characterId)
