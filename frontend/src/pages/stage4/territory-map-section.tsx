@@ -26,7 +26,8 @@ const BLOCKED: Record<ClaimBlockedReason, string> = {
   CONTESTED: 'на район уже подана заявка',
   LIMIT_REACHED: 'у бригады уже предел районов',
   NOT_ENOUGH_AUTHORITY: 'не хватает авторитета',
-  NOT_ENOUGH_MONEY: 'в общаке не хватает денег',
+  // №276: игрок не знал, сколько нужно. Взнос — claimFee из balance.config.
+  NOT_ENOUGH_MONEY: 'в общаке меньше 10 000 ₽, а взнос за заявку 10 000 ₽ (пополнить: Бригада → Общак)',
   CLAN_COOLDOWN: 'бригада подавала заявку меньше суток назад',
   ALLY_OWNED: 'район у союзной бригады',
 }
