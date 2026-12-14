@@ -328,23 +328,36 @@ export function effectiveStrength(str: number, mastery: number | undefined, rng:
   return Math.min(str, M.floorMin + Math.floor(rng() * (M.floorMax - M.floorMin + 1)))
 }
 
-export function calcRawDamage(
-  attacker: Pick<AttackerSnapshot, 'str' | 'minDamage' | 'maxDamage' | 'weaponSkillLevel' | 'flatDamageBonus' | 'outgoingDamageMultiplier'> & Partial<Pick<AttackerSnapshot, 'strMastery'>>,
-  defenderAntiSkillLevel = 0,
-  rng: () => number = Math.random,
-): number {
+type ForceAttacker = Pick<AttackerSnapshot, 'str' | 'minDamage' | 'maxDamage' | 'weaponSkillLevel' | 'flatDamageBonus' | 'outgoingDamageMultiplier'> & Partial<Pick<AttackerSnapshot, 'strMastery'>>
+
+/** Броски удара: разброс оружия и сила по мастерству. Кидаются один раз на удар. */
+function rollForce(attacker: ForceAttacker, defenderAntiSkillLevel: number, rng: () => number) {
   const weaponRoll = Math.floor(rng() * (attacker.maxDamage - attacker.minDamage + 1)) + attacker.minDamage
-
   // Владение оружием (с поправкой на антимастерство) усиливает вклад оружия.
-  const effectiveSkill = calcEffectiveWeaponSkill(attacker.weaponSkillLevel, defenderAntiSkillLevel)
-  const wskMult = calcWeaponSkillMultiplier(effectiveSkill)
+  const wskMult = calcWeaponSkillMultiplier(calcEffectiveWeaponSkill(attacker.weaponSkillLevel, defenderAntiSkillLevel))
+  return { weaponRoll, wskMult, str: effectiveStrength(attacker.str, attacker.strMastery, rng) }
+}
 
+function forceOf(attacker: ForceAttacker, roll: ReturnType<typeof rollForce>, str: number, multiplier: number): number {
   // Книга: База = 1,5 × сила + сила оружия.
-  const str = effectiveStrength(attacker.str, attacker.strMastery, rng)
-  const raw = (weaponRoll * wskMult + str * B.strike.strCoeff + attacker.flatDamageBonus) * (attacker.outgoingDamageMultiplier ?? 1)
+  const raw = (roll.weaponRoll * roll.wskMult + str * B.strike.strCoeff + attacker.flatDamageBonus) * multiplier
   // «Ровная пуха» (Дима 15.11): удар не слабее мин. урона оружия, даже при минус
   // кулачке и минус оружейке у бьющего. Броня и защита цели режут его потом, как обычно.
   return Math.max(attacker.minDamage, raw)
+}
+
+/**
+ * Сила крита и удачного (Дима 14–15.12): «резать не нужно ничего, пусть будут
+ * удары те, которые по статам» — сила целиком, без среза по кулачке.
+ * Прибавки к урону (мастерство оружия, бар, свиток) остаются как у обычного удара.
+ */
+function forceFullStrength(attacker: ForceAttacker, roll: ReturnType<typeof rollForce>): number {
+  return forceOf(attacker, roll, attacker.str, attacker.outgoingDamageMultiplier ?? 1)
+}
+
+export function calcRawDamage(attacker: ForceAttacker, defenderAntiSkillLevel = 0, rng: () => number = Math.random): number {
+  const roll = rollForce(attacker, defenderAntiSkillLevel, rng)
+  return forceOf(attacker, roll, roll.str, attacker.outgoingDamageMultiplier ?? 1)
 }
 
 // ---------------------------------------------------------------
@@ -504,7 +517,8 @@ export function resolveZonalAttack(
   lucky = forcedLucky || rng() < calcLuckyPierceChance(attacker, defender)
 
   // Incoming force is rolled once and also defines bounded counterattack damage.
-  const incomingForce = calcRawDamage(attacker, defender.antiSkillLevel, rng)
+  const roll = rollForce(attacker, defender.antiSkillLevel, rng)
+  const incomingForce = forceOf(attacker, roll, roll.str, attacker.outgoingDamageMultiplier ?? 1)
 
   // 3. Блок зоны: одиночный блок гасит обычный удар, но удачный его пробивает.
   //    Двойной блок на одной зоне держит и удачный — за это платят вторым
@@ -555,8 +569,8 @@ export function resolveZonalAttack(
     ? clamp(BalanceConfig.crit.multiplierBase + attacker.critDamageBonus, BalanceConfig.crit.multiplierMin, BalanceConfig.crit.multiplierMax)
     : 1
 
-  // 5. Сырой урон
-  rawDamage = incomingForce * critMult
+  // 5. Сырой урон. Крит и удачный (Дима 14–15.12): сила целиком, не режется по кулачке.
+  rawDamage = (crit || lucky ? forceFullStrength(attacker, roll) : incomingForce) * critMult
   if (crit) log.push('КРИТ!')
 
   const armorFlat = calcArmorFlat(zoneArmor, defender.end)
