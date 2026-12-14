@@ -24,16 +24,23 @@ describe('Бот под силу игрока', () => {
     expect(scaleBot(bot)).toBe(bot)
   })
 
-  it('растягивает статы, урон, броню по зонам и HP; рейтинг растёт в k раз', () => {
-    const scaled = scaleBot(bot, 3)
-    expect(scaled.hpMax).toBe(180)
-    expect(scaled.stats).toMatchObject({ str: 15, agi: 12, end: 18, armor: 12 })
-    expect(scaled.equipment).toMatchObject({ weapon: { minDamage: 9, maxDamage: 24, maxRange: 1 }, armor: { HEAD: 6, CHEST: 15 }, mainWeapon: 'Труба' })
+  it('атака (статы, урон) ×k, защита (HP, броня, выносливость) ×√k: не танк (№282)', () => {
+    const scaled = scaleBot(bot, 4)
+    // Атака ×4.
+    expect(scaled.stats).toMatchObject({ str: 20, agi: 16, rea: 12, luck: 8, agr: 4 })
+    expect(scaled.equipment).toMatchObject({ weapon: { minDamage: 12, maxDamage: 32, maxRange: 1 }, mainWeapon: 'Труба' })
+    // Защита ×2.
+    expect(scaled.hpMax).toBe(120)
+    expect(scaled.stats).toMatchObject({ end: 12, armor: 8 })
+    expect(scaled.equipment).toMatchObject({ armor: { HEAD: 4, CHEST: 10 } })
+    // Рейтинг растёт, но меньше чем в k раз: часть его — защита.
     const before = calcBotRating(bot.stats, bot.equipment)
     const after = calcBotRating(scaled.stats as Record<string, unknown>, scaled.equipment as Record<string, unknown>)
-    expect(after).toBeCloseTo(before * 3, 0)
+    expect(after).toBeGreaterThan(before * 2)
+    expect(after).toBeLessThan(before * 4)
     // Шаблон не тронут.
     expect(bot.stats.str).toBe(5)
+    expect(bot.hpMax).toBe(60)
     expect(bot.equipment.weapon.maxDamage).toBe(8)
   })
 })
