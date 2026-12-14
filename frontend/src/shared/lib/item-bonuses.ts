@@ -73,6 +73,9 @@ export function itemHoverText(item: ItemInstance, action?: string): string {
   const t = item.template
   const eff = item.effective
   const lines = [action ? `${t.name} — ${action}` : t.name, `Прочность: ${item.durabilityCurrent}/${item.durabilityMax}`]
+  // №274 (Monnarhh 14.12): у инструмента и лицензии видно, сколько применений осталось (Склад, Торгаш, рынок).
+  const usesMax = (t as { usesMax?: number | null }).usesMax
+  if (usesMax && usesMax > 0) lines.push(`Применений: ${Math.max(0, (item as ItemInstance & { usesLeft?: number | null }).usesLeft ?? 0)}/${usesMax}`)
   if (t.minDamage != null) lines.push(`Урон: ${itemDamageRange(eff?.minDamage ?? t.minDamage, eff?.maxDamage ?? t.maxDamage ?? t.minDamage)}`)
   if (t.armor || eff?.armor) lines.push(`Броня: +${formatArmor(eff?.armor ?? t.armor ?? 0)}`)
   if (t.hpBonus) lines.push(`Здоровье: +${t.hpBonus}`)

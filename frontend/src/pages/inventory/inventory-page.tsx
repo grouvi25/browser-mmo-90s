@@ -102,6 +102,14 @@ interface Cell { slot: string | null; box: Rect; sockets: Rect[] }
  *  работают — вставки камней в игре нет.
  */
 /** Прибавка от очков, улучшений и камней к базовой характеристике. */
+/** «осталось/всего» применений у инструмента или лицензии; у прочих вещей — null. */
+function usesOf(item: ItemInstance): string | null {
+  const left = (item as ItemInstance & { usesLeft?: number | null }).usesLeft
+  const max = (item.template as { usesMax?: number | null }).usesMax
+  if (!max || max <= 0) return null
+  return `${Math.max(0, left ?? 0)}/${max}`
+}
+
 function Gain({ value }: { value: number }) {
   return value > 0 ? <span className="inv-card__gain"> (+{value.toLocaleString('ru-RU', { maximumFractionDigits: 3 })})</span> : null
 }
@@ -374,6 +382,8 @@ export function InventoryPage() {
                       <div className="inv-card__body">
                         <dl>
                           <div><dt>Прочность</dt><dd>{item.durabilityCurrent}/{item.durabilityMax}</dd></div>
+                          {/* №274 (Monnarhh 14.12): у инструментов и лицензий видно, сколько применений осталось. */}
+                          {usesOf(item) && <div><dt>Применений</dt><dd>{usesOf(item)}</dd></div>}
                           {/* №132 (Monnarhh 16.11): откуда вещь и за сколько её купит государство. */}
                           {item.sourceType && SOURCE[item.sourceType] && <div><dt>Откуда</dt><dd>{SOURCE[item.sourceType]}</dd></div>}
                           {item.sellPrice != null && <div><dt>Продажа государству</dt><dd>{item.sellPrice.toLocaleString('ru-RU')} ₽</dd></div>}
