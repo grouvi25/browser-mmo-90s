@@ -294,8 +294,8 @@ describe('пригород', () => {
     // Вышел бот, что ближе всего по уровню: свой или из сида стенда.
     const template = await testPrisma.bot.findUniqueOrThrow({ where: { id: bot.botId! } })
     expect(bot.botScale).toBeGreaterThan(1)
-    // Шаблон в базе не тронут, в бою HP растянуто.
-    expect(bot.hpMax).toBe(Math.round(template.hpMax * bot.botScale!))
+    // Шаблон в базе не тронут, в бою HP растёт на √k, не на k (№282: иначе танк).
+    expect(bot.hpMax).toBe(Math.round(template.hpMax * Math.sqrt(bot.botScale!)))
   })
 
   it('на добытчика нападает бот (задача 202): находка в мешке, игрок в бою и не на карте; без нападения — добыча как обычно', async () => {
