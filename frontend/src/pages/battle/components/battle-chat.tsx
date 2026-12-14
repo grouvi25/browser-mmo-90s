@@ -14,6 +14,7 @@ import { levelTone } from '../../../shared/lib/chat-format'
 import { clansApi } from '../../../shared/api/clans.api'
 import { useOnline } from '../../../shared/lib/use-chat'
 import { useEther } from '../../../shared/lib/use-ether'
+import { OnlineBusy } from '../../../widgets/city-feed/online-busy'
 import { BlockListButton, EtherComposer, EtherLine, OnlineRefresh, PrivateArrow, mentionPlayer, useComposer } from '../../../widgets/chat/ether'
 
 /** Высота сцены боя. Постоянная: и со свёрнутым чатом, и с развёрнутым.
@@ -60,7 +61,9 @@ export function BattleChat() {
                 <li key={player.characterId}>
                   <span>{player.characterId !== ether.me?.id && <PrivateArrow nick={player.nickname} />}{player.clan?.iconVersion ? <img className="clan-icon" src={clansApi.iconUrl(player.clan.id, player.clan.iconVersion)} alt="" width={14} height={14} /> : null} {player.characterId === ether.me?.id
                     ? player.nickname
-                    : <button type="button" className="online-list__nick" title="Обратиться к игроку в чате" onClick={() => mentionPlayer(player.nickname)}>{player.nickname}</button>}</span>
+                    : <button type="button" className="online-list__nick" title="Обратиться к игроку в чате" onClick={() => mentionPlayer(player.nickname)}>{player.nickname}</button>}
+                    {/* №220 (Amadeus): и в бою видно, кто дерётся или на смене, как в городе. */}
+                    {' '}<OnlineBusy busy={player.busy} battleId={player.battleId} /></span>
                   <b className={`online-lvl online-lvl--${levelTone(player.level)}`}>{player.level}</b>
                 </li>
               ))}
