@@ -6,7 +6,7 @@ import { prisma } from '../../shared/db/prisma'
 import { PROFESSION_NAMES } from '../professions/professions'
 import { DOG_BREEDS } from '../city/dogs'
 
-const REASON: Partial<Record<CurrencyLogReason, string>> = {
+export const REASON: Partial<Record<CurrencyLogReason, string>> = {
   HOSPITAL: 'Травмпункт больницы',
   REANIMATION: 'Реанимация',
   UNDERGROUND_SHOP: 'Подпольная лавка',
@@ -49,6 +49,8 @@ const REASON: Partial<Record<CurrencyLogReason, string>> = {
   HELPER_RENT: 'Аренда помощника',
   LEVEL_BONUS: 'Премия за уровень',
   TUTORIAL: 'Награда за обучение',
+  DAILY_TICKET: 'Билетик дня',
+  DUMP_STREAK: 'Свалка: награда за серию',
 }
 
 /** Одна причина покрывает разные покупки: по типу записи подпись своя (Metallica 16.11). */
