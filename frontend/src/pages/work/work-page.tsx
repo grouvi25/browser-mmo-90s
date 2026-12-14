@@ -42,11 +42,17 @@ function Progress({level,exp}:{level:number;exp:number}){
 const hm=(minutes:number)=>{const safe=Math.max(0,Math.round(minutes)),h=Math.floor(safe/60),m=safe%60;return h&&m?`${h} ч ${m} мин`:h?`${h} ч`:`${m} мин`}
 /** Госцех с окладом (№103, №105): и смена за деньги, и изделие себе. */
 const salaried=(object:ProductionObjectView)=>(object.offeredSalary??object.baseSalary)>0
-function lockReason(object:ProductionObjectView,busy:boolean,limit:boolean,rest:number,minutesLeft:number,hp?:{need:number;have:number}|null){
+/**
+ * forCraft: причина для изделия себе в госцехе. Инструмент там у каждого рецепта свой
+ * и проверяется в самом рецепте (recipe.reason). Инструмент «основного» рецепта цеха
+ * здесь не в счёт: №272, без раскройного ножа для кожи нельзя было сделать стекло,
+ * хотя стекольный набор у игрока был.
+ */
+function lockReason(object:ProductionObjectView,busy:boolean,limit:boolean,rest:number,minutesLeft:number,hp?:{need:number;have:number}|null,forCraft=false){
   if(object.forSaleUsd&&!object.craft)return `Продаётся за ${object.forSaleUsd.toLocaleString('ru')} $`
   if(!object.profession.learned)return `Профессия «${object.profession.name}» не изучена — её покупают в Училище`
   // Замок и инструмент называем вместе: иначе игрок покупает инструмент и только потом узнаёт про уровень.
-  const tool=object.toolAvailable?'':object.requiredToolName?`Нужен инструмент: ${object.requiredToolName}`:`Нужен инструмент ${object.equipment?.requiredToolTier??1} уровня`
+  const tool=forCraft||object.toolAvailable?'':object.requiredToolName?`Нужен инструмент: ${object.requiredToolName}`:`Нужен инструмент ${object.equipment?.requiredToolTier??1} уровня`
   if(object.locked){const gate=object.admission?`Нужен ${object.admission.requiredLevel} уровень профессии «${object.admission.professionName}»`:`Нужен ${object.requiredProfessionLevel} уровень профессии`;return tool?`${gate}. ${tool}`:gate}
   if(tool)return tool
   if(limit)return 'Лимит смен на сегодня исчерпан'
