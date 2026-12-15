@@ -135,7 +135,7 @@ async function ambushMiner(userId: string, character: { id: string; battleLevel:
   let started: Awaited<ReturnType<typeof BattleService.startPve>>
   try {
     bot = await pickBot(character, kind.stronger)
-    started = await BattleService.startPve(userId, bot.code, { botScale: bot.scale })
+    started = await BattleService.startPve(userId, bot.code, { botScale: bot.scale, outskirts: true })
   } catch {
     return null
   }
@@ -658,7 +658,7 @@ export const OutskirtsService = {
     if (!await redis.hdel(KEY.mobs, mobId)) refuse('Этого уже побили')
     let started: Awaited<ReturnType<typeof BattleService.startPve>>
     try {
-      started = await BattleService.startPve(userId, bot.code, { botScale: bot.scale })
+      started = await BattleService.startPve(userId, bot.code, { botScale: bot.scale, outskirts: true })
     } catch (error) {
       await redis.hset(KEY.mobs, mobId, raw!)
       throw error

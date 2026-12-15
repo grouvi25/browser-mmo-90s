@@ -771,6 +771,7 @@ export function balanceRegistry(): BalanceGroup[] {
             p('outskirts.nodeRespawnMinSec', B.outskirts.nodeRespawnMinSec, 'находка вернётся не раньше, сек'),
             p('outskirts.nodeRespawnMaxSec', B.outskirts.nodeRespawnMaxSec, 'находка вернётся не позже, сек'),
             p('outskirts.bots', B.outskirts.bots, 'ботов на карте разом'),
+            p('outskirts.ambushChance', B.outskirts.ambushChance, 'шанс, что на добытчика нападёт бот (0,05 = 5%)'),
             p('outskirts.botRespawnMinSec', B.outskirts.botRespawnMinSec, 'бот вернётся не раньше, сек'),
             p('outskirts.botRespawnMaxSec', B.outskirts.botRespawnMaxSec, 'бот вернётся не позже, сек'),
             p('outskirts.attackMaxLevelGap', B.outskirts.attackMaxLevelGap, 'на сколько уровней младше себя можно напасть'),

@@ -230,6 +230,8 @@ export interface LiveBattleState {
   obstacles?: GridPosition[]
   /** Дуэль из засады (обращение №196): итог — реанимация проигравшему, победитель без травм. */
   ambush?: AmbushInfo
+  /** Бой с ботом пригорода (Дима 15.12): опыт не режется «антифармом» и не трогает его счётчик. */
+  outskirts?: boolean
 }
 
 export interface AmbushInfo {
@@ -943,8 +945,11 @@ export const BattleService = {
   // -------------------------------------------------------
   // Start PvE
   // -------------------------------------------------------
-  /** opts.botScale: во сколько раз бот сильнее шаблона (пригород, задача 203). */
-  async startPve(userId: string, botCode: string, opts: { botScale?: number } = {}) {
+  /**
+   * opts.botScale: во сколько раз бот сильнее шаблона (пригород, задача 203).
+   * opts.outskirts: бот пригорода — опыт за него без суточного снижения (Дима 15.12).
+   */
+  async startPve(userId: string, botCode: string, opts: { botScale?: number; outskirts?: boolean } = {}) {
     const char = await CharactersRepository.findByUserId(userId)
     if (!char) throw new AppError(ErrorCode.CHARACTER_NOT_FOUND, 'Персонаж не найден', 404)
     assertIntoxicationAllowsBattle(char)
@@ -1009,6 +1014,7 @@ export const BattleService = {
         roundDeadline: Date.now() + TURN_TIMEOUT_MS,
         distance: 6,
         grid: BATTLE_GRID,
+        ...(opts.outskirts ? { outskirts: true } : {}),
         participants: [
           {
             participantId: playerPart.id,
@@ -2344,12 +2350,15 @@ export const BattleService = {
       })
     }
 
-    // Anti-farm coefficient (ТЗ раздел 27.3)
-    const dailyKills = await AntiFarmRedis.getPveKills(char.id)
-    const antiFarmCoeff = AntiFarmRedis.calcPveAntiFarmCoeff(dailyKills)
+    // Anti-farm coefficient (ТЗ раздел 27.3). Дима 15.12: «опыт ботов лесных не
+    // привязан к уличным, лесных ботов можно бить постоянно» — бой в пригороде
+    // опыт не режет и в суточный счётчик уличных ботов не идёт.
+    const forest = !!state.outskirts
+    const dailyKills = forest ? 0 : await AntiFarmRedis.getPveKills(char.id)
+    const antiFarmCoeff = forest ? 1 : AntiFarmRedis.calcPveAntiFarmCoeff(dailyKills)
 
     // Increment kill counter if won
-    if (playerWon) {
+    if (playerWon && !forest) {
       await AntiFarmRedis.incrementPveKills(char.id)
     }
 
