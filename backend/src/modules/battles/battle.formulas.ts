@@ -53,6 +53,11 @@ export interface DefenderSnapshot {
   /** Оберег крита за вычетом минус-оберега бьющего, со знаком. */
   critCharmEdge?: number
   incomingDamageMultiplier?: number
+  /**
+   * Перевод удара в HP цели, не защита: удар бота по игроку режется 0,35 (27.11).
+   * Ответка считается от урона до этого перевода (№283, Дима 15.12).
+   */
+  hpDamageScale?: number
   /** Травма v8 (лёгкая −5%, средняя −10%) режет шанс уворота. */
   injuryDodgeMultiplier?: number
   // Базовый урон защитника (для ответки)
@@ -555,14 +560,21 @@ export function resolveZonalAttack(
   if (crit) log.push('КРИТ!')
 
   const armorFlat = calcArmorFlat(zoneArmor, defender.end)
-  finalDamage = attackDamageHp(rawDamage, armorFlat, calcSpread(rng),
-    defender.incomingDamageMultiplier ?? 1, B.damage.minFinalDamage)
+  const spread = calcSpread(rng)
+  const defense = defender.incomingDamageMultiplier ?? 1
+  finalDamage = attackDamageHp(rawDamage, armorFlat, spread, defense * (defender.hpDamageScale ?? 1), B.damage.minFinalDamage)
   // №199: игрок не видел, почему крит по «голой» зоне слабый или ушёл в ноль.
   // Броня — это броня зоны плюс половина выносливости цели; журнал её показывает.
   log.push(`Удар в ${zoneName}: ${finalDamage} (броня ${Math.round(armorFlat)})`)
   // Дима 09.12: попал — защитник может ответить, как и на блок.
-  if (B.counter.onHit && counterDamage === 0) {
-    const counter = calcCounterAttack(defender, attacker, incomingForce, rng)
+  // №283 (Monnarhh, Дима 15.12): при попадании и пробитии ответка от того, что
+  // удар фактически нанёс после брони и защиты; ушёл в ноль — ответа нет.
+  // Блок по-прежнему отвечает от полной силы удара.
+  const landed = defender.hpDamageScale && defender.hpDamageScale !== 1
+    ? attackDamageHp(rawDamage, armorFlat, spread, defense, B.damage.minFinalDamage)
+    : finalDamage
+  if (B.counter.onHit && counterDamage === 0 && landed > 0) {
+    const counter = calcCounterAttack(defender, attacker, landed, rng)
     if (counter.triggered) {
       counterDamage = counter.damage
       log[log.length - 1] += ` + ответка ${counterDamage}`

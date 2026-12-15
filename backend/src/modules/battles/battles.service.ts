@@ -2003,7 +2003,8 @@ export const BattleService = {
     // 27.11: «резку 0,35» сняли ради боёв между игроками. Боты под неё
     // настроены: их удар по игроку режется по-старому, а HP ботов подняты
     // в сиде, и бой с ботом идёт как раньше.
-    const playerDefSnap = { ...playerDefSnapFull, incomingDamageMultiplier: (playerDefSnapFull.incomingDamageMultiplier ?? 1) * BalanceConfig.pve.botDamageToHp }
+    // Перевод в HP отдельным полем: ответка игрока (№283) считается от урона до него.
+    const playerDefSnap = { ...playerDefSnapFull, hpDamageScale: BalanceConfig.pve.botDamageToHp }
 
     // Бот выбирает свою стойку и зоны
     const botTurn = botChooseTurn()
