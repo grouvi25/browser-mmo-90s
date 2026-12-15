@@ -522,6 +522,8 @@ export async function buildAttackerSnapshotAsync(
     // Травма v8 режет итоговый множитель: −5% лёгкая, −10% средняя.
     outgoingDamageMultiplier: (1 + intox.outgoingDamage + (buffActive ? char.barBuffDamage : 0) + buffs.damage
       + Math.min(MASTERY_DAMAGE_CAP, masteryBalance(gear, opponentGear, !t ? 'fist' : 'weapon'))) * injuryEffects(char, now).damage,
+    // Та же прибавка мастерства отдельно: синий и красный удар бьют без неё (Дима 15.12).
+    damageMastery: Math.min(MASTERY_DAMAGE_CAP, masteryBalance(gear, opponentGear, !t ? 'fist' : 'weapon')) * injuryEffects(char, now).damage,
     // №95 (Nobody 12.11): из стрелкового антиметкость цели сверх своей меткости
     // мешает попасть; перевес 250% антиметкости — не попасть вовсе.
     rangedAccEdge: (t?.maxRange ?? 1) > 1 ? (gear.mastery.accuracy ?? 0) - (opponentGear.minusMastery.accuracy ?? 0) : undefined,

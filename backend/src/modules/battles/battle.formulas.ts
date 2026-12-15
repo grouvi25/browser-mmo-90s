@@ -32,6 +32,11 @@ export interface AttackerSnapshot {
   rangedAccEdge?: number
   /** Мастерство, от которого зависит сила (доли, 2.5 = 250%). Нет — сила целиком (боты). */
   strMastery?: number
+  /**
+   * Прибавка мастерства кулачного боя или исп. оружия внутри outgoingDamageMultiplier.
+   * Крит и удачный (Дима 15.12) бьют без неё: «кулачка и владейка не используется у критов».
+   */
+  damageMastery?: number
 }
 
 export interface DefenderSnapshot {
@@ -328,7 +333,7 @@ export function effectiveStrength(str: number, mastery: number | undefined, rng:
   return Math.min(str, M.floorMin + Math.floor(rng() * (M.floorMax - M.floorMin + 1)))
 }
 
-type ForceAttacker = Pick<AttackerSnapshot, 'str' | 'minDamage' | 'maxDamage' | 'weaponSkillLevel' | 'flatDamageBonus' | 'outgoingDamageMultiplier'> & Partial<Pick<AttackerSnapshot, 'strMastery'>>
+type ForceAttacker = Pick<AttackerSnapshot, 'str' | 'minDamage' | 'maxDamage' | 'weaponSkillLevel' | 'flatDamageBonus' | 'outgoingDamageMultiplier'> & Partial<Pick<AttackerSnapshot, 'strMastery' | 'damageMastery'>>
 
 /** Броски удара: разброс оружия и сила по мастерству. Кидаются один раз на удар. */
 function rollForce(attacker: ForceAttacker, defenderAntiSkillLevel: number, rng: () => number) {
@@ -347,12 +352,14 @@ function forceOf(attacker: ForceAttacker, roll: ReturnType<typeof rollForce>, st
 }
 
 /**
- * Сила крита и удачного (Дима 14–15.12): «резать не нужно ничего, пусть будут
- * удары те, которые по статам» — сила целиком, без среза по кулачке.
- * Прибавки к урону (мастерство оружия, бар, свиток) остаются как у обычного удара.
+ * Синий и красный удар (Дима 15.12): «идёт всегда от максимального урона на оружии
+ * или силе… кулачка и владейка не используется у критов. Это 100%», «резать не
+ * нужно ничего». Оружие — по максимуму, сила целиком (без среза по кулачке),
+ * прибавка мастерства кулачного боя и исп. оружия не считается. Бар, свиток,
+ * травма и навык оружия остаются как у обычного удара.
  */
-function forceFullStrength(attacker: ForceAttacker, roll: ReturnType<typeof rollForce>): number {
-  return forceOf(attacker, roll, attacker.str, attacker.outgoingDamageMultiplier ?? 1)
+function forceCrit(attacker: ForceAttacker, roll: ReturnType<typeof rollForce>): number {
+  return forceOf(attacker, { ...roll, weaponRoll: attacker.maxDamage }, attacker.str, (attacker.outgoingDamageMultiplier ?? 1) - (attacker.damageMastery ?? 0))
 }
 
 export function calcRawDamage(attacker: ForceAttacker, defenderAntiSkillLevel = 0, rng: () => number = Math.random): number {
@@ -569,8 +576,8 @@ export function resolveZonalAttack(
     ? clamp(BalanceConfig.crit.multiplierBase + attacker.critDamageBonus, BalanceConfig.crit.multiplierMin, BalanceConfig.crit.multiplierMax)
     : 1
 
-  // 5. Сырой урон. Крит и удачный (Дима 14–15.12): сила целиком, не режется по кулачке.
-  rawDamage = (crit || lucky ? forceFullStrength(attacker, roll) : incomingForce) * critMult
+  // 5. Сырой урон. Синий и красный (Дима 15.12): оружие по максимуму, сила целиком, без мастерства.
+  rawDamage = (crit || lucky ? forceCrit(attacker, roll) : incomingForce) * critMult
   if (crit) log.push('КРИТ!')
 
   const armorFlat = calcArmorFlat(zoneArmor, defender.end)
