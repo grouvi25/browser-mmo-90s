@@ -353,13 +353,15 @@ function forceOf(attacker: ForceAttacker, roll: ReturnType<typeof rollForce>, st
 
 /**
  * Синий и красный удар (Дима 15.12): «идёт всегда от максимального урона на оружии
- * или силе… кулачка и владейка не используется у критов. Это 100%», «резать не
- * нужно ничего». Оружие — по максимуму, сила целиком (без среза по кулачке),
- * прибавка мастерства кулачного боя и исп. оружия не считается. Бар, свиток,
- * травма и навык оружия остаются как у обычного удара.
+ * или силе… кулачка и владейка не используется у критов», «резать не нужно ничего».
+ * Оружие по максимуму, сила целиком, мастерство не нужно. Дима 16.12: «крит идёт
+ * 100 × 1,5… серый удар 730, а крит 850, должен под 1к» — поэтому основа не ниже
+ * того же удара серым: у бойца с мастерством оружия серый сильнее голых статов, и
+ * без этого синий выходил слабее серого, а красный меньше чем в полтора раза.
  */
-function forceCrit(attacker: ForceAttacker, roll: ReturnType<typeof rollForce>): number {
-  return forceOf(attacker, { ...roll, weaponRoll: attacker.maxDamage }, attacker.str, (attacker.outgoingDamageMultiplier ?? 1) - (attacker.damageMastery ?? 0))
+function forceCrit(attacker: ForceAttacker, roll: ReturnType<typeof rollForce>, grey: number): number {
+  const byStats = forceOf(attacker, { ...roll, weaponRoll: attacker.maxDamage }, attacker.str, (attacker.outgoingDamageMultiplier ?? 1) - (attacker.damageMastery ?? 0))
+  return Math.max(byStats, grey)
 }
 
 export function calcRawDamage(attacker: ForceAttacker, defenderAntiSkillLevel = 0, rng: () => number = Math.random): number {
@@ -576,8 +578,8 @@ export function resolveZonalAttack(
     ? clamp(BalanceConfig.crit.multiplierBase + attacker.critDamageBonus, BalanceConfig.crit.multiplierMin, BalanceConfig.crit.multiplierMax)
     : 1
 
-  // 5. Сырой урон. Синий и красный (Дима 15.12): оружие по максимуму, сила целиком, без мастерства.
-  rawDamage = (crit || lucky ? forceCrit(attacker, roll) : incomingForce) * critMult
+  // 5. Сырой урон. Синий и красный (Дима 15.12): оружие по максимуму, сила целиком, не слабее серого.
+  rawDamage = (crit || lucky ? forceCrit(attacker, roll, incomingForce) : incomingForce) * critMult
   if (crit) log.push('КРИТ!')
 
   const armorFlat = calcArmorFlat(zoneArmor, defender.end)

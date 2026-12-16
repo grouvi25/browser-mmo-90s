@@ -692,9 +692,17 @@ async function applyZonalArmorWear(
 // ---------------------------------------------------------------
 // Bot snapshot builders (simplified)
 // ---------------------------------------------------------------
-function buildBotAttackerSnapshot(botStats: Record<string, number>, botEquip: Record<string, unknown>): AttackerSnapshot {
+/**
+ * Бот оберегов и мастерств не носит, но минусы игрока против него работают, как
+ * против голого игрока (№284): минус-оберег уворота сбивает попадание, антиметкость
+ * сбивает выстрел (250% — стрелок не попадает). До 16.12 бот их не замечал.
+ */
+export function buildBotAttackerSnapshot(botStats: Record<string, number>, botEquip: Record<string, unknown>, opponentGear: GearBonuses = EMPTY_GEAR): AttackerSnapshot {
   const w = botEquip.weapon as Record<string, number> | undefined
   return {
+    dodgeCharmEdge: -opponentGear.minus.antiDodge,
+    counterCharmEdge: -opponentGear.minus.antiCounter,
+    rangedAccEdge: (w?.maxRange ?? 1) > 1 ? -opponentGear.minusMastery.accuracy : undefined,
     str: botStats.str ?? 3, acc: botStats.acc ?? 3, agi: botStats.agi ?? 3,
     rea: botStats.rea ?? 2, luck: botStats.luck ?? 1, agr: botStats.agr ?? 1, end: botStats.end ?? 3,
     weaponSkillLevel: 1,
@@ -708,8 +716,11 @@ function buildBotAttackerSnapshot(botStats: Record<string, number>, botEquip: Re
   }
 }
 
-function buildBotDefenderSnapshot(botStats: Record<string, number>, level = 1): DefenderSnapshot {
+/** opponentGear — надетое на бьющем: его минус-обереги крита и удачи открывают уворот бота (№284). */
+export function buildBotDefenderSnapshot(botStats: Record<string, number>, level = 1, opponentGear: GearBonuses = EMPTY_GEAR): DefenderSnapshot {
   return {
+    critCharmEdge: -opponentGear.minus.antiCrit,
+    luckCharmEdge: (botStats.antiLuck ?? 0) - opponentGear.minus.antiLuck,
     agi: botStats.agi ?? 2, rea: botStats.rea ?? 2, end: botStats.end ?? 2, agr: botStats.agr ?? 1, level,
     luck: botStats.luck ?? 1,
     armor: botStats.armor ?? 2,
@@ -2005,8 +2016,8 @@ export const BattleService = {
     leftAttackerSnap.equipmentWeight = totalEquipmentWeight
     rightAttackerSnap.equipmentWeight = totalEquipmentWeight
     const attackerSnap = leftAttackerSnap
-    const defenderSnap = buildBotDefenderSnapshot(botStats, bot.battleLevel)   // бот как защитник
-    const botAttackSnap = buildBotAttackerSnapshot(botStats, botEquip)
+    const defenderSnap = buildBotDefenderSnapshot(botStats, bot.battleLevel, playerGear)   // бот как защитник
+    const botAttackSnap = buildBotAttackerSnapshot(botStats, botEquip, playerGear)
     const playerDefSnapFull = buildDefenderSnapshot(char, equippedArmor, playerGear)
     // 27.11: «резку 0,35» сняли ради боёв между игроками. Боты под неё
     // настроены: их удар по игроку режется по-старому, а HP ботов подняты
@@ -2083,7 +2094,8 @@ export const BattleService = {
       const body = kind === 'helper' ? playerPart.helper : playerPart.dog
       if (!body?.summoned || !body.alive || !body.position) return
       const res = executeStrikes({
-        attackerSnap: botAttackSnap,
+        // По помощнику и собаке бот бьёт сам по себе: вещи хозяина их не прикрывают.
+        attackerSnap: buildBotAttackerSnapshot(botStats, botEquip),
         defenderSnap: buildBotDefenderSnapshot({ ...companionDefenceStats(playerPart as unknown as CompanionOwner, kind), armor: 1 }),
         zoneArmorFor: () => 1,
         attackZones: botShots(botTurn.attackZones, gridDistance(botPart.position, body.position)),
@@ -2636,6 +2648,7 @@ export const BattleService = {
       const skillLeft = await WeaponSkillsRepository.findOrCreate(ctx.char.id, wtLeft)
       const skillRight = await WeaponSkillsRepository.findOrCreate(ctx.char.id, wtRight)
       const antiLeft = await WeaponSkillsRepository.findOrCreate(targetCtx.char.id, wtLeft)
+      const antiRight = await WeaponSkillsRepository.findOrCreate(targetCtx.char.id, wtRight)
       const actorGear = gearOf([ctx.weaponLeft, ctx.weaponRight, ...ctx.armor])
       const targetGear = gearOf([targetCtx.weaponLeft, targetCtx.weaponRight, ...targetCtx.armor])
       const [atkLeft, atkRight] = await Promise.all([
@@ -2650,7 +2663,8 @@ export const BattleService = {
         attackerSnaps: { LEFT_HAND: atkLeft, RIGHT_HAND: atkRight },
         weaponIds: { LEFT_HAND: ctx.weaponLeft?.id ?? null, RIGHT_HAND: ctx.weaponRight?.id ?? null },
         defenderSnap: defSnap,
-        defenderSnaps: { LEFT_HAND: defSnap, RIGHT_HAND: defSnap },
+        // Антимастерство цели — против оружия той руки, которая бьёт (как в дуэли).
+        defenderSnaps: { LEFT_HAND: defSnap, RIGHT_HAND: { ...defSnap, antiSkillLevel: antiRight.antiSkillLevel } },
         zoneArmorFor: woundedArmor(target, z => armorOfZone(defArmorList, z)),
         attackZones: ctx.turn.attackZones,
         attackHands: ctx.turn.attackHands,
