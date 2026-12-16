@@ -26,7 +26,7 @@ export const RESOURCES = [
   ['res_prem_concentrate', 'Травяной концентрат', 'COMPONENT', 3, 420, 0.2, false, false],
   ['res_prem_parts', 'Точные детали', 'COMPONENT', 3, 270, 0.2, false, false],
   ['res_greens', 'Зелень', 'PRIMARY', 1, 20, 0.1, false, false],
-  ['res_vegetables', 'Картошка', 'PRIMARY', 1, 29, 0.4, false, false],
+  ['res_vegetables', 'Картошка', 'PRIMARY', 1, 28, 0.4, false, false],
   ['res_hops', 'Хмель', 'PRIMARY', 1, 55, 0.1, false, false],
   ['res_seeds', 'Семечки', 'PRIMARY', 1, 100, 0.1, false, false],
   ['res_tobacco', 'Табак', 'PRIMARY', 1, 190, 0.1, false, false],
