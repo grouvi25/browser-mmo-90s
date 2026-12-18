@@ -95,9 +95,11 @@ export function describeTurn(turn: JournalTurn): { kind: JournalKind; text: stri
   // по строке движка: «Удачный сквозь уворот», «Крито-удачный сквозь уворот».
   const lucky = turn.blockPierced || /удачн/i.test(turn.logLine ?? '')
   const pierced = turn.blockPierced ? ', пробил блок' : ''
-  if (turn.crit && lucky) return { kind: 'critlucky', text: `крито-удачный${pierced}${zone}${damage}${tail}` }
-  if (lucky) return { kind: 'lucky', text: `удачный${pierced}${zone}${damage}${tail}` }
-  if (turn.crit) return { kind: 'crit', text: `крит${zone}${damage}${tail}` }
+  // Дима 18.12: «урон с двух рук, а одна строчка; с одной руки может быть промах,
+  // а с другой попал» — рука подписана и у крита, и у удачного, как у серого удара.
+  if (turn.crit && lucky) return { kind: 'critlucky', text: `крито-удачный${hand}${pierced}${zone}${damage}${tail}` }
+  if (lucky) return { kind: 'lucky', text: `удачный${hand}${pierced}${zone}${damage}${tail}` }
+  if (turn.crit) return { kind: 'crit', text: `крит${hand}${zone}${damage}${tail}` }
   return { kind: 'hit', text: `${attack}${hand}${zone}${damage}${tail}` }
 }
 

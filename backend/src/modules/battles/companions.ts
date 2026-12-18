@@ -131,6 +131,8 @@ export interface CompanionStrike {
   hit: boolean; crit: boolean; damage: number
   /** №114 (Amadeus 14.11): по игроку удар в зону, броня зоны режет урон; rawDamage — до брони. */
   zone?: BodyZone; rawDamage?: number
+  /** Третье попадание в зону сняло вещь или вывело руку (Дима 18.12: собака ломает, как игрок). */
+  note?: string
 }
 
 /** Удар фигуры: числа помощника по тактике, у собаки — по её характеристикам. */

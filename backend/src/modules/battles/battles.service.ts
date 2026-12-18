@@ -7,7 +7,7 @@ import { loadCombatDog, type LiveDog } from './combat-dog'
 import { armsHolding, heldWeapon, registerWound, woundedArmor, woundedBotEquip, type Wounds } from './wounds'
 import { scaleBot } from './bot-scale'
 import { awardCombatHelper, damageHelper, helperIntercepts, loadCombatHelper, type LiveHelper } from './combat-helper'
-import { INTERCEPT_MARK, companionCells, companionDamage, companionDefenceStats, companionTurn, damageCompanion, parseCompanionId, summonCell, type CompanionEvent, type CompanionKind, type CompanionOwner } from './companions'
+import { INTERCEPT_MARK, companionCells, companionDamage, companionDefenceStats, companionTurn, damageCompanion, parseCompanionId, summonCell, type CompanionEvent, type CompanionKind, type CompanionOwner, type CompanionStrike } from './companions'
 import { prisma } from '../../shared/db/prisma'
 import { BattleRedis, AntiFarmRedis } from '../../shared/db/redis'
 import { CharactersRepository } from '../characters/characters.repository'
@@ -41,6 +41,7 @@ import { SWAP_FISTS,
   legacyActionToTurn,
   normalizeTurn,
   botChooseTurn,
+  randomZone,
   type ZonalTurnInput,
   type AttackHand,
   type EquipArmorLike,
@@ -147,6 +148,7 @@ function companionRecord(
     battleId, roundNumber, ...actor, ...target(e.targetId),
     action: 'ATTACK' as BattleAction, hit: e.strike.hit, dodge: !e.strike.hit, crit: e.strike.crit,
     rawDamage: e.strike.rawDamage ?? e.strike.damage, finalDamage: e.strike.damage, zone: e.strike.zone ?? null,
+    logLine: e.strike.note ?? null,
   }
 }
 
@@ -154,7 +156,7 @@ function companionRecord(
 function companionTurnEvent(e: CompanionEvent) {
   return e.type === 'move'
     ? { actor: e.kind, action: 'move', to: e.to, hit: false, dodge: false, block: false, crit: false, lucky: false, blockPierced: false, rawDamage: 0, finalDamage: 0, counterDamage: 0, logParts: [] }
-    : { actor: e.kind, action: 'attack', hit: e.strike.hit, dodge: !e.strike.hit, block: false, crit: e.strike.crit, lucky: false, blockPierced: false, rawDamage: e.strike.damage, finalDamage: e.strike.damage, counterDamage: 0, logParts: [] }
+    : { actor: e.kind, action: 'attack', hit: e.strike.hit, dodge: !e.strike.hit, block: false, crit: e.strike.crit, lucky: false, blockPierced: false, rawDamage: e.strike.damage, finalDamage: e.strike.damage, counterDamage: 0, zone: e.strike.zone, logParts: e.strike.note ? [e.strike.note] : [] }
 }
 
 function recordWeaponDamage(part: LiveParticipant, weapon: ItemWithTemplate | null | undefined, damage: number): void {
@@ -2188,6 +2190,14 @@ export const BattleService = {
     // Вызванные помощник и собака ходят сами, как боты (правка 28.10):
     // бот рядом — бьют, нет — шаг к нему.
     const dog = playerPart.dog
+    // Дима 18.12: удар собаки и помощника ломает зону, как удар игрока: третье
+    // попадание сбивает броню или выбивает оружие. Урон по боту прежний, без брони.
+    const companionWoundsBot = (hit: CompanionStrike) => {
+      const zone = randomZone()
+      hit.zone = zone
+      const stripped = registerWound(botPart, zone, hit.damage, { LEFT_ARM: !!(bot.equipment as Record<string, unknown> | null)?.weapon, RIGHT_ARM: false })
+      if (stripped) hit.note = stripped
+    }
     const companionEvents: CompanionEvent[] = []
     for (const kind of ['helper', 'dog'] as const) {
       if (botHp <= 0) break
@@ -2198,6 +2208,7 @@ export const BattleService = {
         board: () => positionedParticipants(state),
         strike: (_targetId, hit) => {
           if (!hit.hit) return
+          companionWoundsBot(hit)
           botHp = Math.max(0, botHp - hit.damage)
           const body = kind === 'helper' ? helper! : dog!
           body.damageDealt += hit.damage
@@ -2222,6 +2233,7 @@ export const BattleService = {
           board: () => positionedParticipants(state),
           strike: (_targetId, hit) => {
             if (!hit.hit) return
+            companionWoundsBot(hit)
             botHp = Math.max(0, botHp - hit.damage)
             const body = kind === 'helper' ? helper! : dog!
             body.damageDealt += hit.damage
@@ -2726,7 +2738,7 @@ export const BattleService = {
             if (!hit.hit) return
             const body = kind === 'helper' ? owner.helper! : owner.dog!
             // №114 (Amadeus 14.11): пёс и пит бьют игрока в случайную зону, броня зоны
-            // режет урон и изнашивается; ранений (выбить оружие) их удар не даёт.
+            // режет урон и изнашивается. С 18.12 (Дима) их удар ещё и ранит зону.
             const victimCtx = parseCompanionId(targetId) ? undefined : contexts.get(targetId)
             if (victimCtx) {
               const zone = BODY_ZONES[Math.floor(Math.random() * BODY_ZONES.length)]
@@ -2748,6 +2760,11 @@ export const BattleService = {
             }
             const victim = state.participants.find(p => p.participantId === targetId)
             if (!victim) return
+            // Дима 18.12: ранит, как удар игрока (с 14.11 по №114 их удар зону только изнашивал).
+            if (victimCtx && hit.zone) {
+              const stripped = registerWound(victim, hit.zone, hit.damage, armsHolding(victimCtx.weaponLeft, victimCtx.weaponRight))
+              if (stripped) hit.note = stripped
+            }
             victim.hpCurrent = Math.max(0, victim.hpCurrent - hit.damage)
             victim.damageReceived += hit.damage
             victim.hitsTaken++
