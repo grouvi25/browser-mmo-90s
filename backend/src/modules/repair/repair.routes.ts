@@ -16,13 +16,23 @@ import { BalanceConfig } from '../../config/balance.config'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../../shared/db/prisma'
 import { PrivateShopsService } from '../private-shops/private-shops.service'
+import { upgradePriceBase, type UpgradeBaseTemplate } from '../upgrades/upgrades.price-base'
 
 const PreviewSchema = z.object({ itemInstanceId: z.string().uuid() })
 const CommitSchema = z.object({ itemInstanceId: z.string().uuid() })
 
-function quoteRepair(item: NonNullable<Awaited<ReturnType<typeof ItemsRepository.findInstanceById>>>, discount: number) {
+/**
+ * От какой цены считать ремонт (№225): своя repairBasePrice, иначе та же база,
+ * что у улучшения. У вещей за доллары (Бита, вещи ЦУМа и Берёзки) рублёвая
+ * priceBase условная, 99 999 ₽, поэтому берётся цена госаналога.
+ */
+async function repairBasePrice(db: Prisma.TransactionClient | typeof prisma, template: UpgradeBaseTemplate & { repairBasePrice: number | null }) {
+  return template.repairBasePrice ?? await upgradePriceBase(db, template)
+}
+
+function quoteRepair(item: { durabilityMax: number; durabilityCurrent: number; quality: Parameters<typeof calcRepairCost>[2]; upgradeLevel: number }, basePrice: number, discount: number) {
   return calcRepairCost(
-    item.template.repairBasePrice ?? item.template.priceBase,
+    basePrice,
     item.durabilityMax - item.durabilityCurrent,
     item.quality,
     item.upgradeLevel,
@@ -96,6 +106,7 @@ export async function repairRoutes(fastify: FastifyInstance): Promise<void> {
         i.template.isSellable  // repairable check
       )
       const previews = await Promise.all(repairable.map(i => repairPartsPreview(char.id, i)))
+      const bases = await Promise.all(repairable.map(i => repairBasePrice(prisma, i.template)))
       const codes = [...new Set(previews.map(p => p.requiredParts[0]?.resourceCode).filter((c): c is string => !!c))]
       const templates = codes.length ? await prisma.resourceTemplate.findMany({ where: { code: { in: codes } }, select: { id: true, code: true } }) : []
       const sold = await partShops(templates)
@@ -104,7 +115,7 @@ export async function repairRoutes(fastify: FastifyInstance): Promise<void> {
         const part = parts.requiredParts[0]
         return {
           ...i,
-          repairCost: quoteRepair(i, repairDiscount) + parts.partsRub,
+          repairCost: quoteRepair(i, bases[index], repairDiscount) + parts.partsRub,
           needsParts: parts.needsParts,
           partsResourceCode: part?.resourceCode ?? null,
           requiredPartsAmount: part?.amount ?? 0,
@@ -136,7 +147,7 @@ export async function repairRoutes(fastify: FastifyInstance): Promise<void> {
       const lostDur = item.durabilityMax - item.durabilityCurrent
       const discount = (await TerritoriesService.bonusesForCharacter(char.id)).REPAIR_COST ?? 0
       const parts = await repairPartsPreview(char.id, item)
-      const cost = quoteRepair(item, discount) + parts.partsRub
+      const cost = quoteRepair(item, await repairBasePrice(prisma, item.template), discount) + parts.partsRub
       return reply.send({
         item,
         durabilityCurrent: item.durabilityCurrent,
@@ -176,7 +187,7 @@ export async function repairRoutes(fastify: FastifyInstance): Promise<void> {
 
         const discount = (await TerritoriesService.bonusesForCharacter(char.id)).REPAIR_COST ?? 0
         const parts = await repairParts(tx, item)
-        const cost = quoteRepair(item, discount) + (parts?.rub ?? 0)
+        const cost = quoteRepair(item, await repairBasePrice(tx, item.template), discount) + (parts?.rub ?? 0)
         let partsSpent: { resourceCode: string; amount: number } | null = null
         if (parts && parts.kits > 0) {
           const { code, resource, kits: amount } = parts
