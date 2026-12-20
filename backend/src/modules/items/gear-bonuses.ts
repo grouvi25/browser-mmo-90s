@@ -32,6 +32,7 @@ import type { Prisma } from '@prisma/client'
 import { BalanceConfig } from '../../config/balance.config'
 import { calcHpMax } from '../stats/stats.formulas'
 import { roundHp } from '../battles/combat-hp'
+import { socketAllocation } from '../upgrades/upgrades.stones'
 
 // Без меткости (Дима 14.11): стат в бою не участвует, очки в него не вкладываются.
 export const GEAR_STAT_KEYS = ['str', 'end', 'luck', 'agi', 'agr', 'rea', 'aluck'] as const
@@ -107,6 +108,8 @@ type ItemLike = {
   effective?: { antiCrit?: number | null }
   /** Очки, расставленные игроком (№273: работают с любой вещи). */
   statAllocation?: unknown
+  /** Камни в гнёздах (№290). */
+  socketsJson?: unknown
 } | null | undefined
 
 const zeroStats = (): GearStats => ({ str: 0, end: 0, luck: 0, agi: 0, agr: 0, rea: 0, aluck: 0 })
@@ -181,7 +184,8 @@ export function healAmount(template: { healPercent?: number | null; hpBonus?: nu
  * (armorListFromEquipped), антикрит одежды и колец считает защита сама.
  */
 function addItemPoints(gear: GearBonuses, item: NonNullable<ItemLike>) {
-  const own = [item.template.statAllocation, item.statAllocation]
+  // №290: камни в гнёздах кладут очки туда же, куда раскладка.
+  const own = [item.template.statAllocation, item.statAllocation, socketAllocation(item.socketsJson)]
   const sum = (key: string) => own.reduce<number>((total, value) => {
     const amount = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>)[key] : 0
     return total + (Number.isInteger(amount) && Number(amount) > 0 ? Number(amount) : 0)

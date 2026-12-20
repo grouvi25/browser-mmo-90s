@@ -18,7 +18,7 @@
 // мастерская» — в игре не существуют. Они нарисованы, поэтому стоят на
 // своих местах, но помечены закрытыми.
 // =============================================================
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   socketsApi, upgradesApi,
@@ -70,11 +70,15 @@ export function UpgradesPage() {
 
   const grades: StoneGrade[] = rules.data?.grades ?? []
   const grade = grades.find(g => g.code === stone) ?? grades[0]
+  // №290: огранки только те, что встают в выбранную вещь (в кольцо — без урона).
+  const itemType = items.data?.find(x => x.id === itemId)?.template.type
+  const cuts: UpgradeType[] = (itemType && rules.data?.cutsByType?.[itemType]) || TYPES
+  useEffect(() => { if (cuts.length && !cuts.includes(cut)) setCut(cuts[0]) }, [cuts, cut])
 
   const socket = useQuery({
     queryKey: ['upgrades', 'socket', itemId, grade?.code, cut],
     queryFn: () => socketsApi.preview(itemId, grade!.code, cut),
-    enabled: !!itemId && !!grade,
+    enabled: !!itemId && !!grade && cuts.includes(cut),
   })
   const preview = useQuery({
     queryKey: ['upgrades', 'preview', itemId, type],
@@ -231,7 +235,7 @@ export function UpgradesPage() {
                   <img src={SPRITES['gem-cut']} alt="" draggable={false} />
                   <select className="upg-slot__pick" value={cut}
                     onChange={e => setCut(e.target.value as UpgradeType)} aria-label="Огранка">
-                    {TYPES.map(x => <option key={x} value={x}>{TYPE_LABELS[x]}</option>)}
+                    {cuts.map(x => <option key={x} value={x}>{TYPE_LABELS[x]}</option>)}
                   </select>
                 </span>
               </label>

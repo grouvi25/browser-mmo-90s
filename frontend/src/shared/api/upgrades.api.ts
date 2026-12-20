@@ -24,7 +24,7 @@ export const upgradesApi={items:()=>request<UpgradeItem[]>('/api/upgrades/items'
 // Вставка камней: сорт камня даёт очки, огранка — куда они лягут.
 export interface StoneGrade{code:string;name:string;points:number;fee:number}
 export interface StoneCut{kind:UpgradeType;name:string}
-export interface StoneRules{socketsPerItem:number;grades:StoneGrade[];cuts:StoneCut[]}
+export interface StoneRules{socketsPerItem:number;grades:StoneGrade[];cuts:StoneCut[];cutsByType?:Record<string,UpgradeType[]>}
 export interface SocketPreview{itemId:string;socketsUsed:number;socketsMax:number;price:number;gain:{kind:UpgradeType;points:number};enoughMoney:boolean;hasFreeSocket:boolean;canCommit:boolean;currentAllocation:Partial<Record<UpgradeType,number>>;effectiveStats:Record<string,number>}
 export const socketsApi={
  rules:()=>request<StoneRules>('/api/upgrades/stones'),

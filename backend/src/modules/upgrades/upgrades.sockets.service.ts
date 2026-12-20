@@ -20,9 +20,9 @@ import { withIdempotency } from '../../shared/db/idempotency'
 import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
 import { EconomyService } from '../economy/economy.service'
-import { applyUpgradeModifiers, isUpgradeCompatible, type UpgradeKind } from './upgrades.formulas'
+import { applyUpgradeModifiers, type UpgradeKind } from './upgrades.formulas'
 import {
-  SOCKETS_PER_ITEM, cutByKind, readSockets, socketAllocation, stoneByCode,
+  SOCKETS_PER_ITEM, cutByKind, readSockets, socketAllocation, stoneByCode, stoneCutsFor,
 } from './upgrades.stones'
 
 /** Вещь годится под вставку — условия те же, что и для улучшения. */
@@ -31,20 +31,20 @@ function assertItemFits(
   characterId: string,
 ) {
   if (item.ownerId !== characterId) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
-  if (!item.template.upgradeAllowed) throw new AppError(ErrorCode.UPG_NOT_ALLOWED, 'Upgrade unavailable', 400)
+  if (!item.template.upgradeAllowed) throw new AppError(ErrorCode.UPG_NOT_ALLOWED, 'В эту вещь камни не вставляются', 400)
   if (item.status === 'BROKEN' || item.status === 'ON_MARKET') {
-    throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Item cannot be upgraded', 409)
+    throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Сломанную вещь или вещь на рынке улучшить нельзя', 409)
   }
 }
 
 /** Сорт и огранка по кодам, с внятной ошибкой на неизвестный код. */
 function readChoice(stoneCode: string, cutKind: string, itemType: string) {
   const stone = stoneByCode(stoneCode)
-  if (!stone) throw new AppError(ErrorCode.UPG_INVALID_TYPE, 'Unknown stone', 400)
+  if (!stone) throw new AppError(ErrorCode.UPG_INVALID_TYPE, 'Такого камня нет', 400)
   const cut = cutByKind(cutKind)
-  if (!cut) throw new AppError(ErrorCode.UPG_INVALID_TYPE, 'Unknown cut', 400)
-  if (!isUpgradeCompatible(itemType, cut.kind)) {
-    throw new AppError(ErrorCode.UPG_INVALID_TYPE, 'Cut does not fit this item', 400)
+  if (!cut) throw new AppError(ErrorCode.UPG_INVALID_TYPE, 'Такой огранки нет', 400)
+  if (!stoneCutsFor(itemType).includes(cut.kind)) {
+    throw new AppError(ErrorCode.UPG_INVALID_TYPE, `${cut.name} в эту вещь не встаёт`, 400)
   }
   return { stone, cut }
 }
@@ -102,7 +102,7 @@ export const SocketsService = {
       const { stone, cut } = readChoice(stoneCode, cutKind, item.template.type)
       const sockets = readSockets(item.socketsJson)
       if (sockets.length >= SOCKETS_PER_ITEM) {
-        throw new AppError(ErrorCode.UPG_MAX_LEVEL, 'No free socket', 400)
+        throw new AppError(ErrorCode.UPG_MAX_LEVEL, 'Свободных гнёзд нет', 400)
       }
 
       const newBalance = await EconomyService.debit(tx, {

@@ -21,6 +21,7 @@
 // вставке. Отсюда и название панели.
 // =============================================================
 import type { UpgradeKind } from './upgrades.formulas'
+import { allowedItemStats } from '../items/item-stats.formulas'
 
 /** Гнёзд у вещи два — столько их нарисовано под каждой ячейкой
  *  снаряжения в макете инвентаря. */
@@ -48,6 +49,16 @@ export const STONE_CUTS: readonly StoneCut[] = [
 ]
 
 export const stoneByCode = (code: string) => STONE_GRADES.find(x => x.code === code)
+
+/**
+ * Какие огранки встают в вещь: те же характеристики, что можно вложить в неё
+ * очками (№273, с 15.12 точность, крит, броня и защита от крита — в любую
+ * вещь, даже в кольцо). №290: раньше камень шёл только в оружие и броню.
+ */
+export function stoneCutsFor(itemType: string): UpgradeKind[] {
+  const allowed = new Set<string>(allowedItemStats(itemType))
+  return STONE_CUTS.map(c => c.kind).filter(kind => allowed.has(kind))
+}
 export const cutByKind = (kind: string) => STONE_CUTS.find(x => x.kind === kind)
 
 /** Одно занятое гнездо. */
