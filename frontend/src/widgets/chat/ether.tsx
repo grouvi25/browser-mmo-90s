@@ -173,10 +173,10 @@ function BlockToggle({ nickname }: { nickname: string }) {
   return (
     <button type="button" className={`ether-block${blocked ? ' is-blocked' : ''}`} disabled={blocks.add.isPending || blocks.remove.isPending}
       aria-label={blocked ? `Убрать ${nickname} из чёрного списка` : `В чёрный список: ${nickname}`}
-      title={blocked ? 'В чёрном списке. Нажмите, чтобы убрать' : 'В чёрный список: не принимать личку'}
+      title={blocked ? 'В чёрном списке. Нажмите, чтобы убрать' : 'В чёрный список: не видеть его в чате и не принимать личку'}
       onClick={async () => {
         if (blocked && entry) { blocks.remove.mutate(entry.characterId); return }
-        if (await askConfirm(`Добавить ${nickname} в чёрный список? Он не сможет писать вам в личку.`)) blocks.add.mutate(nickname)
+        if (await askConfirm(`Добавить ${nickname} в чёрный список? Вы перестанете видеть его в чате, а он не сможет писать вам в личку.`)) blocks.add.mutate(nickname)
       }}>
       <svg viewBox="0 0 16 16" width="0.95em" height="0.95em" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.7"><circle cx="8" cy="8" r="6" /><path d="M3.8 12.2 12.2 3.8" /></svg>
     </button>
@@ -197,7 +197,7 @@ export function BlockListButton() {
   }, [open])
   return (
     <>
-      <button type="button" className="online-refresh ether-blocklist-btn" aria-label="Чёрный список" title="Чёрный список: кто не может писать вам в личку"
+      <button type="button" className="online-refresh ether-blocklist-btn" aria-label="Чёрный список" title="Чёрный список: кого вы не видите в чате и кто не может писать вам в личку"
         onClick={() => setOpen(true)}>
         ЧС{blocks.items.length ? ` ${blocks.items.length}` : ''}
       </button>
@@ -376,6 +376,10 @@ export function EarlierButton({ ether, boxRef, className = '' }: {
 export function EtherLine({ line, ether, composer, className = '' }: {
   line: ChatLine; ether: Ether; composer: Composer; className?: string
 }) {
+  // №289 (Angel-of-Love): игрок из чёрного списка не виден и в общем чате,
+  // не только в личке. Скрываем у себя: другие его реплики видят как раньше.
+  const blocks = useBlocks()
+  if (!line.system && line.authorId !== ether.me?.id && blocks.has(line.nickname)) return null
   if (line.system) {
     return <div className={`ether-line ether-line--system ${className}`}>
       <span className="city-chat__time" title="Время московское">[{chatTime(line.createdAt)}]</span> {line.body}
