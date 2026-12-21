@@ -39,6 +39,29 @@ dns_to_self() {
   fi
 }
 
+# Настройки игры (backend/.env) в репозитории не лежат и на каждый сервер попадают руками.
+# 11.12 после переезда на Beget там не оказалось ключа Firebase, и пуши молча не шли 10 дней.
+# Реплика раз в час сверяет имена с основным; о расхождении пишет сразу и потом раз в сутки.
+# Намеренные отличия перечислены в KOOP_SETTINGS_IGNORE (/etc/koop-node.env, через пробел).
+skip_known() { grep -vxF -f <(printf '%s\n' - ${KOOP_SETTINGS_IGNORE:-}) || true; }
+settings_check() {
+  [ -z "$(find "$ST/settings-checked" -mmin -60 2>/dev/null)" ] || return 0
+  touch "$ST/settings-checked"
+  local theirs mine here there text
+  theirs="$(timeout -k 2 20 ssh -n -i /root/.ssh/koop_witness -o BatchMode=yes -o ConnectTimeout=6 \
+    -o StrictHostKeyChecking=yes "root@$KOOP_PEER_IP" settings 2>/dev/null)" || return 0
+  mine="$(SSH_ORIGINAL_COMMAND=settings bash "$S/witness.sh")" || return 0
+  [ -n "$theirs" ] && [ -n "$mine" ] || return 0
+  here="$(comm -13 <(sort -u <<< "$mine") <(sort -u <<< "$theirs") | skip_known | paste -sd' ')"
+  there="$(comm -23 <(sort -u <<< "$mine") <(sort -u <<< "$theirs") | skip_known | paste -sd' ')"
+  text="${here:+ На $KOOP_SELF нет: $here.}${there:+ На $KOOP_PEER нет: $there.}"
+  if [ -z "$text" ]; then rm -f "$ST/settings"; return 0; fi
+  if [ "$(cat "$ST/settings" 2>/dev/null)" != "$text" ] || [ -n "$(find "$ST/settings" -mmin +1440)" ]; then
+    printf '%s' "$text" > "$ST/settings"
+    notify "Настройки серверов разошлись, часть функций может не работать.$text Допишите в backend/.env."
+  fi
+}
+
 role="$(db_role)"
 holder="$(lease status 2>/dev/null || echo unknown)"
 
@@ -86,6 +109,7 @@ if [ ! -e "$ST/promotion-approved" ]; then
     else
       warn repl "Реплика PostgreSQL или Redis на $KOOP_SELF отстаёт. Автопереключение требует свежей копии."
     fi
+    settings_check || true
     exit 0
   fi
   down="$(cat "$ST/down-since" 2>/dev/null || echo "$now")"

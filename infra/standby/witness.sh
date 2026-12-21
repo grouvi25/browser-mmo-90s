@@ -3,6 +3,7 @@
 #   status [aeza|beget] — отвечает ли игра на этом сервере и кем здесь работает база:
 #                         «<имя>=up|down role=replica|primary|unknown» (по умолчанию aeza)
 #   role                — только роль базы здесь (быстро, без проверки соседа)
+#   settings            — имена заполненных настроек игры, без значений (сверяет watch.sh)
 set -uo pipefail
 
 role() {
@@ -25,6 +26,9 @@ case "$cmd" in
     ;;
   role)
     echo "role=$(role)"
+    ;;
+  settings)
+    sed -nE 's/^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=.+/\1/p' /opt/mmo90s/backend/.env | sort -u
     ;;
   *)
     echo "Команда запрещена" >&2

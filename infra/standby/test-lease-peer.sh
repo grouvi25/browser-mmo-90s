@@ -11,7 +11,7 @@ trap 'rm -rf -- "$fixture"' EXIT
 mkdir "$fixture/bin" "$fixture/state" "$fixture/project" "$fixture/lease"
 export PATH="$fixture/bin:$PATH" FIXTURE="$fixture"
 
-for script in lease-primary lease-peer watch lease-witness health; do
+for script in lease-primary lease-peer watch lease-witness health witness; do
   sed -e "s|/var/lib/koop-watch|$fixture/state|g" \
     -e "s|/var/lib/koop-lease|$fixture/lease|g" \
     -e "s|/etc/koop-lease-network|$fixture/network|g" \
@@ -49,6 +49,7 @@ cat > "$fixture/bin/curl" <<'EOF'
 EOF
 cat > "$fixture/bin/ssh" <<'EOF'
 #!/usr/bin/env bash
+if [ "${*: -1}" = settings ]; then printf '%b' "${PEER_SETTINGS:-}"; exit; fi
 if [[ " $* " = *' root@82.148.244.248 '* ]]; then
   touch "$FIXTURE/peer-called"
   SSH_ORIGINAL_COMMAND=renew bash "$FIXTURE/lease-peer.sh" --renew
@@ -75,7 +76,7 @@ cat > "$fixture/dns-cloudflare.py" <<'EOF'
 pass
 EOF
 printf '#!/usr/bin/env bash\nexit 0\n' > "$fixture/bin/python3"
-printf '#!/usr/bin/env bash\ntrue\n' > "$fixture/notify.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$1" >> "$FIXTURE/notices"\n' > "$fixture/notify.sh"
 chmod +x "$fixture/bin/"*
 witness() { SSH_ORIGINAL_COMMAND="$2" bash "$fixture/lease-witness.sh" "$1"; }
 
@@ -124,6 +125,25 @@ if SSH_ORIGINAL_COMMAND=freeze bash "$fixture/lease-peer.sh" --renew; then exit 
   flock -x 9
   if SSH_ORIGINAL_COMMAND=renew bash "$fixture/lease-peer.sh" --renew; then exit 1; fi
 ) 9>"$fixture/state/lock"
+
+# ── Сторож реплики: настройки разошлись ──
+mkdir -p "$fixture/project/backend"
+printf 'JWT_SECRET=secret-value\nEMPTY=\n# NOTE=x\nTEST_ONLY=1\n' > "$fixture/project/backend/.env"
+drift() { rm -f "$fixture/state/settings-checked"; PEER_UP=yes PEER_SETTINGS="$1" bash "$fixture/watch.sh" 2>/dev/null; }
+notices() { grep -c 'Настройки серверов' "$fixture/notices" 2>/dev/null || true; }
+touch "$fixture/notices"
+echo 'KOOP_SETTINGS_IGNORE="TEST_ONLY"' >> "$fixture/node.env"
+drift 'JWT_SECRET\n'
+test "$(notices)" -eq 0
+# Ровно случай 11.12: ключа Firebase здесь нет, а у соседа он есть.
+drift 'JWT_SECRET\nFCM_SERVICE_ACCOUNT\n'
+grep -q 'На beget нет: FCM_SERVICE_ACCOUNT\.' "$fixture/notices"
+if grep -q 'secret-value' "$fixture/notices"; then exit 1; fi
+drift 'JWT_SECRET\nFCM_SERVICE_ACCOUNT\n'
+test "$(notices)" -eq 1
+# Сосед не ответил — это не расхождение.
+drift ''
+test "$(notices)" -eq 1
 
 # ── Сторож реплики: Aeza пропала ──
 now="$(date +%s)"

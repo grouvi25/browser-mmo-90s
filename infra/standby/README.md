@@ -88,6 +88,10 @@
    При сбое Cloudflare сторож повторяет только проверку и смену DNS.
 4. Уведомления идут через `notify.sh` с настройками из `/etc/koop-notify.env`.
    Диагностика на Beget: `journalctl -u koop-watch` и `/var/lib/koop-watch/failover.log`.
+5. Настройки игры `backend/.env` на серверы попадают руками: новую дописывать сразу на оба.
+   Реплика раз в час сверяет имена с основным и пишет в Telegram, чего не хватает (22.12: без
+   ключа Firebase на Beget 10 дней не шли пуши). Намеренные отличия: `KOOP_SETTINGS_IGNORE`
+   в `/etc/koop-node.env`.
 
 Timeweb хранит только состояние аренды и проверяет готовность Aeza по HTTPS.
 Отзыв в `/var/lib/koop-lease/revoked` переживает перезагрузку Timeweb. Два ключа
