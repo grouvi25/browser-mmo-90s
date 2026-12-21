@@ -186,8 +186,8 @@ export function DumpPage() {
             {result && <Found result={result} />}
             <p className="dump__muted">
               {data.scavenger
-                ? <>Мусорщик {data.scavenger.level}-го уровня: +{data.bonusScavenger} раскопки в день, вещи попадаются чаще.</>
-                : <>Профессия «Мусорщик» в <Link to="/school">Училище</Link>: +{data.bonusScavenger} раскопки в день, вещи попадаются чаще.</>}
+                ? <>Мусорщик {data.scavenger.level}-го уровня. Профессия даёт +{data.bonusScavenger} раскопки в день, их число от уровня не растёт. С каждым уровнем чаще попадаются вещи: сейчас {String(data.brokenChance).replace('.', ',')}%.</>
+                : <>Профессия «Мусорщик» в <Link to="/school">Училище</Link>: +{data.bonusScavenger} раскопки в день, и с каждым её уровнем чаще попадаются вещи.</>}
             </p>
             <Odds status={data} />
             {data.recent.length > 0 && (

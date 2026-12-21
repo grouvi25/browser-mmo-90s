@@ -22,13 +22,12 @@ import type { Character, ItemBonuses, ItemInstance, ItemStatKey } from '../../sh
 const DAMAGE_STATS: [ItemStatKey, string, string][] = [['MIN_DAMAGE', 'Мин. урон', '+4'], ['MAX_DAMAGE', 'Макс. урон', '+4']]
 // №273 (13.12): все очки «Самой вещи» на любой вещи, и на кольцах. Урон единицами,
 // меткость, крит и антикрит идут в бой с любой надетой вещи.
-const ANY_STATS: [ItemStatKey, string, string][] = [...DAMAGE_STATS, ['ACCURACY', 'Точность', '+1%'], ['CRIT', 'Крит', '+0,5%'], ['ARMOR', 'Броня', ''], ['ANTI_CRIT', 'Защита от крита', '+0,5%']]
-const BODY_STATS: [ItemStatKey, string, string][] = ANY_STATS.map(row => row[0] === 'ARMOR' ? ['ARMOR', 'Броня', '+6% или хотя бы +1'] : row)
+const ANY_STATS: [ItemStatKey, string, string][] = [...DAMAGE_STATS, ['ACCURACY', 'Точность', '+1%'], ['CRIT', 'Крит', '+0,5% против защиты от крита'], ['ARMOR', 'Броня', '+5'], ['ANTI_CRIT', 'Защита от крита', '+0,5%']]
 const OWN_STATS: Record<string, [ItemStatKey, string, string][]> = {
   WEAPON: ANY_STATS,
   ACCESSORY: ANY_STATS,
-  ARMOR: BODY_STATS,
-  SHIELD: BODY_STATS,
+  ARMOR: ANY_STATS,
+  SHIELD: ANY_STATS,
 }
 
 type Numbers = Record<string, number>

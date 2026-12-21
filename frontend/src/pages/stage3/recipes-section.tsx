@@ -32,7 +32,7 @@ function ProductCard({ product, linkOf }: { product: CatalogProduct; linkOf: (co
             <b>{way.gather ? 'Добывается' : 'Делается'}:</b> {way.objectName}
             {/* №104: надпись «работает после покупки» сбивала: госцех работает и некупленным. */}
             {way.craftMinutes != null && <span className="s3-howto__price"> · госцех, можно делать сразу</span>}
-            {way.ownedOnly && !way.gather && <span className="s3-howto__price"> · только на своём заводе</span>}
+            {way.ownedOnly && !way.gather && <span className="s3-howto__price"> · только на своём заводе{way.ownPriceUsd ? `, у государства он стоит ${way.ownPriceUsd.toLocaleString('ru-RU')} $` : ''}</span>}
           </p>
           <dl>
             {way.professionName && <div><dt>Профессия</dt><dd>{way.professionName}{way.professionKnown

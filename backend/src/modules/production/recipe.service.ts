@@ -48,6 +48,8 @@ export const RecipeService = {
       craftMinutes: number | null
       /** Рецепт точки добычи у государства: делается только на своём, купленном заводе. */
       ownedOnly: boolean
+      /** Сколько стоит такой завод у государства, если его можно купить (№277). */
+      ownPriceUsd: number | null
       /** Грядка на Фермах: сколько растёт урожай (вся грядка, не одна штука). */
       growMinutes?: number
       professionCode: string | null; professionName: string | null; professionKnown: boolean
@@ -71,6 +73,7 @@ export const RecipeService = {
         shiftMinutes: object.shiftDurationMinutes, labor: recipe.laborRequired,
         craftMinutes: govCraftable(object) && recipe.inputs.length > 0 ? realShiftMinutes(recipe.cycleMinutes) : null,
         ownedOnly: object.ownerType === 'SYSTEM' && !!object.producesResourceCode,
+        ownPriceUsd: object.ownerType === 'SYSTEM' && !!object.producesResourceCode && object.isForSale ? BalanceConfig.economy.production.objectPriceUsd : null,
         professionCode: recipe.requiredProfessionCode, professionName: professionName(recipe.requiredProfessionCode), professionKnown: known.has(recipe.requiredProfessionCode),
         toolCode: recipe.requiredToolCode, toolName: recipe.requiredToolCode ? nameOf.get(recipe.requiredToolCode) ?? recipe.requiredToolCode : null,
         inputs: recipe.inputs.map(input => ({ code: input.resourceCode, name: nameOf.get(input.resourceCode) ?? input.resourceCode, amount: input.amount })),
@@ -88,7 +91,7 @@ export const RecipeService = {
         objectCode: object.code!, objectName: object.name, gather: true, forSaleUsd: forSale(object),
         shiftMinutes: object.shiftDurationMinutes, labor: object.shiftDurationMinutes,
         craftMinutes: null,
-        ownedOnly: false,
+        ownedOnly: false, ownPriceUsd: null,
         professionCode: object.requiredProfessionCode, professionName: professionName(object.requiredProfessionCode), professionKnown: !!object.requiredProfessionCode && known.has(object.requiredProfessionCode),
         toolCode: null, toolName: null, inputs: [],
       })
@@ -97,7 +100,7 @@ export const RecipeService = {
     for (const [key, crop] of Object.entries(CROPS)) {
       add(crop.resourceCode, {
         objectCode: `farm_${key}`, objectName: `Фермы, грядка «${crop.name}»${crop.requiredLevel ? ` (с ${crop.requiredLevel}-го уровня)` : ''}`,
-        gather: true, forSaleUsd: null, shiftMinutes: crop.minutes, labor: crop.minutes, craftMinutes: null, ownedOnly: false, growMinutes: crop.minutes,
+        gather: true, forSaleUsd: null, shiftMinutes: crop.minutes, labor: crop.minutes, craftMinutes: null, ownedOnly: false, ownPriceUsd: null, growMinutes: crop.minutes,
         professionCode: crop.requiredLevel ? 'procurer' : null, professionName: crop.requiredLevel ? professionName('procurer') : null, professionKnown: known.has('procurer'), toolCode: null, toolName: null, inputs: [],
       })
     }
