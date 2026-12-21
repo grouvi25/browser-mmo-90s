@@ -5,6 +5,7 @@ import { BattleService } from './battles.service'
 import { BattleJournal } from './battle-journal'
 import { ApplicationsService, APPLICATION_DELAYS, APPLICATION_MAX_TEAM } from './applications.service'
 import { z } from 'zod'
+import { BATTLE_GRID } from './grid'
 
 const StartPveSchema = z.object({ botCode: z.string().default('training_bandit') })
 // LEGS не принимаем: зона разделена на левую и правую, старое значение
@@ -15,7 +16,11 @@ export const ActionSchema = z.object({
   action: z.enum(['attack', 'block', 'move', 'use_item', 'change_weapon', 'surrender']),
   itemInstanceId: z.string().uuid().optional(),
   weaponHand: z.enum(['LEFT_HAND', 'RIGHT_HAND']).optional(),
-  moveTo: z.object({ x: z.number().int().min(0).max(8), y: z.number().int().min(0).max(8) }).optional(),
+  // Границы от самого поля: стояло max(8), и на крайний ряд и столбец поля 10×10 было не шагнуть.
+  moveTo: z.object({
+    x: z.number().int().min(0).max(BATTLE_GRID.width - 1),
+    y: z.number().int().min(0).max(BATTLE_GRID.height - 1),
+  }).optional(),
   // Цель — боец (uuid участника) или чужая фигура на поле: «dog:<uuid>» / «helper:<uuid>»
   // (companions.ts). Раньше принимался только uuid, и удар по собаке или помощнику
   // отбивался проверкой ещё до боя: по фигурам бить было нельзя (Дима 15.11).

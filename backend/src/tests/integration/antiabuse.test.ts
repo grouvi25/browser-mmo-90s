@@ -80,6 +80,16 @@ describe('антиабуз', () => {
     expect(over.moneyCap).toBe(A.pairMoneyDailyCap)
   })
 
+  it('лот в долларах идёт в предел по курсу обменника, а не по 100 ₽ за доллар', async () => {
+    const seller = await player('usd-s')
+    const buyer = await player('usd-b')
+    const lot = await soldListing(seller.character.id, buyer.character.id, 90)
+    await testPrisma.marketListing.update({ where: { id: lot.id }, data: { currency: 'USD' } })
+    const flow = await pairFlowToday(testPrisma, buyer.character.id, seller.character.id)
+    expect(flow.money).toBe(90 * BalanceConfig.economy.exchange.sellRate)
+    expect(checkPairFlow(flow, 10_000, false).reason).toBe('MONEY_CAP')
+  })
+
   it('покупка сверх суточного предела пары отклоняется, а не сигналится', async () => {
     const seller = await player('cap-s')
     const buyer = await player('cap-b')

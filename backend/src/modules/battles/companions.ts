@@ -21,6 +21,7 @@ import {
   gridDistance,
   hexNeighbours,
   samePosition,
+  stepAlongPath,
   stepTowardOrAround,
   type GridPosition,
   type PositionedParticipant,
@@ -215,7 +216,8 @@ export function companionTurn(params: {
   if (tactic === 'STANDARD' && params.ownerTargetId) {
     target = alive.find(t => t.id === params.ownerTargetId) ?? target
   }
-  if (tactic === 'DEFENSIVE') {
+  // Хозяина выбили — охранять некого: дерётся с ближайшим, а не стоит на месте.
+  if (tactic === 'DEFENSIVE' && owner.isAlive) {
     // Бьёт только того, кто подошёл к хозяину; иначе держится рядом с ним.
     const threat = [...alive]
       .filter(t => gridDistance(owner.position, t.position) <= 2)
@@ -244,7 +246,8 @@ function step(
   const board = params.board()
   const me = board.find(p => p.participantId === self)
   if (!me || !body.position) return null
-  const destination = stepTowardOrAround(body.position, toward).find(cell => canMoveTo(me, cell, board))
+  const destination = stepAlongPath(body.position, toward, board, self)
+    ?? stepTowardOrAround(body.position, toward).find(cell => canMoveTo(me, cell, board))
   if (!destination) return null
   const from = { ...body.position }
   body.position = { ...destination }

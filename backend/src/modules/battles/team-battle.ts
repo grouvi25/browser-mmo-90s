@@ -28,8 +28,11 @@ import { injuryEffects } from './injuries.formulas'
 import { recordFairInjury } from './hospital.service'
 import { normalizeTurn, type ZonalTurnInput } from './zones'
 import {
+  arenaBlockers,
   canAttackTarget,
+  gridDistance,
   resolveSimultaneousMoves,
+  type Arena,
   type GridPosition,
   type PositionedParticipant,
 } from './grid'
@@ -84,6 +87,9 @@ export interface LiveTeamState {
   roundDeadline?: number
   distance?: number
   grid?: { width: number; height: number }
+  /** Полоса боя один на один и преграды: бочки, забор осады. */
+  arena?: Arena | null
+  obstacles?: GridPosition[]
 }
 
 export function aliveOfSide(state: LiveTeamState, side: number): LiveTeamParticipant[] {
@@ -106,6 +112,8 @@ export function teamOutcome(state: LiveTeamState): { over: boolean; winnerSide: 
 
 export function teamPositioned(state: LiveTeamState): PositionedParticipant[] {
   return [
+    // Без преград через забор осады стреляли, а фигуры вставали прямо на него.
+    ...arenaBlockers(state.arena ?? undefined, state.obstacles),
     ...state.participants.map(p => ({
       participantId: p.participantId,
       side: p.side,
@@ -160,9 +168,8 @@ export function pickTeamTarget(
     if (requested) return requested
   }
   return enemies.reduce((closest, candidate) => {
-    const dCandidate = Math.abs(candidate.position.x - actor.position.x) + Math.abs(candidate.position.y - actor.position.y)
-    const dClosest = Math.abs(closest.position.x - actor.position.x) + Math.abs(closest.position.y - actor.position.y)
-    return dCandidate < dClosest ? candidate : closest
+    // Поле шестиугольное: «ближайший» — по шагам, а не по разнице столбцов и рядов.
+    return gridDistance(actor.position, candidate.position) < gridDistance(actor.position, closest.position) ? candidate : closest
   })
 }
 
