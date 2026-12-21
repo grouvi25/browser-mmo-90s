@@ -292,6 +292,33 @@ export function stepTowardOrAround(from: GridPosition, to: GridPosition): GridPo
   return [...direct, ...rest]
 }
 
+/**
+ * Первый шаг кратчайшего пути к цели в обход занятых клеток и преград; null — пути нет.
+ * Шаг «к цели напрямик» у забора осады ходил туда-сюда: забор надо обходить через ворота.
+ */
+export function stepAlongPath(from: GridPosition, to: GridPosition, board: readonly PositionedParticipant[], selfId: string): GridPosition | null {
+  const key = (cell: GridPosition) => `${cell.x}:${cell.y}`
+  const closed = new Set(board.filter(p => p.isAlive && p.participantId !== selfId).map(p => key(p.position)))
+  const goal = key(to)
+  const seen = new Set([key(from)])
+  let frontier = hexNeighbours(from).filter(cell => !closed.has(key(cell))).map(cell => ({ cell, first: cell }))
+  for (const item of frontier) seen.add(key(item.cell))
+  while (frontier.length > 0) {
+    const next: typeof frontier = []
+    for (const { cell, first } of frontier) {
+      const around = hexNeighbours(cell)
+      if (around.some(n => key(n) === goal)) return first
+      for (const n of around) {
+        if (seen.has(key(n)) || closed.has(key(n))) continue
+        seen.add(key(n))
+        next.push({ cell: n, first })
+      }
+    }
+    frontier = next
+  }
+  return null
+}
+
 /** Соседние клетки, отсортированные по удалению от угрозы. */
 export function stepAway(from: GridPosition, threat: GridPosition): GridPosition[] {
   return hexNeighbours(from)

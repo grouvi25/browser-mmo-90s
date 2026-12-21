@@ -76,7 +76,7 @@ describe('MarketService E4',()=>{beforeAll(()=>testPrisma.$connect());beforeEach
   await MarketService.cancel(seller.id, odd.listing.id)
   await testPrisma.marketListing.create({ data: {
    sellerCharacterId: seller.id, buyerCharacterId: buyer.id, type: 'RESOURCE', resourceTemplateId: res.id,
-   resourceAmount: 1, price: 490, currency: 'USD', listingFee: 0, status: 'SOLD', soldAt: new Date(), expiresAt: new Date(),
+   resourceAmount: 1, price: 98, currency: 'USD', listingFee: 0, status: 'SOLD', soldAt: new Date(), expiresAt: new Date(),
   } })
   const { listing } = await MarketService.createResource(seller.id, res.id, 10, 5000, uid('list'))
   await MarketService.buy(buyer.id, listing.id, uid('buy'), await MarketService.quote(buyer.id, listing.id, 2))

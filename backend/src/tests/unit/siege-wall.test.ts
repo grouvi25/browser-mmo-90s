@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SIEGE_WALL, arenaBlockers, canAttackTarget, canMoveTo, hexNeighbours, teamSpawnPositions, type GridPosition, type PositionedParticipant } from '../../modules/battles/grid'
+import { SIEGE_WALL, arenaBlockers, canAttackTarget, canMoveTo, hexNeighbours, stepAlongPath, teamSpawnPositions, type GridPosition, type PositionedParticipant } from '../../modules/battles/grid'
 
 // Дима 02.12: на осаде забор — стена, ворота открыты, во двор только через них.
 const fighter = (id: string, side: number, x: number, y: number): PositionedParticipant => ({ participantId: id, side, isAlive: true, position: { x, y } })
@@ -58,5 +58,29 @@ describe('Осада: забор Дома бригад', () => {
   it('обычный командный бой расставляется как раньше', () => {
     expect(teamSpawnPositions(2, 9)).toContainEqual({ x: 6, y: 6 })
     expect(teamSpawnPositions(2, 9, true)).not.toContainEqual({ x: 6, y: 6 })
+  })
+})
+
+describe('Обход забора', () => {
+  it('фигура доходит до цели от любой клетки к любой: забор обходит через ворота', () => {
+    const walls = arenaBlockers(undefined, SIEGE_WALL)
+    const cells: GridPosition[] = []
+    for (let x = 0; x < 10; x++) for (let y = 0; y < 10; y++) {
+      if (hexNeighbours({ x, y }).length && !SIEGE_WALL.some(w => w.x === x && w.y === y)) cells.push({ x, y })
+    }
+    // Каждая седьмая клетка старта: полный перебор 8 742 пар прогнан 22.12, здесь — быстрая сверка.
+    for (const start of cells.filter((_, i) => i % 7 === 0)) for (const goal of cells) {
+      if (key(start) === key(goal)) continue
+      let here = start
+      const near = () => hexNeighbours(here).some(c => key(c) === key(goal))
+      for (let step = 0; step < 20 && !near(); step++) {
+        const me = fighter('me', 1, here.x, here.y)
+        const next = stepAlongPath(here, goal, [...walls, me, fighter('goal', 2, goal.x, goal.y)], 'me')
+        if (!next) break
+        expect(canMoveTo(me, next, walls)).toBe(true)
+        here = next
+      }
+      expect(near(), `${key(start)} → ${key(goal)}`).toBe(true)
+    }
   })
 })

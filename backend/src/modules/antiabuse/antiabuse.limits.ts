@@ -13,7 +13,7 @@
 // =============================================================
 import type { Prisma } from '@prisma/client'
 import { BalanceConfig } from '../../config/balance.config'
-import { marketPriceInRub } from '../market/market.formulas'
+import { transferValueInRub } from '../market/market.formulas'
 
 const A = BalanceConfig.antiAbuse
 
@@ -103,7 +103,7 @@ export async function pairFlowToday(
     ...sales.map(row => ({ ...row, price: row._sum.basePrice ?? 0 })),
   ]
   return {
-    money: groups.reduce((sum, row) => sum + marketPriceInRub(row.price, row.currency), 0) + ((await buyFills)._sum.gross ?? 0),
+    money: groups.reduce((sum, row) => sum + transferValueInRub(row.price, row.currency), 0) + ((await buyFills)._sum.gross ?? 0),
     items: groups.reduce((sum, row) => sum + (row.type === 'ITEM' ? row._count : 0), 0),
   }
 }

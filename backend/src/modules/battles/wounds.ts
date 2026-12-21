@@ -75,6 +75,8 @@ export function woundedArmor(part: Wounded, armorFor: (zone: BodyZone) => number
 /** Оружие руки с учётом ран: выбитое — как пустая рука. Двуручное держат
  *  обеими руками: оно выпадает, когда выведена любая из них (№205). */
 export function heldWeapon<T>(part: Wounded, hand: AttackHand, weapon: T | null): T | null {
+  // Сломалось посреди боя — вещь уже в сумке (№131), дальше бьёт рука.
+  if ((weapon as { status?: string } | null)?.status === 'BROKEN') return null
   if (weapon && twoHandedHeld(weapon)) return isDisarmed(part, 'LEFT_HAND') || isDisarmed(part, 'RIGHT_HAND') ? null : weapon
   return isDisarmed(part, hand) ? null : weapon
 }

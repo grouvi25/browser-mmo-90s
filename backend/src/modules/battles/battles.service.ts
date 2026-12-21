@@ -105,6 +105,8 @@ import {
 // ── Таймер хода: 7 секунд, потом авто-блок ─────────────────────
 const TURN_TIMEOUT_MS = 60_000
 export const BATTLE_LOCK_TTL_MS = 15_000
+/** Столько раундов фигуры доигрывают без людей; не решили исход — ничья. */
+export const FIGURES_ONLY_ROUNDS = 40
 
 // ── Поле боя (движение/дистанция) ──────────────────────────────
 // Радиус оружия: у ближнего = 1, у дальнего — из шаблона (maxRange)
@@ -232,6 +234,8 @@ export interface LiveBattleState {
   obstacles?: GridPosition[]
   /** Дуэль из засады (обращение №196): итог — реанимация проигравшему, победитель без травм. */
   ambush?: AmbushInfo
+  /** Сколько раундов подряд на поле одни помощники и собаки. */
+  figuresOnly?: number
   /** Бой с ботом пригорода (Дима 15.12): опыт не режется «антифармом» и не трогает его счётчик. */
   outskirts?: boolean
 }
@@ -596,7 +600,7 @@ export function armorListFromEquipped(equippedArmor: ItemWithTemplate[], char?: 
 
 // Обмен ударами: attacker бьёт по своим зонам, defender блокирует свои зоны.
 // Возвращает результаты ударов, суммарный урон защитнику и суммарную ответку атакующему.
-export type HandStrikeResult = ZonalAttackResult & { sourceHand: AttackHand; weaponId: string | null }
+export type HandStrikeResult = ZonalAttackResult & { sourceHand: AttackHand; weaponId: string | null; intercepted?: boolean }
 
 export function executeStrikes(params: {
   attackerSnap: AttackerSnapshot
@@ -611,6 +615,10 @@ export function executeStrikes(params: {
   defenderHp: number
   /** Ответка только в пределах оружия защитника: без пистолета через всё поле не ответить (обращение 20). */
   counterReach?: { distance: number; range: number }
+  /** Удар по помощнику или собаке: сами фигуры не отвечают, и в журнал ответка не пишется. */
+  noCounter?: boolean
+  /** Помощник принял удар на себя: здоровье хозяина не тронуто, вторая рука бьёт дальше. */
+  intercept?: (damage: number) => boolean
 }): { results: HandStrikeResult[]; damageToDefender: number; counterToAttacker: number } {
   const results: HandStrikeResult[] = []
   let damageToDefender = 0
@@ -639,13 +647,15 @@ export function executeStrikes(params: {
     const counterLimit = !params.counterReach ? Infinity
       : maxDistance <= 0 ? params.counterReach.range
       : params.counterReach.range > maxDistance ? -1 : maxDistance
-    if (r.counterDamage > 0 && params.counterReach && params.counterReach.distance > counterLimit) {
+    if (r.counterDamage > 0 && (params.noCounter || (params.counterReach && params.counterReach.distance > counterLimit))) {
       r.counterDamage = 0
       r.logParts = r.logParts.map(part => part.replace(/ \+ ответка \d+/, ''))
     }
     if (r.hit && !r.dodge && !r.block) {
       damageToDefender += r.finalDamage
-      hpLeft = Math.max(0, hpLeft - r.finalDamage)
+      const intercepted = params.intercept?.(r.finalDamage) ?? false
+      if (intercepted) (r as HandStrikeResult).intercepted = true
+      else hpLeft = Math.max(0, hpLeft - r.finalDamage)
       // Выбитый этим ударом уже не отвечает.
       if (hpLeft <= 0 && r.counterDamage > 0) {
         r.counterDamage = 0
@@ -675,8 +685,11 @@ async function applyZonalArmorWear(
   const counts = new Map<BodyZone, number>()
   for (const z of hitZones) counts.set(z, (counts.get(z) ?? 0) + 1)
 
+  // Одна вещь прикрывает несколько зон (перчатки — обе руки): износ копится
+  // по вещи и пишется один раз, иначе вторая зона затирала первую.
+  const lostByItem = new Map<ItemWithTemplate, number>()
+  const armorList = armorListFromEquipped(equippedArmor)
   for (const [zone, n] of counts) {
-    const armorList = armorListFromEquipped(equippedArmor)
     // находим первый предмет, прикрывающий зону
     const idx = equippedArmor.findIndex((_, i) => {
       const el = armorList[i]
@@ -685,9 +698,10 @@ async function applyZonalArmorWear(
     if (idx === -1) continue
     const item = equippedArmor[idx]
     const lost = rollWear(n, BalanceConfig.durability.armorLossPerHit)
-    if (lost === 0) continue
-    const newDur = Math.max(0, item.durabilityCurrent - lost)
-    await ItemsRepository.updateDurability(item.id, newDur)
+    if (lost > 0) lostByItem.set(item, (lostByItem.get(item) ?? 0) + lost)
+  }
+  for (const [item, lost] of lostByItem) {
+    await ItemsRepository.updateDurability(item.id, Math.max(0, item.durabilityCurrent - lost))
   }
 }
 
@@ -1711,6 +1725,21 @@ export const BattleService = {
       if (action === 'surrender') {
         playerPart.isSurrendered = true
         playerPart.isAlive = false
+        // Групповой бой сдача одного не заканчивает: он уходит с поля со своими
+        // фигурами, остальные дерутся дальше. Раньше бой закрывался как дуэль с первым
+        // попавшимся бойцом, даже своим.
+        if (state.type === 'CLAN') {
+          playerPart.pendingAction = undefined
+          playerPart.pendingTurn = undefined
+          if (playerPart.helper) playerPart.helper.summoned = false
+          if (playerPart.dog) playerPart.dog.summoned = false
+          await BattleRedis.setState(battleId, state)
+          const over = teamOutcome(state as unknown as LiveTeamState).over
+          if (over || state.participants.every(p => !p.isAlive || p.isSurrendered || p.hasActedThisRound)) {
+            return await this._resolveRoundTeam(battleId, state)
+          }
+          return { waiting: true, surrendered: true, roundNumber: state.roundNumber }
+        }
         state.status = 'finishing'
         await BattleRedis.setState(battleId, state)
 
@@ -1750,7 +1779,8 @@ export const BattleService = {
 
       // ── Смена оружия ─────────────────────────────────────
       // Предмет из кармана в дуэли идёт общим путём ниже: он не тратит ход (№32).
-      if (state.type === 'PVP_DUEL' && action === 'change_weapon') {
+      // В групповом бою смена тоже ждёт конца раунда: раньше она одна проматывала раунд всем.
+      if (state.type !== 'PVE_BOT' && action === 'change_weapon') {
         if (!targetItemId) throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'No item specified', 400)
         const item = await ItemsRepository.findInstanceById(targetItemId)
         if (!item || item.ownerId !== char.id) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
@@ -1762,7 +1792,9 @@ export const BattleService = {
         playerPart.hasActedThisRound = true
         await BattleRedis.setState(battleId, state)
         const allActed = state.participants.every(p => !p.isAlive || p.isSurrendered || p.hasActedThisRound)
-        if (allActed) return await this._resolveRoundPvp(battleId, state)
+        if (allActed) {
+          return state.type === 'CLAN' ? await this._resolveRoundTeam(battleId, state) : await this._resolveRoundPvp(battleId, state)
+        }
         return { waiting: true, roundNumber: state.roundNumber }
       }
 
@@ -1927,6 +1959,9 @@ export const BattleService = {
     const applied = await applyBattleEffect(state, playerPart, char, item.template)
     if (hpRestore <= 0 && !applied) throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Этот предмет пока нельзя применить', 400)
     const newHp = Math.min(playerPart.hpMax, playerPart.hpCurrent + hpRestore)
+    // Вылеченное идёт в зачёт урона противника («Ревизия 2»); с №32 этот путь его терял.
+    const healed = newHp - playerPart.hpCurrent
+    playerPart.healedTotal += healed
     playerPart.hpCurrent = newHp
 
     // Consume the item — использованный расходник сразу удаляется из инвентаря
@@ -1942,7 +1977,7 @@ export const BattleService = {
         hit: false, dodge: false, block: false, crit: false,
         rawDamage: 0, finalDamage: 0,
         logLine: hpRestore > 0
-          ? `Использовал ${item.template.name}: +${hpRestore} HP (теперь ${newHp}/${playerPart.hpMax})`
+          ? `Использовал ${item.template.name}: +${healed} HP (теперь ${newHp}/${playerPart.hpMax})`
           : `Использовал ${item.template.name}: ${applied}`,
       },
     })
@@ -1954,7 +1989,7 @@ export const BattleService = {
     const enemy = state.participants.find(p => p.isAlive && p.side !== playerPart.side)
     return {
       itemUsed: item.template.name,
-      hpRestored: hpRestore,
+      hpRestored: healed,
       playerHp: playerPart.hpCurrent,
       ...(enemy ? { botHp: enemy.hpCurrent } : {}),
       battleOver: false,
@@ -1962,7 +1997,7 @@ export const BattleService = {
         actor: 'player', action: 'use_item',
         hit: false, dodge: false, block: false, crit: false, lucky: false,
         rawDamage: 0, finalDamage: 0, counterDamage: 0,
-        logParts: [`${item.template.name}: ${[hpRestore > 0 ? `+${hpRestore} HP` : '', applied ?? ''].filter(Boolean).join(', ')}`],
+        logParts: [`${item.template.name}: ${[hpRestore > 0 ? `+${healed} HP` : '', applied ?? ''].filter(Boolean).join(', ')}`],
       }],
     }
   },
@@ -2008,7 +2043,8 @@ export const BattleService = {
     const equippedItems = await ItemsRepository.findEquipped(char.id)
     const equippedArmor = equippedItems.filter(i => (i.template.type === 'ARMOR' || (i.template.type === 'ACCESSORY' && i.durabilityCurrent > 0)))
     const playerArmorList = armorListFromEquipped(equippedArmor, char, [leftWeapon, rightWeapon])
-    const playerGear = gearOf(equippedItems)
+    // Как в дуэли: выбитое из руки оружие своих прибавок до конца боя не даёт.
+    const playerGear = gearOf([leftWeapon, rightWeapon, ...equippedArmor])
 
     const [leftAttackerSnap, rightAttackerSnap] = await Promise.all([
       buildAttackerSnapshotAsync(char, leftWeapon, leftSkill.skillLevel, equippedArmor, playerGear),
@@ -2103,6 +2139,7 @@ export const BattleService = {
         attackZones: botShots(botTurn.attackZones, gridDistance(botPart.position, body.position)),
         blockedZones: [],
         defenderHp: body.hp,
+        noCounter: true,
       })
       for (const r of res.results) {
         if (r.hit && !r.dodge && !r.block) {
@@ -2154,14 +2191,19 @@ export const BattleService = {
         blockedZones: playerTurn.blockZones,
         counterReach: { distance: gridDistance(gridBot.position, gridPlayer.position), range: playerRange },
         defenderHp: playerHp,
+        intercept: damage => {
+          if (!helperIntercepts(helper, playerPart.position)) return false
+          damageHelper(helper!, damage)
+          return true
+        },
       })
       let intercepted = 0
       for (const r of res.results) {
         // Обращение №69: ход с перемещением идёт без блоков, а в журнале выглядело как удар мимо блока.
         if (playerTurn.moveTo && r.hit && !r.dodge && !r.block) r.logParts.push('блока не было: ход ушёл на перемещение')
-        if (r.hit && !r.dodge && !r.block && helperIntercepts(helper, playerPart.position)) {
-          // Помощник принял удар на себя: урон идёт в него, не в хозяина.
-          damageHelper(helper!, r.finalDamage); botPart.hitsLanded++; intercepted += r.finalDamage
+        if (r.intercepted) {
+          // Помощник принял удар на себя: урон ушёл в него, не в хозяина.
+          botPart.hitsLanded++; intercepted += r.finalDamage
           turns.push({ actor: 'bot', r, intercepted: true })
           continue
         }
@@ -2227,7 +2269,7 @@ export const BattleService = {
       for (const kind of ['helper', 'dog'] as const) {
         if (botHp <= 0) break
         const event = companionTurn({
-          owner: { ...playerPart, isAlive: true } as unknown as LiveParticipant, kind,
+          owner: { ...playerPart, isAlive: false } as unknown as LiveParticipant, kind,
           enemies: [{ id: botPart.participantId, side: botPart.side, position: botPart.position }],
           ownerTargetId: botPart.participantId,
           board: () => positionedParticipants(state),
@@ -2526,7 +2568,7 @@ export const BattleService = {
    * число, цель у каждого своя, и удары идут по одному в порядке
    * инициативы, а не парой.
    */
-  async _resolveRoundTeam(battleId: string, state: LiveBattleState) {
+  async _resolveRoundTeam(battleId: string, state: LiveBattleState): Promise<Record<string, unknown> & { battleOver: boolean }> {
     const teamState = state as unknown as LiveTeamState
     const fighters = state.participants.filter(p => p.characterId)
 
@@ -2596,7 +2638,7 @@ export const BattleService = {
         const body = owner && (companionTarget.kind === 'helper' ? owner.helper : owner.dog)
         if (owner && body && owner.side !== actor.side && body.summoned && body.alive && body.position) {
           const board = teamPositioned(teamState)
-          const actorCell = board.find(p => p.participantId === actor.participantId)!
+          const actorCell = { ...board.find(p => p.participantId === actor.participantId)!, isAlive: true }
           const targetCell = board.find(p => p.participantId === ctx.turn.targetParticipantId)
           const reach = targetCell && ctx.turn.attackHands.every(hand => canAttackTarget(
             actorCell, targetCell, board,
@@ -2621,6 +2663,7 @@ export const BattleService = {
               attackHands: ctx.turn.attackHands,
               blockedZones: [],
               defenderHp: body.hp,
+              noCounter: true,
             })
             for (const r of res.results) {
               if (r.hit && !r.dodge && !r.block) {
@@ -2647,7 +2690,8 @@ export const BattleService = {
       if (!targetCtx) continue
 
       const board = teamPositioned(teamState)
-      const actorCell = board.find(p => p.participantId === actor.participantId)!
+      // Выбитый раньше в этом же раунде свой удар наносит (Дима 09.12): для доски он ещё на ногах.
+      const actorCell = { ...board.find(p => p.participantId === actor.participantId)!, isAlive: true }
       const targetCell = board.find(p => p.participantId === target.participantId)!
       const inRange = ctx.turn.attackHands.every(hand => canAttackTarget(
         actorCell, targetCell, board,
@@ -2686,13 +2730,18 @@ export const BattleService = {
           distance: gridDistance(actor.position, target.position),
           range: Math.max(weaponRangeOf(heldWeapon(target, 'LEFT_HAND', targetCtx.weaponLeft)), weaponRangeOf(heldWeapon(target, 'RIGHT_HAND', targetCtx.weaponRight))),
         },
+        intercept: damage => {
+          if (!helperIntercepts(target.helper, target.position)) return false
+          damageHelper(target.helper!, damage)
+          return true
+        },
       })
       let intercepted = 0
       for (const r of res.results) {
         if ((targetCtx.turn.moveTo || targetCtx.turn.moved) && r.hit && !r.dodge && !r.block) r.logParts.push('блока не было: ход ушёл на перемещение')
-        if (r.hit && !r.dodge && !r.block && helperIntercepts(target.helper, target.position)) {
+        if (r.intercepted) {
           // Помощник цели принял удар на себя.
-          damageHelper(target.helper!, r.finalDamage); actor.hitsLanded++; intercepted += r.finalDamage
+          actor.hitsLanded++; intercepted += r.finalDamage
           roundTurns.push({ actor, target, r, intercepted: true })
           continue
         }
@@ -2775,7 +2824,8 @@ export const BattleService = {
       }
     }
 
-    for (const part of fighters) part.isAlive = part.hpCurrent > 0
+    // Сдавшийся здоров, но на поле не возвращается.
+    for (const part of fighters) part.isAlive = part.hpCurrent > 0 && !part.isSurrendered
 
     // ── Журнал и износ ─────────────────────────────────────
     const roundNumber = state.roundNumber
@@ -2813,6 +2863,8 @@ export const BattleService = {
       return other.kind === 'helper' ? { targetHelperId: otherOwner?.helper?.id } : { targetPetId: otherOwner?.dog?.id }
     }))
     const blockRecords = [...contexts.values()]
+      // Только те, кто сходил: выбитые раньше раунд за раундом «уходили в защиту».
+      .filter(ctx => aliveAtStart.has(ctx.part.participantId) && ctx.part.hasActedThisRound)
       .filter(ctx => blockedOnly(ctx.turn, moved.has(ctx.part.participantId)))
       .map(ctx => ({ battleId, roundNumber, actorCharId: ctx.char.id, action: 'BLOCK' as BattleAction, ...idleNote(ctx.turn) }))
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -2823,7 +2875,10 @@ export const BattleService = {
     }
 
     // ── Итог ───────────────────────────────────────────────
-    const outcome = teamOutcome(teamState)
+    const peopleLeft = state.participants.some(p => p.isAlive && !p.isSurrendered)
+    state.figuresOnly = peopleLeft ? 0 : (state.figuresOnly ?? 0) + 1
+    const settled = teamOutcome(teamState)
+    const outcome = settled.over || state.figuresOnly <= FIGURES_ONLY_ROUNDS ? settled : { over: true, winnerSide: null }
     if (outcome.over) {
       state.status = 'finishing'
       await BattleRedis.setState(battleId, state)
@@ -2843,6 +2898,9 @@ export const BattleService = {
       part.pendingTurn = undefined
     }
     await BattleRedis.setState(battleId, state)
+    // Людей на поле не осталось, стоят только помощники и собаки: ходить некому, и бой
+    // зависал навсегда. Доигрывают сами, пока одна сторона не выбита или не вышли раунды.
+    if (!peopleLeft) return await this._resolveRoundTeam(battleId, state)
 
     return {
       roundNumber,
@@ -2987,7 +3045,7 @@ export const BattleService = {
       for (const r of res.results) {
         if ((defTurn.moveTo || defTurn.moved) && r.hit && !r.dodge && !r.block) r.logParts.push('блока не было: ход ушёл на перемещение')
         if (r.hit && !r.dodge && !r.block) {
-          const stripped = registerWound(defPart, r.zone, r.finalDamage)
+          const stripped = registerWound(defPart, r.zone, r.finalDamage, defPart === part1 ? armsHolding(weapon1Left, weapon1Right) : armsHolding(weapon2Left, weapon2Right))
           if (stripped) r.logParts.push(stripped)
           if (defPart === part1) { hp1 = Math.max(0, hp1 - r.finalDamage); hitZonesOn1.push(r.zone) }
           else { hp2 = Math.max(0, hp2 - r.finalDamage); hitZonesOn2.push(r.zone) }
@@ -3184,14 +3242,17 @@ export const BattleService = {
       const pairToday = Math.max(0, (await pairBattlesToday(tx, char1.id, char2.id)) - 1)
       const repeatCoeff = repeatBattleCoeff(pairToday)
 
+      // В журнал и ответ идёт ровно то, что начислено: раньше там стоял опыт без повтора.
+      const gained1 = Math.round(exp1 * repeatCoeff)
+      const gained2 = Math.round(exp2 * repeatCoeff)
       const progression1 = await applyBattleProgression(tx, char1, {
-        expGain: Math.round(exp1 * repeatCoeff),
+        expGain: gained1,
         hpCurrentAfterBattle: part1.hpCurrent,
         won: winnerId === char1.id,
       })
 
       const progression2 = await applyBattleProgression(tx, char2, {
-        expGain: Math.round(exp2 * repeatCoeff),
+        expGain: gained2,
         hpCurrentAfterBattle: part2.hpCurrent,
         won: winnerId === char2.id,
       })
@@ -3240,7 +3301,7 @@ export const BattleService = {
             hpCurrent: part.hpCurrent, isAlive: part.isAlive, isSurrendered: part.isSurrendered,
             damageDealt: part.damageDealt, damageReceived: part.damageReceived,
             hitsLanded: part.hitsLanded, hitsTaken: part.hitsTaken,
-            expGained: char.id === char1.id ? exp1 : exp2,
+            expGained: char.id === char1.id ? gained1 : gained2,
             moneyGained: 0,
           },
         })
@@ -3260,15 +3321,15 @@ export const BattleService = {
 
       audit('battle.finished', {
         battleId, type: 'PVP_DUEL', winnerId,
-        char1: { id: char1.id, exp: exp1, wskExp: wskExp1 },
-        char2: { id: char2.id, exp: exp2, wskExp: wskExp2 },
+        char1: { id: char1.id, exp: gained1, wskExp: wskExp1 },
+        char2: { id: char2.id, exp: gained2, wskExp: wskExp2 },
       })
 
       return {
         battleOver: true,
         winnerId,
-        char1: { expGain: exp1, weaponExpGain: wskExp1, newLevel: progression1.newLevel, levelsGained: progression1.levelsGained, hp: Math.max(1, part1.hpCurrent) },
-        char2: { expGain: exp2, weaponExpGain: wskExp2, newLevel: progression2.newLevel, levelsGained: progression2.levelsGained, hp: Math.max(1, part2.hpCurrent) },
+        char1: { expGain: gained1, weaponExpGain: wskExp1, newLevel: progression1.newLevel, levelsGained: progression1.levelsGained, hp: Math.max(1, part1.hpCurrent) },
+        char2: { expGain: gained2, weaponExpGain: wskExp2, newLevel: progression2.newLevel, levelsGained: progression2.levelsGained, hp: Math.max(1, part2.hpCurrent) },
         rounds: state.roundNumber,
       }
     })

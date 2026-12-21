@@ -11,7 +11,7 @@ import{AppError}from'../../shared/errors/app-error'
 import{ErrorCode}from'../../shared/errors/error-codes'
 import{EconomyService}from'../economy/economy.service'
 import{ResourcesService}from'../resources/resources.service'
-import { calcListingFee, marketListingExpiresAt, marketPriceInRub } from './market.formulas'
+import { calcListingFee, marketListingExpiresAt, marketPriceInRub, transferValueInRub } from './market.formulas'
 import{auditSuspiciousPrice,recordMarketCancel,recordPairTrade}from'./market-abuse'
 import{checkPairFlow,pairFlowToday}from'../antiabuse/antiabuse.limits'
 import{marketClanRelation,marketPriceForRelation}from'../clans/clans-market'
@@ -84,7 +84,7 @@ export const MarketService={
    }
    const sellerId = listing.sellerCharacterId
    const pairFlow = await pairFlowToday(tx, buyerId, sellerId)
-   const verdict = checkPairFlow(pairFlow, marketPriceInRub(basePrice, listing.currency), listing.type === 'ITEM')
+   const verdict = checkPairFlow(pairFlow, transferValueInRub(basePrice, listing.currency), listing.type === 'ITEM')
    if (!verdict.allowed) {
     const message = verdict.reason === 'MONEY_CAP'
      ? `Суточный предел между двумя аккаунтами: ${verdict.moneyCap} ₽`

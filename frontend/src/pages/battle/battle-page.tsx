@@ -521,6 +521,8 @@ export function BattlePage() {
   // Caesar 03.12: погибший в групповом бою видел активные кнопки хода. Выбыл — только смотрит.
   const fallen = !!pPart && (!pPart.isAlive || !!pPart.isSurrendered)
   const canAct = !battleOver && !actionMut.isPending && !turnDone && !pPart?.frozen && !fallen
+  // Замёрзший ходить не может, а сдаться может в любой момент: сервер это разрешает.
+  const canSurrender = canAct || (!!pPart?.frozen && !battleOver && !actionMut.isPending && !fallen)
   const targetInRange = playerRange == null || currentDistance <= playerRange
   const outOfRangeHands = ([['LEFT_HAND', playerProfile?.primaryRange ?? playerRange ?? 1], ['RIGHT_HAND', playerProfile?.secondaryRange ?? 1]] as const)
     .filter(([, range]) => currentDistance > range).map(([hand]) => hand)
@@ -755,7 +757,7 @@ export function BattlePage() {
               onClick={() => { setShowLog(false); setPocketsOpen(value => !value) }}>
               <Backpack size={13} />{pocketSlots.filter(Boolean).length > 0 && <i>{pocketSlots.filter(Boolean).length}</i>}
             </button>
-            <button type="button" className="is-surrender" aria-label="Сдаться" title="Сдаться" disabled={!canAct} onClick={() => act('surrender')}>
+            <button type="button" className="is-surrender" aria-label="Сдаться" title="Сдаться" disabled={!canSurrender} onClick={() => act('surrender')}>
               <Flag size={13} />
             </button>
           </span>
@@ -877,7 +879,7 @@ export function BattlePage() {
               <Backpack size={13} /> Карман {pocketSlots.filter(Boolean).length}
             </button>
             <button type="button" onClick={() => { setPocketsOpen(false); setShowLog(value => !value) }}>Весь лог</button>
-            <button type="button" className="is-surrender" disabled={!canAct} onClick={() => act('surrender')}>
+            <button type="button" className="is-surrender" disabled={!canSurrender} onClick={() => act('surrender')}>
               <Flag size={13} /> Сдаться
             </button>
           </span>
