@@ -1,6 +1,6 @@
 import amulet from './amulet.svg';import fists from'./weapon_fists.webp';import knife from'./weapon_knife_basic.webp';import pipe from'./weapon_pipe_basic.webp';import pm from'./weapon_pistol_pm.webp';import shotgun from'./weapon_shotgun_basic.webp';import jacket from'./armor_jacket_basic.webp';import cap from'./armor_cap_basic.webp';import jeans from'./armor_jeans_basic.webp';import boots from'./armor_boots_basic.webp';import vest from'./armor_vest_basic.webp';import bandage from'./consumable_bandage.webp';import aid from'./consumable_first_aid_kit.webp';import energy from'./consumable_energy_drink.webp';
-// Иконки брони и одежды от дизайнера (06.11): файл называется кодом вещи и подключается сам.
-const DESIGN = import.meta.glob('./{armor,tb_item}_*.webp', { eager: true, import: 'default' }) as Record<string, string>
+// Иконки брони и одежды от дизайнера (06.11), инструментов (13.12): файл называется кодом вещи и подключается сам.
+const DESIGN = import.meta.glob('./{armor,tb_item,tool}_*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const BY_CODE: Record<string, string> = Object.fromEntries(Object.entries(DESIGN).map(([path, url]) => [path.slice(2, -'.webp'.length), url]))
 // Украшения ювелира (30.11): свои картинки, пока Дима не загрузит другие в админке.
 const JEWELRY = import.meta.glob('./tb_jwl_*.svg', { eager: true, import: 'default' }) as Record<string, string>
