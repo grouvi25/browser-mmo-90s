@@ -74,8 +74,8 @@ const MINE_HOLD_SEC = 600
 const REACH_SLACK = 40
 
 /** look — какой персонаж нарисован: m1–m3 или w1–w3 (комплект анимаций Димы 09.12). */
-/** battle — идёт бой с ботом пригорода (Дима 13.12: «в бою перс не пропадает»). */
-export type Walker = { id: string; nick: string; level: number; look?: string; path: Path; at: number; seen: number; sid?: string; away?: boolean; battle?: string }
+/** battle — идёт бой с ботом пригорода (Дима 13.12: «в бою перс не пропадает»). tool — вид находки, чей инструмент у него с собой. */
+export type Walker = { id: string; nick: string; level: number; look?: string; path: Path; at: number; seen: number; sid?: string; away?: boolean; battle?: string; tool?: string }
 export type Find = { id: string; kind: string; x: number; y: number; sprite: number }
 /** x, y — место бота; route/pause/at — его прогулка вокруг места (strollAt). */
 export type Mob = { id: string; kind: string; x: number; y: number } & Partial<Stroll>
@@ -234,7 +234,7 @@ async function walker(characterId: string, now = Date.now()): Promise<Walker | n
   return now - w.seen > awayMs() ? null : w
 }
 
-const publicWalker = (w: Walker) => ({ id: w.id, nick: w.nick, level: w.level, look: w.look ?? 'm1', path: w.path, at: w.at, away: !!w.away, battle: w.battle ?? null })
+const publicWalker = (w: Walker) => ({ id: w.id, nick: w.nick, level: w.level, look: w.look ?? 'm1', path: w.path, at: w.at, away: !!w.away, battle: w.battle ?? null, tool: w.tool ?? null })
 
 /** Персонаж на карте: по полу из анкеты, а из трёх вариантов — всегда один и тот же у игрока. */
 export function lookOf(characterId: string, gender: string | null | undefined): string {
@@ -342,6 +342,27 @@ async function stopMining(characterId: string) {
   await redis.del(KEY.mining(characterId))
   await redis.eval("if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end", 1, KEY.claim(mining.nodeId), characterId)
   publish(OUTSKIRTS_ROOM, 'outskirts:mining', { id: mining.nodeId, by: null })
+}
+
+/**
+ * Инструмент за плечом при ходьбе (№233): чем добывал последним, пока он цел; иначе
+ * первый, что есть на складе. Рукавицы не несут, их видно только за работой.
+ */
+const CARRIED = ['wood', 'stone']
+async function carriedTool(characterId: string, last?: string): Promise<string | undefined> {
+  const kinds = CARRIED.filter(kind => C().finds[kind])
+  const owned = await prisma.itemInstance.findMany({
+    where: { ownerId: characterId, status: 'NORMAL', usesLeft: { gt: 0 }, template: { code: { in: kinds.map(kind => C().finds[kind].tool) } } },
+    select: { template: { select: { code: true } } },
+  })
+  const has = (kind?: string) => !!kind && kinds.includes(kind) && owned.some(row => row.template.code === C().finds[kind].tool)
+  return has(last) ? last : kinds.find(has)
+}
+
+/** Сменил инструмент: место и маршрут не трогаем, остальные увидят со следующим шагом. */
+async function carry(characterId: string, tool: string | undefined) {
+  const w = await walker(characterId)
+  if (w && w.tool !== tool) await getRedis().hset(KEY.players, characterId, JSON.stringify({ ...w, tool }))
 }
 
 /** Целый инструмент со склада под эту находку, самый потрёпанный — первым. */
@@ -455,7 +476,7 @@ export const OutskirtsService = {
     // Где стоял до перестройки карты (карта v2, 09.12), туда уже не дойти: ставим к воротам.
     const stood = before ? walkerAt(before, Math.min(now, before.seen + awayMs())) : null
     const here = stood && reachable(stood.x, stood.y) ? stood : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
-    const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, look: lookOf(character.id, character.gender), path: [here, here], at: now, seen: now, sid }
+    const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, look: lookOf(character.id, character.gender), path: [here, here], at: now, seen: now, sid, tool: await carriedTool(character.id, before?.tool) }
     await getRedis().hset(KEY.players, w.id, JSON.stringify(w))
     await prisma.character.update({ where: { id: character.id }, data: { location: OUTSKIRTS_LOCATION } })
     publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(w))
@@ -550,6 +571,7 @@ export const OutskirtsService = {
       const until = now + C().mineSec * 1000
       if (await redis.set(KEY.claim(nodeId), character.id, 'EX', C().mineSec + MINE_HOLD_SEC, 'NX') !== 'OK') refuse('Это уже добывает другой')
       await redis.set(KEY.mining(character.id), JSON.stringify({ nodeId, until }), 'EX', C().mineSec + MINE_HOLD_SEC)
+      if (CARRIED.includes(node.kind)) await carry(character.id, node.kind)
       publish(OUTSKIRTS_ROOM, 'outskirts:mining', { id: nodeId, by: character.id })
       return { mining: { nodeId, until }, now }
     }
@@ -576,6 +598,7 @@ export const OutskirtsService = {
       await redis.hset(KEY.nodes, nodeId, raw!)
       throw error
     }
+    if (toolLeft! <= 0) await carry(character.id, await carriedTool(character.id, node.kind))
     const usedToday = await redis.incr(dayKey)
     await redis.expire(dayKey, 2 * 86_400)
     const amount = between(row.min, row.max) || 1

@@ -35,6 +35,8 @@ const GROUND_FILES = import.meta.glob('./assets/ground-*.webp', { eager: true, i
 // добыча игроков act-*.
 const WALK_FILES = import.meta.glob('./assets/walk-*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const ACT_FILES = import.meta.glob('./assets/act-*.webp', { eager: true, import: 'default' }) as Record<string, string>
+/** Топор и кирка за плечом при ходьбе (№233): в листах ходьбы инструмента нет, рисуем поверх. */
+const TOOL_FILES = import.meta.glob('./assets/tool-*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const DECOR = MAP.decor
 const DECOR_BY_ID = new Map(DECOR.map(d => [d.id, d]))
 /** Опоры твёрдых предметов (гаражи, лавки, забор): [x0, y0, x1, y1] и низ картинки. */
@@ -57,6 +59,10 @@ function depth(x: number, y: number): number {
 const FRAME = 96
 const ANCHOR = { x: 48, y: 82 }
 const FRAME_MS = 120
+/** Центр инструмента в кадре по строкам листа (вниз, влево, вправо, вверх): со спины он поверх фигуры, иначе за плечом. */
+const CARRY = [{ x: 58, y: 32, flip: false, over: false }, { x: 56, y: 34, flip: false, over: false }, { x: 40, y: 34, flip: true, over: false }, { x: 50, y: 39, flip: false, over: true }]
+/** Файл вдвое крупнее, чем на карте: не мылится при приближении. */
+const TOOL_SCALE = 0.5
 /** Боты ходят вдвое медленнее игрока — и шагают реже. */
 const MOB_FRAME_MS = 180
 /** Кадр стойки: ноги вместе (нулевой — широкий шаг). */
@@ -277,6 +283,9 @@ export function OutskirtsPage() {
     const onMining = ({ id, by }: { id: string; by: string | null }) => {
       const node = w.nodes.get(id)
       if (node) w.nodes.set(id, { ...node, busyBy: by })
+      // Взялся за дерево или камень — этот инструмент и понесёт дальше.
+      const walker = by ? w.walkers.get(by) : undefined
+      if (walker && node && TOOL_FILES[`./assets/tool-${node.kind}.webp`]) w.walkers.set(walker.id, { ...walker, tool: node.kind })
     }
     const onAttacked = ({ battleId, by }: { battleId: string; by: string }) => {
       w.busy = true
@@ -746,7 +755,20 @@ export function OutskirtsPage() {
             ctx.drawImage(act, f * ACT.frame, r * ACT.frame, ACT.frame, ACT.frame, -ACT.anchor.x, -ACT.anchor.y, ACT.frame, ACT.frame)
             ctx.restore()
           } else if (ready(sheet)) {
-            ctx.drawImage(sheet, col * FRAME, row * FRAME, FRAME, FRAME, pos.at.x - ANCHOR.x, pos.at.y - ANCHOR.y, FRAME, FRAME)
+            const body = () => ctx.drawImage(sheet, col * FRAME, row * FRAME, FRAME, FRAME, pos.at.x - ANCHOR.x, pos.at.y - ANCHOR.y, FRAME, FRAME)
+            const file = walker.tool ? TOOL_FILES[`./assets/tool-${walker.tool}.webp`] : undefined
+            const tool = file ? image(file) : null
+            const hold = CARRY[row] ?? CARRY[0]
+            if (hold.over) body()
+            if (tool && ready(tool)) {
+              const tw = tool.naturalWidth * TOOL_SCALE, th = tool.naturalHeight * TOOL_SCALE
+              ctx.save()
+              ctx.translate(pos.at.x - ANCHOR.x + hold.x, pos.at.y - ANCHOR.y + hold.y + (col % 2))
+              if (hold.flip) ctx.scale(-1, 1)
+              ctx.drawImage(tool, -tw / 2, -th / 2, tw, th)
+              ctx.restore()
+            }
+            if (!hold.over) body()
           }
           ctx.filter = 'none'
         } })

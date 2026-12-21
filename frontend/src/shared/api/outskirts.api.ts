@@ -4,7 +4,7 @@ export type OutskirtsPoint = { x: number; y: number }
 /** look — персонаж на карте: m1–m3, w1–w3 (сервер выбирает по полу). */
 /** away — свернул игру или потерял связь: стоит на месте (Дима 13.12). */
 /** battle — дерётся с ботом, бой можно смотреть (Дима 13.12). */
-export type OutskirtsWalker = { id: string; nick: string; level: number; look?: string; path: OutskirtsPoint[]; at: number; away?: boolean; battle?: string | null }
+export type OutskirtsWalker = { id: string; nick: string; level: number; look?: string; path: OutskirtsPoint[]; at: number; away?: boolean; battle?: string | null; /** Инструмент за плечом: wood — топор, stone — кирка. */ tool?: string | null }
 export type OutskirtsNode = { id: string; kind: string; x: number; y: number; sprite: number; name: string; busyBy?: string | null }
 /** x, y — место бота; route/pause/at — прогулка вокруг него (strollAt в outskirts-geo). */
 export type OutskirtsMob = { id: string; kind: string; x: number; y: number; name: string; stronger: boolean; route?: OutskirtsPoint[]; pause?: number; at?: number }

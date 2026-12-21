@@ -332,6 +332,28 @@ describe('пригород', () => {
     expect(got.bag.reduce((sum, row) => sum + row.amount, 0)).toBe(first.amount + got.amount)
   })
 
+  it('инструмент за плечом (№233): есть на складе — видно всем; взялся за камень — несёт кирку; сломалась — топор', async () => {
+    const p = await player(5), other = await player(5)
+    await OutskirtsService.join(other.user.id)
+    const seen = async () => (await OutskirtsService.state(other.character.id)).players.find(w => w.id === p.character.id)?.tool
+    await OutskirtsService.join(p.user.id)
+    expect(await seen()).toBeNull()
+    await giveTools(p, 1)
+    await OutskirtsService.join(p.user.id)
+    expect(await seen()).toBe('wood')
+    await place(p, field)
+    const stone: Find = { id: crypto.randomUUID(), kind: 'stone', x: field.x, y: field.y, sprite: 42 }
+    await put('nodes', stone)
+    await OutskirtsService.collect(p.user.id, stone.id)
+    expect(await seen()).toBe('stone')
+    // Пошёл — инструмент остаётся с ним, место и маршрут не сбились.
+    const moved = await OutskirtsService.walk(p.character.id, [field, { x: field.x + 200, y: field.y }])
+    expect(moved.tool).toBe('stone')
+    await place(p, field)
+    await mine(p.user.id, stone.id)
+    expect(await seen()).toBe('wood')
+  })
+
   it('нападение: только рядом и не у ворот; дуэль; проигравший отдаёт мешок и уходит в город', async () => {
     const hunter = await player(6)
     const victim = await player(5)
