@@ -210,14 +210,16 @@ export const MENU = {
     zoneNote: box(36, 620, 282, 24),
     /** зоны тела — те же шесть, что в боевой системе. Раньше правая нога
         стояла под ключом LEGS_R и карточка сводила её обратно к LEGS:
-        зона была одна на обе ноги. Теперь ноги разведены, костыль снят. */
+        зона была одна на обе ноги. Теперь ноги разведены, костыль снят.
+        Рисунок тела от Димы 22.12: все части в одном масштабе 0,0565 от его
+        исходников, поэтому клетки узкие ровно настолько, насколько узка часть. */
     zones: [
-      { key: 'HEAD', sprite: 'zone-head', box: box(172, 407, 15, 19), label: 'Голова' },
-      { key: 'CHEST', sprite: 'zone-chest', box: box(165, 426.5, 27.5, 39), label: 'Корпус' },
-      { key: 'LEFT_ARM', sprite: 'zone-left-arm', box: box(151.5, 432, 13.5, 41.5), label: 'Левая рука' },
-      { key: 'RIGHT_ARM', sprite: 'zone-right-arm', box: box(192.5, 432, 14.5, 41.5), label: 'Правая рука' },
-      { key: 'LEFT_LEG', sprite: 'zone-left-leg', box: box(165, 465, 14, 54.5), label: 'Левая нога' },
-      { key: 'RIGHT_LEG', sprite: 'zone-right-leg', box: box(180, 465, 13.5, 54.5), label: 'Правая нога' },
+      { key: 'HEAD', sprite: 'zone-head', box: box(172.75, 407, 12.5, 18.4), label: 'Голова' },
+      { key: 'CHEST', sprite: 'zone-chest', box: box(167.35, 424.6, 23.3, 35.7), label: 'Корпус' },
+      { key: 'LEFT_ARM', sprite: 'zone-left-arm', box: box(152.75, 430.5, 13.8, 43.8), label: 'Левая рука' },
+      { key: 'RIGHT_ARM', sprite: 'zone-right-arm', box: box(191.45, 430.5, 13.8, 43.8), label: 'Правая рука' },
+      { key: 'LEFT_LEG', sprite: 'zone-left-leg', box: box(166.3, 462, 12.2, 56.9), label: 'Левая нога' },
+      { key: 'RIGHT_LEG', sprite: 'zone-right-leg', box: box(179.5, 462, 12.2, 56.9), label: 'Правая нога' },
     ],
   },
 
