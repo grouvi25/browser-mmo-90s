@@ -126,7 +126,7 @@
         "psdName": "Слой 19"
       },
       "portrait": {
-        "file": "portrait.png",
+        "file": "portrait.webp",
         "x": 99.0,
         "y": 134.0,
         "w": 159.5,
@@ -182,7 +182,7 @@
         "psdName": "Энергия"
       },
       "p-portrait": {
-        "file": "p-portrait.png",
+        "file": "portrait.webp",
         "x": 146.0,
         "y": 144.0,
         "w": 139.5,

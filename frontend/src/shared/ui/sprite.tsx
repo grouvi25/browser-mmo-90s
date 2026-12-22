@@ -23,7 +23,12 @@ function toMap(src: Record<string, string>, ext: string): Record<string, string>
   return out
 }
 
-export const SPRITES = toMap(pngs, '.png')
+// Портреты по умолчанию (Дима 22.12) весят меньше в webp, имена у них как у прочих спрайтов.
+const portraits = import.meta.glob('../assets/ui/portrait*.webp', {
+  eager: true, query: '?url', import: 'default',
+}) as Record<string, string>
+
+export const SPRITES = { ...toMap(pngs, '.png'), ...toMap(portraits, '.webp') }
 export const PLATES = toMap(webps, '.webp')
 
 /** Иллюстрации локаций: `scene-<район>.webp`, ключ — без префикса.

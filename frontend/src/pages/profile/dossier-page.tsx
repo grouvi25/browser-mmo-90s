@@ -277,7 +277,7 @@ export function DossierPage({ nickname }: { nickname?: string } = {}) {
         </form>
 
         <div className="m-dossier__head">
-          <img className="m-dossier__portrait" src={view?.avatar ?? SPRITES[view?.gender === 'FEMALE' ? 'p-portrait-female' : 'p-portrait']} alt="" draggable={false} />
+          <img className="m-dossier__portrait" src={view?.avatar ?? SPRITES[view?.gender === 'FEMALE' ? 'portrait-female' : 'portrait']} alt="" draggable={false} />
           <div className="m-dossier__fields">
             <div className="m-dossier__title">Личное дело №{caseNumber(view?.id)}</div>
             {PROFILE.fields.map(f => (
@@ -364,7 +364,7 @@ export function DossierPage({ nickname }: { nickname?: string } = {}) {
 
       {/* портрет и показатели */}
       <SpriteButton
-        name={view?.gender === 'FEMALE' ? 'p-portrait-female' : 'p-portrait'} src={view?.avatar ?? undefined} box={PROFILE.portrait} className="portrait-hot"
+        name={view?.gender === 'FEMALE' ? 'portrait-female' : 'portrait'} src={view?.avatar ?? undefined} box={PROFILE.portrait} className="portrait-hot"
         title={own ? 'Сменить портрет можно будет позже' : view?.nickname} disabled={!own} onClick={own ? () => navigate('/inventory') : undefined}
       />
       <Sprite name="p-icon-energy" box={PROFILE.energyIcon} />
