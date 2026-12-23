@@ -73,6 +73,7 @@ import {
 } from './grid'
 import {
   calcBattleExp,
+  getExpForLevel,
   calcCharacterRating,
   calcBotRating,
   ratingExpCoeff,
@@ -238,6 +239,11 @@ export interface LiveBattleState {
   figuresOnly?: number
   /** Бой с ботом пригорода (Дима 15.12): опыт не режется «антифармом» и не трогает его счётчик. */
   outskirts?: boolean
+  /**
+   * Бой новичка с ботом (задача 235, 23.12): бот ждёт хода и не бьёт стоящего,
+   * после боя здоровье полное, за победу больше опыта. Правила в BalanceConfig.pve.novice.
+   */
+  novice?: boolean
 }
 
 export interface AmbushInfo {
@@ -991,6 +997,9 @@ export const BattleService = {
     if (!stored) throw AppError.notFound('Bot', botCode)
     const botScale = opts.botScale && opts.botScale > 1 ? opts.botScale : undefined
     const bot = scaleBot(stored, botScale)
+    // Задача 235: первые бои начинаются вплотную, чтобы первый же ход был ударом.
+    const novice = !opts.outskirts && char.battleLevel <= BalanceConfig.pve.novice.maxLevel
+    const closeStart = novice && char.battlesTotal < BalanceConfig.pve.novice.closeStartBattles
 
     const weapons = await ItemsRepository.findEquippedWeapons(char.id)
     const weapon = weapons.LEFT_HAND
@@ -1046,6 +1055,7 @@ export const BattleService = {
         distance: 6,
         grid: BATTLE_GRID,
         ...(opts.outskirts ? { outskirts: true } : {}),
+        ...(novice ? { novice: true } : {}),
         participants: [
           {
             participantId: playerPart.id,
@@ -1064,7 +1074,7 @@ export const BattleService = {
             dog,
             damageDealt: 0, damageReceived: 0, healedTotal: 0, hitsTaken: 0, hitsLanded: 0,
             skippedTurns: 0,
-            position: teamSpawnPositions(1, 1)[0],
+            position: closeStart ? { x: 4, y: 5 } : teamSpawnPositions(1, 1)[0],
           },
           {
             participantId: botPart.id,
@@ -1078,10 +1088,11 @@ export const BattleService = {
             hasActedThisRound: false,
             damageDealt: 0, damageReceived: 0, healedTotal: 0, hitsTaken: 0, hitsLanded: 0,
             skippedTurns: 0,
-            position: teamSpawnPositions(2, 1)[0],
+            position: closeStart ? { x: 5, y: 5 } : teamSpawnPositions(2, 1)[0],
           },
         ],
       }
+      syncGridDistance(liveState)
       await BattleRedis.setState(battle.id, liveState)
 
       audit('battle.started', { battleId: battle.id, type: 'PVE_BOT', characterId: char.id, botCode })
@@ -1666,7 +1677,7 @@ export const BattleService = {
     const payload = typeof input === 'string'
       ? { action: input, itemInstanceId: legacyTargetItemId }
       : input
-    const action = payload.action
+    let action = payload.action
     const targetItemId = payload.itemInstanceId
     // Одна замена одной вещи за раунд (Дима 05.12): либо оружие, либо броня.
     if (typeof input !== 'string' && input.swapWeapon && input.swapArmor) {
@@ -1718,7 +1729,19 @@ export const BattleService = {
       if (playerPart.frozen && !timedOut && action !== 'surrender') {
         throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Вы замёрзли до конца боя: пропущено два хода', 400)
       }
-      if (timedOut && !playerPart.frozen) {
+      // Новичок (задача 235): бот ждёт, пока тот разберётся, и не бьёт стоящего. 118 из
+      // 316 новичков замерзали в первом бою, не выиграл ни один. Ушёл совсем — бой
+      // сам закрывается поражением.
+      if (timedOut && state.novice) {
+        playerPart.missedTurns = (playerPart.missedTurns ?? 0) + 1
+        if (playerPart.missedTurns < BalanceConfig.pve.novice.idleTurnsLimit) {
+          state.roundDeadline = Date.now() + TURN_TIMEOUT_MS
+          await BattleRedis.setState(battleId, state)
+          return { waiting: true, roundNumber: state.roundNumber }
+        }
+        action = 'surrender'
+      } else if (state.novice) playerPart.missedTurns = 0
+      if (timedOut && !state.novice && !playerPart.frozen) {
         playerPart.missedTurns = (playerPart.missedTurns ?? 0) + 1
         if (playerPart.missedTurns >= FREEZE_AFTER_MISSED) playerPart.frozen = true
       }
@@ -2452,7 +2475,7 @@ export const BattleService = {
       targetLevel: bot.battleLevel,
       result,
       antiFarmCoeff,   // Apply daily anti-farm
-    }) * (1 + battleExpBonus) * injuryEffects(char).exp)
+    }) * (1 + battleExpBonus) * injuryEffects(char).exp * (state.novice && playerWon ? BalanceConfig.pve.novice.winExpCoeff : 1))
 
     // Премиум ускоряет НАБОР навыка, но не поднимает его потолок:
     // подписчик доходит до той же границы быстрее и там останавливается
@@ -2465,7 +2488,8 @@ export const BattleService = {
       // Update character HP, exp, level + stat points for level-up
       const progression = await applyBattleProgression(tx, char, {
         expGain,
-        hpCurrentAfterBattle: playerPart.hpCurrent,
+        // Новичок выходит здоровым: ждать лечения 30 минут после первого поражения никто не станет.
+        hpCurrentAfterBattle: state.novice ? Infinity : playerPart.hpCurrent,
         won: playerWon,
       })
       const newLevel = progression.newLevel
@@ -2538,6 +2562,8 @@ export const BattleService = {
         newLevel,
         levelsGained: progression.levelsGained,
         newBattleExp: progression.newExp,
+        // Экрану итога новичка: здоровье полное и сколько опыта до следующего уровня.
+        ...(state.novice ? { novice: { botCode: bot.code, expLeft: Math.max(0, getExpForLevel(newLevel + 1) - progression.newExp) } } : {}),
         playerHp: playerPart.hpCurrent,
         rounds: state.roundNumber,
       }

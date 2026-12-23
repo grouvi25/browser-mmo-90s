@@ -76,16 +76,24 @@ test('новичок проходит обучение по подсказкам
   await press(page, page.locator('[data-tutorial-focus="stat-confirm"]'), isMobile)
   expect((await savedStats).ok()).toBe(true)
 
-  // Первый бой (Дима 26.11): «К ботам» → «В бой» на Стрелках → бой → «Готово».
+  // Первый бой (Дима 26.11, задача 235): «В бой» прямо из подсказки, удар уже выбран.
   const fightHint = page.getByRole('dialog', { name: /Первый бой/ })
   await expect(fightHint).toBeVisible()
-  await press(page, fightHint.getByRole('button', { name: 'К ботам' }), isMobile)
-  await expect(page).toHaveURL(/\/pvp\?opponent=bot$/)
-  await expect(hint).toContainText('Нажми «В бой».')
   const started = page.waitForResponse(response => response.url().endsWith('/api/battles/pve/start'))
-  await press(page, page.locator('[data-tutorial-focus="fight"]'), isMobile)
+  await press(page, fightHint.getByRole('button', { name: 'В бой' }), isMobile)
   const { battleId } = await (await started).json() as { battleId: string }
   await expect(page).toHaveURL(new RegExp(`/battle/${battleId}$`))
+  // Новичку остаётся нажать подсвеченную кнопку; бот далеко не стоит и не торопит.
+  const strike = page.locator('.battle-submit-turn')
+  await expect(page.getByRole('dialog', { name: 'Твой первый бой' })).toContainText('Нажми «Ударить»')
+  await expect(strike).toHaveText('Ударить')
+  await expect(strike).toBeInViewport()
+  await expect(page.locator('.battle-desk__timer')).toHaveCount(0)
+  await press(page, strike, isMobile)
+  await expect(page.getByRole('dialog', { name: 'Твой первый бой' })).toHaveCount(0)
+  await expect(page.locator('.battle-desk__head, .m-battle__head')).toContainText('Раунд 2 / 30')
+  await expect(strike).toHaveText('Ударить')
+  await expect(strike).toBeEnabled()
   // Исход боя обучению не важен: сдаёмся, чтобы тест не зависел от бросков.
   const surrendered = await request.post(`/api/battles/${battleId}/action`, {
     headers: { Authorization: `Bearer ${token}` }, data: { action: 'surrender' },

@@ -3198,6 +3198,7 @@ button { font-family: inherit; }
 .brv2-reward span { font-family: var(--font-mono); font-size: 16px; font-weight: bold; }
 .brv2-reward small { font-size: 13.49px; color: var(--text-dim); text-transform: uppercase; }
 
+.brv2-novice { margin: 0; max-width: 46ch; text-align: center; font-size: 15px; line-height: 1.45; }
 .brv2-levelup {
   padding: 8px 18px;
   border: 1px solid var(--gold-dim);

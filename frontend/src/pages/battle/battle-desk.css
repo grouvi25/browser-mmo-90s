@@ -55,6 +55,8 @@
   /* Высота не зависит от цели: иначе поле над строкой меняет масштаб. */
   box-sizing: border-box; min-height: 22px; line-height: 16px;
 }
+/* Первые бои: одна строка о том, что нажать сейчас. */
+.battle-field-v3__hint { font-size: 14px; font-weight: 700; color: oklch(38% .12 30); }
 .battle-field-v3__target { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .battle-desk__field .fighter-token .token-label { font-size: 12px; }
 /* Клетки, до которых достаёт оружие (правка 22.10: дальность в клетках). */

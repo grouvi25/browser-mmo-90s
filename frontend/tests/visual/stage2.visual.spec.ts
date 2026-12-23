@@ -631,7 +631,9 @@ test.describe('Stage 2 visual and browser flow', () => {
     // pathfinding have separate server tests, so expose both hand controls here.
     await page.route(new RegExp(`/api/battles/${battleId}$`), async route => {
       const response = await route.fetch()
-      const body = await response.json() as { participantProfiles?: Array<{ primaryRange: number; secondaryRange: number }> }
+      const body = await response.json() as { liveState?: { novice?: boolean }; participantProfiles?: Array<{ primaryRange: number; secondaryRange: number }> }
+      // Ход собираем руками: готовый удар новичка проверяет city-tutorial.spec.ts.
+      delete body.liveState?.novice
       body.participantProfiles?.forEach(profile => { profile.primaryRange = 99; profile.secondaryRange = 99 })
       await route.fulfill({ response, json: body })
     })

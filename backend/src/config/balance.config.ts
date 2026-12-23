@@ -410,6 +410,10 @@ export const BalanceConfig = {
   // HP ботов подняты в сиде в 100/35 раза, а их удар по игроку режется по-старому.
   pve: {
     botDamageToHp: 0.35,
+    // Новичок против бота на улице (задача 235, 23.12). Уровни до maxLevel включительно:
+    // бот ждёт хода idleTurnsLimit минут и не бьёт стоящего, после боя здоровье полное,
+    // за победу опыт × winExpCoeff. Первые closeStartBattles боёв начинаются вплотную.
+    novice: { maxLevel: 1, closeStartBattles: 3, idleTurnsLimit: 10, winExpCoeff: 2 },
   },
 
   // --- Weapon skills ---
