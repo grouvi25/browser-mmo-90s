@@ -573,8 +573,10 @@ export function buildDefenderSnapshot(
     luckCharmEdge: gear.antiLuck - opponentGear.minus.antiLuck,
     critCharmEdge: effectiveArmor.reduce((sum, a) => sum + Math.max(0, a.antiCrit), 0) + (gear.antiCrit - armorAntiCritBase) - opponentGear.minus.antiCrit,
     // Дима 15.11: мастерство защиты как оберег — своё минус минус-защита противника,
-    // 250% = урон в ноль, меньше — пропорционально.
-    incomingDamageMultiplier: (1 - Math.min(1, masteryBalance(gear, opponentGear, 'defense') / (BalanceConfig.strike.defenseFullAt ?? 2.5))) * (1 - buffs.resist),
+    // 250% = работает целиком, меньше — пропорционально. С 23.12 (№287) гасит не
+    // больше брони зоны: без брони процент не спасает.
+    defenseShare: Math.min(1, masteryBalance(gear, opponentGear, 'defense') / (BalanceConfig.strike.defenseFullAt ?? 2.5)),
+    incomingDamageMultiplier: 1 - buffs.resist,
     injuryDodgeMultiplier: injuryEffects(char).dodge,
     minDamage: wMin, maxDamage: wMax,
   }
