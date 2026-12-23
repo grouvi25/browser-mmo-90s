@@ -35,7 +35,7 @@ import { EventIcon, getEvent, type TurnEvent } from './components/battle-events'
 import { BattlePockets } from './components/battle-pockets'
 import { BattleJournal } from '../../widgets/battle-journal/battle-journal'
 import { BattleSwap, type SwapPlan } from './components/battle-swap'
-import { battleDisplayState, canSelectBattleMove, type BattleActionSnapshot, selectAutomaticAttack, toggleAutomaticBlockSlot } from './battle-view-model'
+import { battleDisplayState, canSelectBattleMove, noviceHint, noviceTurn, type BattleActionSnapshot, selectAutomaticAttack, toggleAutomaticBlockSlot } from './battle-view-model'
 import { BattleDesk } from './battle-desk'
 import { CardCutout } from '../../widgets/character-card/card-cutout'
 import type { CardProfile } from '../../widgets/character-card/character-card'
@@ -46,6 +46,8 @@ import { getActionBudget, validateTurnPlan } from './battle-view-model'
 import { useIsMobile } from '../../shared/lib/use-media-query'
 import { SPRITES } from '../../shared/ui/sprite'
 import './battle-phase-a.css'
+import { TourSpotlight } from '../../widgets/city-tutorial/tour-spotlight'
+import '../../widgets/city-tutorial/city-tutorial.css'
 import './battle-mobile.css'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -58,6 +60,8 @@ interface RoundResult {
   newLevel?: number; waiting?: boolean; turns?: TurnEvent[]
   /** Сколько уровней прибавил этот бой: плашка «НОВЫЙ УРОВЕНЬ» — только когда реально вырос. */
   levelsGained?: number
+  /** Первые бои (задача 235): здоровье уже полное, сколько опыта до следующего уровня. */
+  novice?: { botCode: string; expLeft: number }
   botStance?: Stance; botAttackZones?: BodyZone[]; botBlockZones?: BodyZone[]
   distance?: number; playerRange?: number
   /** PvP: шаг применён сервером сразу, не дожидаясь хода противника. */
@@ -274,8 +278,13 @@ export function BattleGrid({
 }
 
 // ══ ГЛАВНЫЙ КОМПОНЕНТ ═════════════════════════════════════════
+/** Новый бой открывается с итога прошлого: состояние экрана начинается заново. */
 export function BattlePage() {
-  const { id: battleId } = useParams<{ id: string }>()
+  const { id } = useParams<{ id: string }>()
+  return <BattleScreen key={id} battleId={id} />
+}
+
+function BattleScreen({ battleId }: { battleId?: string }) {
   const navigate = useNavigate()
   const qc = useQueryClient()
 
@@ -291,12 +300,9 @@ export function BattlePage() {
   const [showLog, setShowLog]           = useState(false)
   const [pocketsOpen, setPocketsOpen]   = useState(false)
   // Фигуры бойцов на телефоне (обращение №15): по умолчанию видны, выбор помнит браузер.
-  const [figuresOpen, setFiguresOpen] = useState(() => {
-    try { return localStorage.getItem('mmo_battle_figures') !== 'off' } catch { return true }
-  })
-  const toggleFigures = () => setFiguresOpen(open => {
-    try { localStorage.setItem('mmo_battle_figures', open ? 'off' : 'on') } catch { /* приватный режим */ }
-    return !open
+  // В первых боях, пока выбора нет, фигуры свёрнуты: иначе кнопка удара уходит за край экрана.
+  const [figuresPref, setFiguresPref] = useState<string | null>(() => {
+    try { return localStorage.getItem('mmo_battle_figures') } catch { return null }
   })
   // План переодевания на текущий ход; после отправки сбрасывается.
   const [swapPlan, setSwapPlan]         = useState<SwapPlan>({})
@@ -314,6 +320,11 @@ export function BattlePage() {
   const [playerAttack, setPlayerAttack] = useState(false)
   const [enemyAttack, setEnemyAttack]   = useState(false)
   const [lastEvent, setLastEvent]       = useState<TurnEvent | null>(null)
+  // Первые бои (задача 235): чем кончился свой удар и показана ли уже подсказка у кнопки.
+  const [lastStrike, setLastStrike]     = useState<TurnEvent | null>(null)
+  const [spotlightOff, setSpotlightOff] = useState(false)
+  const [submitButton, setSubmitButton] = useState<HTMLButtonElement | null>(null)
+  const plannedRound = useRef(0)
 
   // ── Зональный ход ──────────────────────────────────────
   const [stance, setStance]             = useState<Stance>('defense4')
@@ -360,6 +371,12 @@ export function BattlePage() {
   const live      = battleData?.liveState
   const dbParts   = (battleData?.battle?.participants ?? []) as Array<{ characterId?: string | null; botId?: string | null; hpMax?: number; hpCurrent?: number }>
   const pPart     = live?.participants?.find((p: { characterId?: string }) => p.characterId === char?.id)
+  const figuresOpen = figuresPref ? figuresPref !== 'off' : !live?.novice
+  const toggleFigures = () => {
+    const next = figuresOpen ? 'off' : 'on'
+    try { localStorage.setItem('mmo_battle_figures', next) } catch { /* приватный режим */ }
+    setFiguresPref(next)
+  }
   const loadoutIds: string[] = pPart?.pocketItemIds ?? []
   const figures = companionFigures(live?.participants ?? [])
   const boardParts: LiveParticipant[] = [...(live?.participants ?? []), ...figures]
@@ -390,6 +407,11 @@ export function BattlePage() {
     ? live?.participants.find((p: LiveParticipant) => `${targetCompanion}:${p.participantId}` === ePart?.participantId)
     : undefined
   const companionName = targetCompanion === 'dog' ? companionOwner?.dog?.name : companionOwner?.helper?.name
+  // Первые бои (задача 235): бот ждёт, поэтому таймера в шапке нет, под полем одна строка о том, что нажать.
+  const novice = !!live?.novice && !battleOver
+  const novicePlan = validateTurnPlan({ stance, attackZones, attackHands, blockZones, targetParticipantId: ePart?.participantId, targetInRange: playerRange == null || currentDistance <= playerRange, selectedMove })
+  const noviceLine = noviceHint({ strike: lastStrike, moving: !!selectedMove, ready: novicePlan.valid, attacking: attackZones.length > 0, reason: novicePlan.reason })
+  const submitLabel = selectedMove ? (novice ? 'Подойти' : 'Перейти') : !novice ? 'Применить' : attackZones.length > 0 ? 'Ударить' : blockZones.length > 0 ? 'Закрыться' : 'Применить'
   // Строка под полем стоит всегда и в одну строку (Дима 25.11): когда она
   // пропадала при выборе собаки или переносилась на длинном оружии, поле
   // занимало её место и меняло масштаб.
@@ -397,7 +419,8 @@ export function BattlePage() {
     {enemyWeapons.length > 0
       ? <span className="battle-field-v3__target"><b>Оружие цели</b> {Array.from(new Set(enemyWeapons)).join(' / ')}</span>
       : targetCompanion && <span className="battle-field-v3__target"><b>Цель</b> {companionName ? `${companionName} · ` : ''}{targetCompanion === 'dog' ? 'собака' : 'помощник'}</span>}
-    {isBotBattle && <span>Бот ходит автоматически при расчёте раунда. Порядок выбора удара и блока не важен. Итог в хронике.</span>}
+    {novice && pPart && <span className="battle-field-v3__hint" role="status">{noviceLine}</span>}
+    {isBotBattle && !novice && <span>Бот ходит автоматически при расчёте раунда. Порядок выбора удара и блока не важен. Итог в хронике.</span>}
   </div>
   // Обращение №121: рейтинг виден прямо в бою, как в досье («123,4»). У ботов его нет.
   const ratingText = (rating?: number | null) => rating != null ? ` · рейт. ${String(rating).replace('.', ',')}` : ''
@@ -492,6 +515,7 @@ export function BattlePage() {
         }
       })
       if (events.length > 0) setLastEvent(events[events.length - 1])
+      setLastStrike(events.find(t => t.actor === 'player' && t.action === 'attack') ?? null)
 
 
       if (data.battleOver) {
@@ -538,6 +562,32 @@ export function BattlePage() {
     setTimeLeft(60)
     actionMut.mutate({ action, opts })
   }
+  // Новичку ход собран заранее, один раз за раунд: сбросил или поменял — не навязываем.
+  // Позиции берём из свежего состояния, а не из ответа на ход: там их нет.
+  useEffect(() => {
+    const round = live?.roundNumber ?? 0
+    if (!live?.novice || !canAct || !pPart?.position || !ePart?.position || plannedRound.current === round) return
+    plannedRound.current = round
+    if (attackZones.length > 0 || blockZones.length > 0 || selectedMove) return
+    const turn = noviceTurn({
+      player: pPart, enemy: ePart, participants: live.participants,
+      hands: [
+        { hand: 'LEFT_HAND', range: playerProfile?.primaryRange ?? 1, armed: !!playerProfile?.primaryHand },
+        { hand: 'RIGHT_HAND', range: playerProfile?.secondaryRange ?? 1, armed: !!playerProfile?.secondaryHand },
+      ],
+    })
+    if (turn?.kind === 'strike') applyAutomaticPlan(turn.plan)
+    else if (turn) selectMove(turn.to)
+  })
+  const rematchMut = useMutation({
+    mutationFn: (botCode: string) => battlesApi.startPve(botCode),
+    onSuccess: data => {
+      void qc.invalidateQueries({ queryKey: ['character'] })
+      localStorage.setItem('mmo_current_battle', data.battleId)
+      navigate(`/battle/${data.battleId}`, { replace: true })
+    },
+    onError: err => setActionError(err instanceof ApiError ? err.message : 'Не удалось начать бой'),
+  })
   const playerName = char?.nickname ?? 'Игрок'
   const isMobile = useIsMobile()
 
@@ -622,6 +672,7 @@ export function BattlePage() {
   // ── Финальный экран ───────────────────────────────────────
   if (battleOver && finishResult && showResult) {
     const won = isWin(finishResult)
+    const hasWeapon = items.some(item => item.isEquipped && item.template.type === 'WEAPON')
     // Откуда пришли в бой: адрес боя в места не записывается, поэтому
     // последняя сохранённая локация — та, с которой игрок зашёл в бой
     // (правка заказчика: «после боя кнопка перехода на локацию, с которой
@@ -646,17 +697,31 @@ export function BattlePage() {
                 )}
               </div>
             )}
+            {finishResult.novice && <p className="brv2-novice">
+              {won ? '' : 'Бывает. '}Здоровье снова полное.
+              {finishResult.novice.expLeft > 0 && ` До следующего уровня ${finishResult.novice.expLeft.toLocaleString('ru-RU')} опыта.`}
+              {!won && (hasWeapon ? ' Если удар попадает в блок, меняй зону.' : ' Кулаками тяжело: купи оружие в Гос магазине и возьми его в руку.')}
+            </p>}
             {(finishResult.levelsGained ?? 0) > 0 && (finishResult.newLevel ?? 0) > 1 && (
               <div className="brv2-levelup">НОВЫЙ УРОВЕНЬ {finishResult.newLevel}</div>
             )}
-            <div className="brv2-actions">
+            {/* Новичку две кнопки: драться дальше или в город, где ждёт следующий урок. */}
+            {finishResult.novice && <div className="brv2-actions">
+              <button className="btn btn-primary" autoFocus disabled={rematchMut.isPending}
+                onClick={() => rematchMut.mutate(finishResult.novice!.botCode)}>
+                {rematchMut.isPending ? 'Начинаем…' : won ? 'Следующий бой' : 'Ещё раз'}
+              </button>
+              <button className="btn" onClick={() => navigate('/')}>В город</button>
+            </div>}
+            {actionError && <div className="alert alert-error" role="alert">{actionError}</div>}
+            {!finishResult.novice && <div className="brv2-actions">
               <button className="btn btn-primary" onClick={() => navigate(origin)}>
                 Вернуться: {origin === '/' ? 'Центр' : locationLabel(origin)}
               </button>
               <button className="btn" onClick={() => navigate('/profile')}>Профиль</button>
               <button className="btn btn-gold"    onClick={() => navigate('/repair')}>Ремонт</button>
               <button className="btn btn-danger"  onClick={() => navigate('/pvp')}>Ещё раз</button>
-            </div>
+            </div>}
           </div>
 
           {/* Журнал боя на экране итога — с сервера: сохраняется и листается
@@ -740,14 +805,21 @@ export function BattlePage() {
     zoneArmor: enemyProfile?.zoneArmor,
   }
 
+  // Самый первый ход в игре: рамка у кнопки, остальное затемнено. Одно действие, один раз.
+  const spotlight = novice && char?.battlesTotal === 0 && live?.roundNumber === 1 && ready && canAct && !spotlightOff && submitButton
+    ? <TourSpotlight target={submitButton} title="Твой первый бой" onClose={() => setSpotlightOff(true)}
+        text={selectedMove ? 'Противник далеко, шаг к нему уже выбран. Нажми «Подойти».' : 'Удар в голову и два блока уже выбраны. Нажми «Ударить», бот подождёт.'} />
+    : null
+
   if (isMobile) {
     // Две карточки в ряд: половина экрана без полей и зазора.
     const figureWidth = Math.max(120, Math.floor((window.innerWidth - 18) / 2))
     return (
       <div className="m-battle">
+        {spotlight}
         <header className="m-battle__head">
           <span className="m-battle__title"><Sword size={13} /><b>Бой</b></span>
-          <span className="battle-desk__timer">{timerText}</span>
+          {!live?.novice && <span className="battle-desk__timer">{timerText}</span>}
           <b className="m-battle__round">Раунд {currentRound} / 30</b>
           <span className={'m-battle__status' + (actionMut.isPending ? ' is-pending' : '')}>
             {actionMut.isPending ? 'Ход отправляется…' : fallen ? 'Вы выбыли, бой идёт без вас' : pPart?.frozen ? 'Вы замёрзли до конца боя' : pPart?.hasActedThisRound ? 'Ждём противника' : 'Ваш ход'}
@@ -808,9 +880,9 @@ export function BattlePage() {
               </span>
               <span className="m-battle__buttons">
                 <button type="button" disabled={planEmpty} onClick={resetPlan}>Сбросить</button>
-                <button type="button" className="is-apply battle-submit-turn" disabled={!canAct || !ready || actionMut.isPending}
+                <button type="button" ref={setSubmitButton} className="is-apply battle-submit-turn" disabled={!canAct || !ready || actionMut.isPending}
                   onClick={selectedMove ? submitMove : submitTurn}>
-                  {actionMut.isPending ? 'Отправляем…' : selectedMove ? 'Перейти' : 'Применить'}
+                  {actionMut.isPending ? 'Отправляем…' : submitLabel}
                 </button>
               </span>
             </div>
@@ -868,7 +940,7 @@ export function BattlePage() {
         enemy={enemyCard}
         header={<header className="battle-desk__head">
           <Sword size={15} /><b>Бой</b>
-          <span className="battle-desk__timer" title="Время на ход">{timerText}</span>
+          {!live?.novice && <span className="battle-desk__timer" title="Время на ход">{timerText}</span>}
           <b>Раунд {currentRound} / 30</b>
           <span>{playerName} {pHp}/{pHpMax} · {enemyName} {eHp}/{eHpMax}</span>
           <span className={'battle-desk__status' + (actionMut.isPending ? ' is-pending' : '')}>
@@ -897,9 +969,9 @@ export function BattlePage() {
             </span>
             <span className="battle-desk__buttons">
               <button type="button" disabled={planEmpty} onClick={resetPlan}>Сбросить</button>
-              <button type="button" className="is-apply battle-submit-turn" disabled={!canAct || !ready || actionMut.isPending}
+              <button type="button" ref={setSubmitButton} className="is-apply battle-submit-turn" disabled={!canAct || !ready || actionMut.isPending}
                 onClick={selectedMove ? submitMove : submitTurn}>
-                {actionMut.isPending ? 'Отправляем…' : selectedMove ? 'Перейти' : 'Применить'}
+                {actionMut.isPending ? 'Отправляем…' : submitLabel}
               </button>
             </span>
           </div>
@@ -920,6 +992,7 @@ export function BattlePage() {
           </div>
         </>}
         overlay={<>
+          {spotlight}
           {actionError && <div className="battle-error-v3" role="alert"><AlertTriangle size={13} /> {actionError}</div>}
           {(showLog || pocketsOpen) && <aside className="battle-drawer" aria-label={showLog ? 'Лог боя' : 'Боевой карман'}>
             <button type="button" className="battle-drawer__scrim" aria-label="Закрыть" onClick={() => { setShowLog(false); setPocketsOpen(false) }} />

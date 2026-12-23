@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../../app/providers/auth-provider'
+import { battlesApi } from '../../shared/api/battles.api'
 import { reachGoal } from '../../shared/lib/attribution'
 import { NewcomerLetterModal } from '../welcome/newcomer-letter'
 import { MODAL, TourSpotlight } from './tour-spotlight'
@@ -139,6 +140,18 @@ export function CityTutorialGuide() {
       void qc.invalidateQueries({ queryKey: ['chat', 'notices'] })
     },
   })
+  // Первый бой начинается прямо из подсказки (задача 235): 23 из 353 новичков собрали
+  // оружие, но до кнопки на Стрелках не дошли. Не вышло — ведём на Стрелки, как раньше.
+  const firstFight = useMutation({
+    mutationFn: () => battlesApi.startPve(),
+    onSuccess: value => {
+      goal('fight')
+      void qc.invalidateQueries({ queryKey: ['character'] })
+      localStorage.setItem('mmo_current_battle', value.battleId)
+      navigate(`/battle/${value.battleId}`)
+    },
+    onError: () => navigate('/pvp?opponent=bot'),
+  })
 
   useEffect(() => {
     if (!location.state?.resumeTutorial) return
@@ -243,9 +256,9 @@ export function CityTutorialGuide() {
   if (lesson === 'fight') {
     if (location.pathname === PLACE.fight.path) return null
     return <TourSpotlight target={null} title={TITLES[lesson]} step={counter} onClose={close}
-      text="Оружие готово. Проверь его в бою с ботом на Стрелках: бот слабый, проиграть не страшно.">
-      <button type="button" className="btn tour__action" autoFocus
-        onClick={() => navigate('/pvp?opponent=bot')}>К ботам</button>
+      text="Оружие готово. Проверь его на слабом боте: он ждёт твоего хода, а здоровье после боя вернётся. Потом ищи бои на Стрелках.">
+      <button type="button" className="btn tour__action" autoFocus disabled={firstFight.isPending}
+        onClick={() => firstFight.mutate()}>{firstFight.isPending ? 'Начинаем…' : 'В бой'}</button>
     </TourSpotlight>
   }
   const job = data?.job

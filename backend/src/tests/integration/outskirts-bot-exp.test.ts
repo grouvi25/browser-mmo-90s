@@ -4,6 +4,7 @@
  * и не прибавляет к счётчику уличных ботов.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { BalanceConfig } from '../../config/balance.config'
 import { BattleService } from '../../modules/battles/battles.service'
 import { CharactersRepository } from '../../modules/characters/characters.repository'
 import { AntiFarmRedis, BattleRedis, disconnectRedis } from '../../shared/db/redis'
@@ -21,7 +22,7 @@ describe('опыт с ботов пригорода без антифарма', 
     const login = uid('forest')
     const user = await testPrisma.user.create({ data: { login, email: `${login}@test.local`, passwordHash: 'x' } })
     const character = await testPrisma.character.create({
-      data: { userId: user.id, nickname: login, archetype: 'STREET', hpCurrent: 100, hpMax: 100, money: 1_000, battleLevel: 3, status: 'ACTIVE' },
+      data: { userId: user.id, nickname: login, archetype: 'STREET', hpCurrent: 100, hpMax: 100, money: 1_000, battleLevel: 3, battleExp: BalanceConfig.battleExp.levelThresholds[2], status: 'ACTIVE' },
     })
     await testPrisma.characterStats.create({ data: { characterId: character.id } })
     return { user, character }

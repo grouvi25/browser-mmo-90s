@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { appendAttackZone, getActionBudget, getTurnPlanText, removeAttackZone, selectAutomaticAttack, toggleAutomaticBlockSlot, toggleZone, validateTurnPlan } from '../../src/pages/battle/battle-view-model'
+import { appendAttackZone, getActionBudget, getTurnPlanText, noviceHint, noviceTurn, removeAttackZone, selectAutomaticAttack, toggleAutomaticBlockSlot, toggleZone, validateTurnPlan } from '../../src/pages/battle/battle-view-model'
 
 test.describe('battle phase A view model', () => {
   for (const [stance, attacks, blocks] of [
@@ -104,4 +104,27 @@ test.describe('battle phase A view model', () => {
     expect(validateTurnPlan({ stance: 'defense4', attackZones: [], blockZones: ['HEAD', 'CHEST', 'LEFT_ARM', 'LEGS'], targetParticipantId: null, targetInRange: false }).valid).toBe(true)
     expect(validateTurnPlan({ stance: 'attack2', attackZones: [], blockZones: [], targetParticipantId: null, targetInRange: false, selectedMove: { x: 2, y: 2 } }).valid).toBe(true)
   })
+})
+
+// Задача 235: новичку ход собран заранее.
+test('готовый ход новичка: достаёт — бьёт рукой с оружием, далеко — шагает к цели', () => {
+  const at = (x: number, y: number) => ({ position: { x, y }, isAlive: true, hasActedThisRound: false })
+  const turn = (enemyX: number, hands: { hand: 'LEFT_HAND' | 'RIGHT_HAND'; range: number; armed: boolean }[]) =>
+    noviceTurn({ player: at(2, 5), enemy: at(enemyX, 5), participants: [at(2, 5), at(enemyX, 5)], hands })
+  const fists = [{ hand: 'LEFT_HAND' as const, range: 1, armed: false }, { hand: 'RIGHT_HAND' as const, range: 1, armed: false }]
+  const near = turn(3, [fists[0], { hand: 'RIGHT_HAND', range: 1, armed: true }])
+  expect(near).toEqual({ kind: 'strike', plan: { stance: 'mixed', attackHands: ['RIGHT_HAND'], attackZones: ['HEAD'], blockZones: ['HEAD', 'CHEST'] } })
+  expect(near?.kind === 'strike' && validateTurnPlan({ ...near.plan, targetParticipantId: 'bot', targetInRange: true }).valid).toBe(true)
+  expect(turn(5, [{ hand: 'LEFT_HAND', range: 3, armed: true }, fists[1]])?.kind).toBe('strike')
+  expect(turn(7, fists)).toEqual({ kind: 'move', to: { x: 3, y: 5 } })
+})
+
+test('строка новичка говорит, чем кончился удар и что нажать', () => {
+  const base = { moving: false, ready: true, attacking: true, reason: '' }
+  const strike = { hit: true, dodge: false, block: false, finalDamage: 25 }
+  expect(noviceHint({ ...base, strike: null })).toContain('нажми «Ударить»')
+  expect(noviceHint({ ...base, strike })).toContain('−25 HP')
+  expect(noviceHint({ ...base, strike: { ...strike, block: true, finalDamage: 0 } })).toContain('другую зону')
+  expect(noviceHint({ ...base, strike: null, moving: true })).toContain('«Подойти»')
+  expect(noviceHint({ ...base, strike: null, attacking: false })).toContain('«Закрыться»')
 })

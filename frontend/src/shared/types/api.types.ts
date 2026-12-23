@@ -333,6 +333,8 @@ export interface LiveBattleState {
   arena?: { x0: number; x1: number; y0: number; y1: number } | null
   /** Бочки: не пройти и не прострелить. */
   obstacles?: { x: number; y: number }[]
+  /** Бой новичка с ботом: бот ждёт хода, экран подсказывает (задача 235). */
+  novice?: boolean
 }
 
 export interface RepairItem extends ItemInstance {

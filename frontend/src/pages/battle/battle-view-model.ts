@@ -1,4 +1,4 @@
-import { hexDistance, isNeighbour } from '../../shared/lib/hex'
+import { GRID_COLS, GRID_ROWS, hexDistance, isNeighbour } from '../../shared/lib/hex'
 import type { LiveParticipant, LiveBattleState } from '../../shared/types/api.types'
 import type { BattleParticipantProfile, AttackHand, BodyZone, GridPosition, Stance } from '../../shared/api/battles.api'
 
@@ -168,6 +168,52 @@ export function validateTurnPlan(input: {
   return { valid: true, reason: '' }
 }
 
+
+/** Готовый ход новичка: бей или подойди. null — подсказать нечего. */
+export type NoviceTurn = { kind: 'strike'; plan: AutomaticTurnPlan } | { kind: 'move'; to: GridPosition }
+
+/**
+ * Первые бои с ботом (задача 235): ход уже собран, новичку остаётся нажать кнопку.
+ * Достаёт — удар в голову и два блока (голова, корпус); далеко — шаг к цели.
+ */
+export function noviceTurn(input: {
+  player: Pick<LiveParticipant, 'position' | 'isAlive' | 'hasActedThisRound'>
+  enemy: Pick<LiveParticipant, 'position'>
+  participants: Pick<LiveParticipant, 'isAlive' | 'position'>[]
+  /** Дальность каждой руки; armed — в руке оружие, а не кулак. */
+  hands: { hand: AttackHand; range: number; armed: boolean }[]
+}): NoviceTurn | null {
+  const distance = hexDistance(input.player.position, input.enemy.position)
+  const reach = input.hands.filter(item => item.range >= distance)
+  const hand = reach.find(item => item.armed) ?? reach[0]
+  if (hand) return { kind: 'strike', plan: { stance: 'mixed', attackHands: [hand.hand], attackZones: ['HEAD'], blockZones: ['HEAD', 'CHEST'] } }
+  const { x, y } = input.player.position
+  const cells = [-1, 0, 1].flatMap(dy => [-1, 0, 1].map(dx => ({ x: x + dx, y: y + dy })))
+    .filter(cell => cell.x >= 0 && cell.x < GRID_COLS && cell.y >= 0 && cell.y < GRID_ROWS)
+    .filter(cell => canSelectBattleMove(input.player, cell, input.participants))
+    .map(cell => ({ cell, left: hexDistance(cell, input.enemy.position) }))
+    .filter(item => item.left < distance)
+    .sort((a, b) => a.left - b.left)
+  return cells[0] ? { kind: 'move', to: cells[0].cell } : null
+}
+
+/** Одна строка под полем: чем кончился прошлый удар и что нажать сейчас. */
+export function noviceHint(input: {
+  strike: { hit: boolean; dodge: boolean; block: boolean; finalDamage: number } | null
+  moving: boolean
+  ready: boolean
+  attacking: boolean
+  reason: string
+}): string {
+  const { strike } = input
+  const past = !strike ? '' : strike.block ? 'Удар попал в блок. ' : strike.dodge || !strike.hit ? 'Противник увернулся. '
+    : strike.finalDamage > 0 ? `Попадание: −${strike.finalDamage} HP. ` : 'Удар не пробил броню. '
+  if (input.moving) return past + 'Противник далеко: нажми «Подойти».'
+  if (!input.ready) return `${past}${input.reason}.`
+  if (!input.attacking) return past + 'Защита выбрана: нажми «Закрыться».'
+  if (!strike) return 'Удар и блоки уже выбраны: нажми «Ударить». Бот подождёт.'
+  return past + (strike.block ? 'Выбери другую зону удара или бей ещё раз.' : 'Бей дальше: нажми «Ударить».')
+}
 
 export interface BattleActionSnapshot {
   receivedAt: number
