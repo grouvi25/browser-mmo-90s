@@ -286,7 +286,9 @@ export function InventoryPage() {
     if (!grouped) return visible.map(item => ({ item, count: 1 }))
     const loose = (i: ItemInstance) => i as ItemInstance & { usesLeft?: number | null; socketsJson?: unknown }
     const keyOf = (i: ItemInstance) => [i.template.id, i.quality, i.status, i.durabilityCurrent, i.durabilityMax, loose(i).usesLeft ?? '',
-      i.namedLevel ?? 0, i.iconVersion ?? 0, i.freePoints ?? 0, i.isEquipped, JSON.stringify(i.statAllocation ?? {}),
+      i.namedLevel ?? 0, i.iconVersion ?? 0, i.freePoints ?? 0, i.isEquipped,
+      // №291: взятое в карман — отдельной карточкой, иначе у пачки нет кнопки «В карман» для остальных.
+      loadoutIds.includes(i.id), JSON.stringify(i.statAllocation ?? {}),
       JSON.stringify(i.bonuses ?? {}), JSON.stringify(loose(i).socketsJson ?? null)].join('|')
     const groups = new Map<string, { item: ItemInstance; count: number }>()
     for (const item of visible) {
@@ -299,7 +301,7 @@ export function InventoryPage() {
       else groups.set(key, { item, count: 1 })
     }
     return [...groups.values()]
-  }, [visible, grouped, tutorialItem])
+  }, [visible, grouped, tutorialItem, loadoutIds])
   // Колец восемь, а на шаблоне слот один: у них смотрим только, куда надето.
   const bySlot = (slot: string) => equipped.find(i => i.armorSlot === slot || (!slot.startsWith('RING') && i.template.armorSlot === slot))
 

@@ -174,6 +174,8 @@ button.upg-price__row:hover { text-decoration: underline; }
   background-size: 8px 5px;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23f3ece7'/%3E%3C/svg%3E");
 }
+/* №293: пункты списка наследовали светлый цвет подписи и терялись на белом фоне. */
+.upg .upg-slot__pick option { background: #fff6ea; color: #1e1a17; }
 .upg .upg-slot__pick:focus-visible { outline: 2px solid var(--red, #b81e2c); outline-offset: 1px; }
 
 /* Кнопка «Вставить» в макете — простая светлая коробка с тонкой чёрной
