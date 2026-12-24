@@ -174,7 +174,7 @@ export const BALANCE_EXAMPLES: Record<string, () => BalanceExample> = {
         { text: `броня: ${hp(DEFENDER.armor)} + ${hp(C.endArmor)} × ${DEFENDER.end}`, value: String(round2(hp(flat))) },
         { text: `вычитаем из удара: ${round2(hp(raw))} − ${round2(hp(flat))}`, value: String(round2(left)) },
         { text: `разброс ±${pct(C.spread)}`, value: 'взят средний' },
-        { text: `мастерство защиты ${C.defenseFullAt * 100}% (за вычетом минус-защиты бьющего)`, value: 'гасит ещё столько же, сколько броня зоны, меньше — пропорционально; без брони не спасает' },
+        { text: `броня срабатывает не всегда: без мастерства защиты ${pct(C.armorChanceBase)}, при ${C.defenseFullAt * 100}% (за вычетом минус-защиты бьющего) ${pct(C.armorChanceFull)}`, value: 'здесь сработала' },
       ],
       result: `${final} урона по здоровью`,
       meaning: `Очко брони на вещи поглощает ${hp(C.armorPerPoint)} HP до разброса. На красной зоне (третье попадание) броня вещи не действует.`,

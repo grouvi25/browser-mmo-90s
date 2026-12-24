@@ -67,7 +67,10 @@ describe('характеристики в бою: каждая меняет св
     expect(run({ ...grey, str: 150 }).damage).toBeGreaterThan(base * 1.5)
     expect(run({ ...grey, strMastery: 0 }).damage).toBeLessThan(base)
     expect(run({ ...grey, outgoingDamageMultiplier: 2, damageMastery: 1 }).damage).toBeGreaterThan(base * 1.8)
-    expect(run(grey, {}, { armor: 100 }).damage).toBeLessThan(base - 80)
+    // Броня срабатывает в половине ударов, с 250% мастерства защиты в 90% (Дима 24.12).
+    expect(run(grey, {}, { armor: 100 }).damage).toBeLessThan(base - 40)
+    expect(run(grey, { defenseMastery: 2.5 }, { armor: 100 }).damage).toBeLessThan(base - 80)
+    expect(run(grey, { defenseMastery: 2.5 }).damage).toBeGreaterThan(base * 0.95)
     expect(run(grey, { incomingDamageMultiplier: 0.5 }).damage).toBeLessThan(base * 0.6)
     expect(run(grey, { incomingDamageMultiplier: 0 }).damage).toBe(0)
   })

@@ -95,6 +95,11 @@ describe('журнал боя', () => {
     expect(describeTurn({ ...base, action: 'MOVE', zone: null })).toEqual({ kind: 'move', text: 'делает шаг' })
     expect(describeTurn({ ...base, action: 'BLOCK', zone: null, logLine: 'Пропустил ход' })).toEqual({ kind: 'idle', text: 'пропустил ход и стоит' })
     expect(describeTurn({ ...base, action: 'BLOCK', zone: null, logLine: 'Замёрз' })).toEqual({ kind: 'idle', text: 'замёрз до конца боя' })
+    // Дима 24.12: броня срабатывает не всегда, мастерства защиты в журнале нет.
+    const hit = { ...base, action: 'ATTACK', zone: 'CHEST', hit: true, finalDamage: 70 } as never as Parameters<typeof describeTurn>[0]
+    expect(describeTurn({ ...hit, logLine: 'Удар в корпус: 70 (броня 30)' }).text).toContain('(броня 30)')
+    expect(describeTurn({ ...hit, logLine: 'Удар в корпус: 100 (броня не сработала)' }).text).toContain('(броня не сработала)')
+    expect(describeTurn({ ...hit, logLine: 'Удар в корпус: 70 (броня 30, мастерство защиты 30)' }).text).not.toMatch(/мастерств/)
     // №229: выбили первым ударом — свой удар он уже не нанёс, и это видно.
     expect(describeTurn({ ...base, action: 'BLOCK', zone: null, logLine: 'Не успел ударить' })).toEqual({ kind: 'idle', text: 'не успел ударить: противник быстрее и выбил первым' })
   })

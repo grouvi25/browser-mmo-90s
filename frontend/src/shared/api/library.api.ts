@@ -8,7 +8,7 @@ export interface LibraryTables {
   /** Числа для разделов «Бой» и «Заработок». */
   rules?: {
     statGap: number; charmGapPct: number; critMult: number; dodgeCritPct?: number; dodgeLuckPct?: number; endArmor: number; armorPerPoint: number; damagePerStrength: number; spreadPct?: number
-    defenseFullPct: number; strengthFullPct: number; strengthFloor: [number, number]; antiFartPct: number; antiFartCapPct: number
+    defenseFullPct: number; armorChancePct: number; armorChanceFullPct: number; strengthFullPct: number; strengthFloor: [number, number]; antiFartPct: number; antiFartCapPct: number
     saleTaxPct: number; listingFree: boolean; craftMinPct: number; craftMaxPct: number
   }
   professions: Array<{
