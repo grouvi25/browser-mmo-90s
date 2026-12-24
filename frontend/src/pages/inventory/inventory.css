@@ -122,6 +122,16 @@
 }
 .inv-btn > span { position: relative; z-index: 1; }
 .inv-btn:disabled { opacity: .4; cursor: not-allowed; }
+/* «В карман» и «Из кармана» одной ширины (невидимая длинная подпись): когда последняя вещь пачки
+   уходит в карман, под курсором остаётся эта же кнопка, а не «Использовать». */
+.inv-pocket-btn { position: relative; display: inline-flex; }
+.inv-pocket-btn .inv-btn > span::after { content: "Из кармана"; display: block; height: 0; overflow: hidden; visibility: hidden; }
+/* Подсказка ловит клик сама (и закрывается): под ней может быть «Использовать». */
+.inv-pocket-btn > small {
+  position: absolute; right: 0; bottom: calc(100% + 3px); z-index: 3; padding: 3px 7px;
+  background: #fffdf8; border: 1px solid #a3261c; color: #a3261c; font-size: 12px; font-weight: 700;
+  white-space: nowrap; cursor: pointer;
+}
 .inv-btn:focus-visible { outline: 2px solid var(--red, #b81e2c); outline-offset: 1px; }
 
 /* Панель манекена. В макете это единственная плашка с настоящей
@@ -235,7 +245,7 @@
   .inv-tabs button.active { background: #e8dcd0; color: var(--red, #b81e2c); }
   .inv-btn { min-height: 44px; padding: 0 12px; border: 1px solid #2b2b2b; background: #fffdf8; }
   .inv-card__actions { justify-content: stretch; gap: 6px; }
-  .inv-card__actions .inv-btn { flex: 1 1 100px; }
+  .inv-card__actions .inv-btn, .inv-pocket-btn { flex: 1 1 100px; }
 }
 @media (max-width: 900px) {
   .inv-body { grid-template-columns: minmax(0, 1fr); }

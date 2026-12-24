@@ -36,7 +36,7 @@ import { instanceImage, itemBonusLines, itemHoverText } from '../../shared/lib/i
 import { formatArmor, itemDamageRange, itemHp } from '../../shared/lib/combat-hp'
 import { SPRITES } from '../../shared/ui/sprite'
 import { rangeLabel } from '../../shared/lib/weapon-range'
-import { useBattleLoadout } from '../../shared/lib/battle-loadout'
+import { POCKET_SLOTS, useBattleLoadout } from '../../shared/lib/battle-loadout'
 import { askConfirm, askText } from '../../widgets/ask-text/ask-text'
 import '../shop/shop.css'
 import './inventory.css'
@@ -180,7 +180,18 @@ export function InventoryPage() {
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
   const pocket = useBattleLoadout()
   const loadoutIds = pocket.ids
-  const toggleLoadout = pocket.toggle
+  // Полный карман молчал в ответ на «В карман». Подсказка у самой кнопки: плашка сверху сдвинула бы карточки.
+  const [pocketFullFor, setPocketFullFor] = useState<string | null>(null)
+  const toggleLoadout = (id: string) => {
+    const full = !loadoutIds.includes(id) && loadoutIds.length >= POCKET_SLOTS
+    setPocketFullFor(full ? id : null)
+    if (!full) pocket.toggle(id)
+  }
+  useEffect(() => {
+    if (!pocketFullFor) return
+    const timer = setTimeout(() => setPocketFullFor(null), 4000)
+    return () => clearTimeout(timer)
+  }, [pocketFullFor])
 
   const { data: char } = useQuery({ queryKey: ['character', 'me'], queryFn: () => charactersApi.getMe() })
   const { data: items = [], isLoading } = useQuery({ queryKey: ['inventory'], queryFn: () => inventoryApi.getItems() })
@@ -449,11 +460,12 @@ export function InventoryPage() {
                                   <span>Использовать</span>
                                 </button>}
                                 {/* №291: пока карман сохраняется, второй клик ушёл бы со старым списком и потерялся. */}
-                                {!t.useEffect?.extraShifts && <button type="button" className="inv-btn" disabled={pocket.saving}
+                                {!t.useEffect?.extraShifts && <span className="inv-pocket-btn"><button type="button" className="inv-btn" disabled={pocket.saving}
                                   onClick={() => toggleLoadout(item.id)}>
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                   <span>{loadoutIds.includes(item.id) ? 'Из кармана' : 'В карман'}</span>
-                                </button>}
+                                </button>
+                                {pocketFullFor === item.id && <small role="alert" onClick={() => setPocketFullFor(null)}>Карман полон: максимум {POCKET_SLOTS}</small>}</span>}
                               </>
                             ) : !t.isEquippable ? (
                               // Обращение №44: «Надеть» у рабочего набора давало «Товара нет в продаже».
