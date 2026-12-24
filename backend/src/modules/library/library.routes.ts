@@ -124,7 +124,7 @@ export async function libraryTables() {
       dodgeCritPct: Math.round((B.edge.dodgePierceCrit ?? 0.33) * 100), dodgeLuckPct: Math.round((B.edge.dodgePierceLuck ?? 0.25) * 100),
       endArmor: catalogPointsToHp(B.strike.endArmor), armorPerPoint: catalogPointsToHp(B.strike.armorPerPoint),
       damagePerStrength: catalogPointsToHp(B.strike.strCoeff), spreadPct: Math.round(B.strike.spread * 100),
-      defenseFullPct: (B.strike.defenseFullAt ?? 2.5) * 100, strengthFullPct: B.strengthMastery.fullAt * 100,
+      defenseFullPct: (B.strike.defenseFullAt ?? 2.5) * 100, armorChancePct: Math.round(B.strike.armorChanceBase * 100), armorChanceFullPct: Math.round(B.strike.armorChanceFull * 100), strengthFullPct: B.strengthMastery.fullAt * 100,
       strengthFloor: [B.strengthMastery.floorMin, B.strengthMastery.floorMax],
       antiFartPct: Math.round((B.edge.antiFartPerPoint ?? 0.01) * 100), antiFartCapPct: Math.round((B.edge.antiFartCap ?? 0.2) * 100),
       saleTaxPct: Math.round(B.economy.market.saleTaxRate * 100), listingFree: B.economy.market.listingFeeRate === 0,

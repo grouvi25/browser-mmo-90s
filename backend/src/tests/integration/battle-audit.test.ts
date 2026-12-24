@@ -114,6 +114,38 @@ describe('бой: найденные ошибки', () => {
     expect(gave.map(p => p.characterId).sort()).toEqual([a.id, mate.id].sort())
   })
 
+  it('замёрзший сдаться не может ни в дуэли, ни в групповом бою (Дима 24.12)', async () => {
+    const skip = { action: 'block', timeout: true }
+    for (const type of ['PVP_DUEL', 'CLAN'] as const) {
+      const [a, x] = [await fighter(), await fighter()]
+      const id = await battle(type, [a], [x])
+      for (let i = 0; i < 2; i++) {
+        expect(partOf(await stateOf(id), a).frozen ?? false).toBe(false)
+        await BattleService.submitAction(a.userId, id, skip)
+        await BattleService.submitAction(x.userId, id, block)
+      }
+      expect(partOf(await stateOf(id), a).frozen).toBe(true)
+      // И до хода таймера, и после него.
+      await expect(BattleService.submitAction(a.userId, id, { action: 'surrender' })).rejects.toThrow('сдаться нельзя')
+      await BattleService.submitAction(a.userId, id, skip)
+      await expect(BattleService.submitAction(a.userId, id, { action: 'surrender' })).rejects.toThrow('сдаться нельзя')
+      expect((await testPrisma.battle.findUniqueOrThrow({ where: { id } })).status).toBe('ACTIVE')
+      expect((await testPrisma.character.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('IN_BATTLE')
+      // Соперник не замёрз и сдаться по-прежнему может.
+      await BattleService.submitAction(x.userId, id, { action: 'surrender' })
+      expect((await testPrisma.battle.findUniqueOrThrow({ where: { id } })).status).toBe('FINISHED')
+    }
+  })
+
+  it('замёрзли оба: бой кончается по пределу раундов, а не висит', async () => {
+    const [a, x] = [await fighter(), await fighter()]
+    const id = await battle('PVP_DUEL', [a], [x])
+    await arrange(id, s => { partOf(s, a).frozen = true; partOf(s, x).frozen = true; s.roundNumber = BalanceConfig.battleRounds.duel })
+    for (const f of [a, x]) await BattleService.submitAction(f.userId, id, { action: 'block', timeout: true })
+    expect((await testPrisma.battle.findUniqueOrThrow({ where: { id } })).status).toBe('FINISHED')
+    expect(await testPrisma.character.count({ where: { status: 'IN_BATTLE' } })).toBe(0)
+  })
+
   it('сдался последним, когда остальные уже сходили: раунд не зависает', async () => {
     const [a, mate, x] = [await fighter(), await fighter(), await fighter()]
     const id = await battle('CLAN', [a, mate], [x])

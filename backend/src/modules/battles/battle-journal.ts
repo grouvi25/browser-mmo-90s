@@ -83,8 +83,8 @@ export function describeTurn(turn: JournalTurn): { kind: JournalKind; text: stri
   const strip = turn.logLine?.match(STRIP_NOTE)?.[1]
   // Свиток отражения у защитника вернул бьющему часть урона.
   const reflected = turn.logLine?.match(/отражение (\d+)/)?.[1]
-  // №199: сколько брони вычлось из удара (зона + половина выносливости цели).
-  const armor = turn.logLine?.match(/\(броня (\d+)\)/)?.[1]
+  // №199: сколько брони вычлось из удара; с 24.12 броня срабатывает не каждый раз.
+  const armor = turn.logLine?.match(/\(броня (\d+|не сработала)\)/)?.[1]
   // Ответка на пробитый блок (counter.onPiercedBlock): удар прошёл, но защитник ответил.
   const countered = turn.logLine?.match(/ответка (\d+)/)?.[1]
   const tail = (armor ? ` (броня ${armor})` : '') + (strip ? ` — ${strip}` : '') + (reflected ? `, отражено −${reflected} HP` : '')

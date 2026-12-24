@@ -196,6 +196,14 @@ describe('эффект доходит до расчёта удара', () => {
     expect(defBuffed.end).toBe(defPlain.end + 2)
   })
 
+  it('мастерство защиты: своё минус минус-защита бьющего, урон само не режет (Дима 24.12)', () => {
+    const own = { ...EMPTY_GEAR, mastery: { ...EMPTY_GEAR.mastery, defense: 0.6 } }
+    const foe = { ...EMPTY_GEAR, minusMastery: { ...EMPTY_GEAR.minusMastery, defense: 0.2 } }
+    const snap = buildDefenderSnapshot(plain, [], own, 0, null, foe)
+    expect(snap.defenseMastery).toBeCloseTo(0.4)
+    expect(snap.incomingDamageMultiplier).toBe(1)
+  })
+
   it('броня растёт и в общем снимке, и по зонам', () => {
     const vest = { weight: 1, armorSlot: 'CHEST', upgradeModifiersJson: null, statAllocation: null, socketsJson: null, template: { armor: 100, armorSlot: 'CHEST', blockBonus: 0, dodgeBonus: 0, antiCrit: 0 } } as never
     const buffed = fighter([{ stat: 'armor', value: 0.15 }])

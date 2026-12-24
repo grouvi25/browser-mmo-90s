@@ -28,6 +28,7 @@ import {
   type AttackerSnapshot,
   type DefenderSnapshot,
   type ZonalAttackResult,
+  calcArmorChance,
   calcArmorFlat,
 } from './battle.formulas'
 import { decayedAlcohol, intoxicationModifiers } from '../bars/bars.formulas'
@@ -578,10 +579,9 @@ export function buildDefenderSnapshot(
     antiCounterDefense: 0, antiLuck,
     luckCharmEdge: gear.antiLuck - opponentGear.minus.antiLuck,
     critCharmEdge: effectiveArmor.reduce((sum, a) => sum + Math.max(0, a.antiCrit), 0) + (gear.antiCrit - armorAntiCritBase) - opponentGear.minus.antiCrit,
-    // Дима 15.11: мастерство защиты как оберег — своё минус минус-защита противника,
-    // 250% = работает целиком, меньше — пропорционально. С 23.12 (№287) гасит не
-    // больше брони зоны: без брони процент не спасает.
-    defenseShare: Math.min(1, masteryBalance(gear, opponentGear, 'defense') / (BalanceConfig.strike.defenseFullAt ?? 2.5)),
+    // Мастерство защиты как оберег: своё минус минус-защита противника. С 24.12 (Дима)
+    // урон само не режет, а поднимает шанс, что сработает броня.
+    defenseMastery: masteryBalance(gear, opponentGear, 'defense'),
     incomingDamageMultiplier: 1 - buffs.resist,
     injuryDodgeMultiplier: injuryEffects(char).dodge,
     minDamage: wMin, maxDamage: wMax,
@@ -1710,10 +1710,13 @@ export const BattleService = {
       const playerPart = state.participants.find(p => p.characterId === char.id)
       if (!playerPart) throw new AppError(ErrorCode.BATTLE_NOT_PARTICIPANT, 'Not a participant', 403)
       if (!playerPart.isAlive) throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'You are dead', 400)
-      // За замёрзшего таймер ходит сразу в начале раунда, поэтому «уже сходил» у него
-      // всегда; сдаться он должен мочь в любой момент, иначе стоит до смерти.
-      // То же у застигнутого засадой в первом раунде (№196).
-      const forcedIdle = playerPart.frozen || playerPart.pendingAction === 'surprised'
+      // Застигнутый засадой (№196) в первом раунде ходить не может, а сдаться может.
+      const forcedIdle = playerPart.pendingAction === 'surprised'
+      // Дима 24.12: замёрзший не сдаётся, стоит до конца боя. Иначе вышел из проигранного
+      // боя и сразу вошёл в следующий.
+      if (playerPart.frozen && action === 'surrender') {
+        throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Вы замёрзли до конца боя: сдаться нельзя', 400)
+      }
       if (playerPart.hasActedThisRound && !(action === 'surrender' && forcedIdle)) throw new AppError(ErrorCode.BATTLE_ACTION_TAKEN, 'Already acted this round', 400)
 
       // ── Anti-abuse: отслеживаем пропуски ────────────────
@@ -1726,7 +1729,7 @@ export const BattleService = {
       // ── Пропуск хода и заморозка (Дима 15.11) ───────────
       // Первый пропуск — стоит, второй за бой (даже не подряд) — замёрз до конца боя.
       const timedOut = typeof input !== 'string' && input.timeout === true
-      if (playerPart.frozen && !timedOut && action !== 'surrender') {
+      if (playerPart.frozen && !timedOut) {
         throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Вы замёрзли до конца боя: пропущено два хода', 400)
       }
       // Новичок (задача 235): бот ждёт, пока тот разберётся, и не бьёт стоящего. 118 из
@@ -2821,7 +2824,9 @@ export const BattleService = {
               const zone = BODY_ZONES[Math.floor(Math.random() * BODY_ZONES.length)]
               const armor = armorOfZone(armorListFromEquipped(victimCtx.armor, victimCtx.char, [victimCtx.weaponLeft, victimCtx.weaponRight]), zone)
               hit.rawDamage = hit.damage
-              hit.damage = companionDamageHp(hit.damage, calcArmorFlat(armor, 0))
+              // Броня срабатывает с тем же шансом, что и от удара игрока (Дима 24.12).
+              const defense = masteryBalance(gearOf([victimCtx.weaponLeft, victimCtx.weaponRight, ...victimCtx.armor]), EMPTY_GEAR, 'defense')
+              hit.damage = companionDamageHp(hit.damage, Math.random() < calcArmorChance(defense) ? calcArmorFlat(armor, 0) : 0)
               hit.zone = zone
               const zones = hitZones.get(targetId) ?? []
               zones.push(zone)

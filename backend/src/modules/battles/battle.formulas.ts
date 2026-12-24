@@ -57,13 +57,9 @@ export interface DefenderSnapshot {
   luckCharmEdge?: number
   /** Оберег крита за вычетом минус-оберега бьющего, со знаком. */
   critCharmEdge?: number
-  /** Общий срез входящего урона (свитки сопротивления). Мастерство защиты сюда не входит. */
   incomingDamageMultiplier?: number
-  /**
-   * Мастерство защиты, 0..1 (1 = 250% и выше). Гасит долю удара, но не больше, чем
-   * держит броня зоны: без брони не спасает (обращение №287, 23.12).
-   */
-  defenseShare?: number
+  /** Мастерство защиты за вычетом минус-защиты бьющего (2.5 = 250%): шанс, что броня сработает. */
+  defenseMastery?: number
   /**
    * Перевод удара в HP цели, не защита: удар бота по игроку режется 0,35 (27.11).
    * Ответка считается от урона до этого перевода (№283, Дима 15.12).
@@ -392,13 +388,13 @@ export function calcArmorFlat(armor: number, defenderEnd: number): number {
 }
 
 /**
- * Сколько ещё гасит мастерство защиты сверх брони (обращение №287, 23.12). До 23.12
- * 250% гасили любой удар и по голому телу. Теперь процент работает через броню:
- * берёт свою долю от того, что прошло, но не больше самой брони зоны.
+ * Шанс, что броня сработает в ударе (Дима 24.12). Мастерство защиты только учащает
+ * срабатывание: сработала — вычитается вся броня зоны, нет — удар идёт как по голому.
  */
-export function calcDefenseSoak(rawDamage: number, armorFlat: number, share = 0): number {
-  const passed = Math.max(0, rawDamage - armorFlat)
-  return Math.min(1, Math.max(0, share)) * Math.min(passed, Math.max(0, armorFlat))
+export function calcArmorChance(defenseMastery = 0): number {
+  const S = B.strike
+  const share = clamp(defenseMastery / (S.defenseFullAt ?? 2.5), 0, 1)
+  return S.armorChanceBase + (S.armorChanceFull - S.armorChanceBase) * share
 }
 
 /** Прежняя доля урона после брони (до 15.11), осталась для примеров в админке. */
@@ -598,15 +594,16 @@ export function resolveZonalAttack(
   rawDamage = (crit || lucky ? forceCrit(attacker, roll, incomingForce) : incomingForce) * critMult
   if (crit) log.push('КРИТ!')
 
-  const zoneFlat = calcArmorFlat(zoneArmor, defender.end)
-  const soak = calcDefenseSoak(rawDamage, zoneFlat, defender.defenseShare)
-  const armorFlat = zoneFlat + soak
+  const wornArmor = calcArmorFlat(zoneArmor, defender.end)
+  const armorHeld = wornArmor <= 0 || rng() < calcArmorChance(defender.defenseMastery)
+  const armorFlat = armorHeld ? wornArmor : 0
   const spread = calcSpread(rng)
   const defense = defender.incomingDamageMultiplier ?? 1
   finalDamage = attackDamageHp(rawDamage, armorFlat, spread, defense * (defender.hpDamageScale ?? 1), B.damage.minFinalDamage)
   // №199: игрок не видел, почему крит по «голой» зоне слабый или ушёл в ноль.
-  // Броня — это броня зоны плюс половина выносливости цели; журнал её показывает.
-  log.push(`Удар в ${zoneName}: ${finalDamage} (броня ${Math.round(zoneFlat)}${soak >= 1 ? `, мастерство защиты ${Math.round(soak)}` : ''})`)
+  // Журнал показывает броню зоны; мастерство защиты в него не пишем (Дима 24.12): по нему
+  // вычисляли раскачку соперника.
+  log.push(`Удар в ${zoneName}: ${finalDamage} (броня ${armorHeld ? Math.round(armorFlat) : 'не сработала'})`)
   // Дима 09.12: попал — защитник может ответить, как и на блок.
   // №283 (Monnarhh, Дима 15.12): при попадании и пробитии ответка от того, что
   // удар фактически нанёс после брони и защиты; ушёл в ноль — ответа нет.

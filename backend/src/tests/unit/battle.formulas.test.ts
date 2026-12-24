@@ -232,10 +232,10 @@ describe('strike in hit points', () => {
   it('uses the same HP scale for attack, critical damage and flat armor', () => {
     const attacker = makeAttacker({ str: 10, minDamage: 10, maxDamage: 10, weaponSkillLevel: 0, acc: 10, agr: 0 })
     const defender = makeDefender({ agi: 10, end: 10, armor: 5, level: 1, agr: 0 })
-    // уворот нет (0), удачи нет (0.99), оружие (0.5), крит нет (0.99), средний разброс (0.5)
-    const plain = (() => { const q = [0, 0.99, 0.5, 0.99, 0.5]; return resolveAttack(attacker, defender, false, () => q.shift() ?? 0.5) })()
+    // уворот нет (0), удачи нет (0.99), оружие (0.5), крит нет (0.99), броня сработала (0), средний разброс (0.5)
+    const plain = (() => { const q = [0, 0.99, 0.5, 0.99, 0, 0.5]; return resolveAttack(attacker, defender, false, () => q.shift() ?? 0.5) })()
     expect(plain.finalDamage).toBe(15)
-    const crit = (() => { const q = [0, 0.99, 0.5, 0, 0.5]; return resolveAttack(attacker, defender, false, () => q.shift() ?? 0.5) })()
+    const crit = (() => { const q = [0, 0.99, 0.5, 0, 0, 0.5]; return resolveAttack(attacker, defender, false, () => q.shift() ?? 0.5) })()
     expect(crit.crit).toBe(true)
     expect(crit.finalDamage).toBe(30) // 27 → 30: урон кратен 5 (Дима 28.11)
   })

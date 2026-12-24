@@ -17,6 +17,8 @@ const defender: DefenderSnapshot = {
 }
 const ratio = Math.min(BalanceConfig.counter.incomingDamageCap, BalanceConfig.counter.incomingBase + defender.rea * BalanceConfig.counter.reactionDamageBonus)
 const many = (f: () => ReturnType<typeof resolveZonalAttack>) => Array.from({ length: 200 }, f)
+/** Удары, в которых броня сработала (с 24.12 срабатывает не каждый раз). */
+const armorHeld = (r: ReturnType<typeof resolveZonalAttack>) => r.hit && /\(броня \d/.test(r.logParts.join(' '))
 
 describe('ответка от фактического урона (№283)', () => {
   it('удар ушёл в ноль (защита 100%) — ответки нет', () => {
@@ -30,14 +32,16 @@ describe('ответка от фактического урона (№283)', () 
   })
 
   it('удар в броню больше удара — ответки нет', () => {
-    for (const r of many(() => resolveZonalAttack(attacker, defender, { zone: 'CHEST', blockedZones: [], zoneArmor: 5000 }))) {
+    const held = many(() => resolveZonalAttack(attacker, defender, { zone: 'CHEST', blockedZones: [], zoneArmor: 5000 })).filter(armorHeld)
+    expect(held.length).toBeGreaterThan(0)
+    for (const r of held) {
       expect(r.counterDamage).toBe(0)
     }
   })
 
   it('удар прошёл — ответка от нанесённого, а не от полной силы', () => {
     const hits = many(() => resolveZonalAttack(attacker, defender, { zone: 'CHEST', blockedZones: [], zoneArmor: 400 }))
-      .filter(r => r.hit && r.counterDamage > 0)
+      .filter(r => armorHeld(r) && r.counterDamage > 0)
     expect(hits.length).toBeGreaterThan(0)
     for (const r of hits) {
       expect(r.counterDamage).toBeLessThanOrEqual(Math.ceil((r.finalDamage * ratio) / 5) * 5 + 5)
