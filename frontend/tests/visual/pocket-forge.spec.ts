@@ -11,7 +11,7 @@ const medkit = (n: number) => ({
   template: { id: 'medkit', code: 'medkit', name: 'Аптечка', type: 'CONSUMABLE', levelReq: 0, strReq: 0, hpBonus: 20, isEquippable: false },
 })
 
-async function mockApi(page: Page) {
+async function mockApi(page: Page, saveDelay = 0) {
   let loadout: string[] = []
   await page.addInitScript(() => {
     localStorage.setItem('mmo_token', 'fixture-token')
@@ -22,7 +22,10 @@ async function mockApi(page: Page) {
   await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const { pathname } = new URL(route.request().url())
     if (pathname === '/api/characters/me/battle-loadout') {
-      if (route.request().method() === 'PUT') loadout = route.request().postDataJSON().itemInstanceIds
+      if (route.request().method() === 'PUT') {
+        await new Promise(resolve => setTimeout(resolve, saveDelay))
+        loadout = route.request().postDataJSON().itemInstanceIds
+      }
       return route.fulfill({ json: { itemInstanceIds: loadout } })
     }
     if (pathname === '/api/characters/me') return route.fulfill({ json: character })
@@ -45,6 +48,24 @@ test('№291: одинаковыми расходниками заполняют
     await page.getByRole('button', { name: 'В карман', exact: true }).click()
     await expect(pockets.getByRole('button', { name: /Аптечка/ })).toHaveCount(n)
   }
+  expect(new Set(saved()).size).toBe(4)
+})
+
+test('№291: быстрые клики по «В карман» не теряются при медленном сохранении', async ({ page }) => {
+  const saved = await mockApi(page, 400)
+  await page.goto('/inventory')
+  await page.getByRole('navigation', { name: 'Категории вещей' }).getByRole('button', { name: /расход/i }).click()
+  const put = page.getByRole('button', { name: 'В карман', exact: true })
+  const place = await put.boundingBox()
+  for (let n = 1; n <= 4; n++) {
+    await expect(put).toBeEnabled()
+    // Остаток пачки не прыгает: повторный клик в ту же точку снова попадает в «В карман».
+    expect(await put.boundingBox()).toEqual(place)
+    await put.click()
+    // Пока карман сохраняется, кнопки ждут, и лишний клик ничего не меняет.
+    await expect(page.getByRole('button', { name: /^(В карман|Из кармана)$/ }).first()).toBeDisabled()
+  }
+  await expect(page.getByRole('region', { name: 'Боевой карман' }).getByRole('button', { name: /Аптечка/ })).toHaveCount(4)
   expect(new Set(saved()).size).toBe(4)
 })
 

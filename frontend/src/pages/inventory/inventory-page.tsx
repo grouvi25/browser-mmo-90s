@@ -286,21 +286,23 @@ export function InventoryPage() {
     if (!grouped) return visible.map(item => ({ item, count: 1 }))
     const loose = (i: ItemInstance) => i as ItemInstance & { usesLeft?: number | null; socketsJson?: unknown }
     const keyOf = (i: ItemInstance) => [i.template.id, i.quality, i.status, i.durabilityCurrent, i.durabilityMax, loose(i).usesLeft ?? '',
-      i.namedLevel ?? 0, i.iconVersion ?? 0, i.freePoints ?? 0, i.isEquipped,
-      // №291: взятое в карман — отдельной карточкой, иначе у пачки нет кнопки «В карман» для остальных.
-      loadoutIds.includes(i.id), JSON.stringify(i.statAllocation ?? {}),
+      i.namedLevel ?? 0, i.iconVersion ?? 0, i.freePoints ?? 0, i.isEquipped, JSON.stringify(i.statAllocation ?? {}),
       JSON.stringify(i.bonuses ?? {}), JSON.stringify(loose(i).socketsJson ?? null)].join('|')
+    // №291: взятое в карман — отдельной карточкой, иначе у пачки нет кнопки «В карман» для остальных.
+    // Она идёт после остатка пачки: «В карман» остаётся под курсором, и второй клик не попадает в «Использовать».
     const groups = new Map<string, { item: ItemInstance; count: number }>()
+    const pocketed = new Map<string, { item: ItemInstance; count: number }>()
     for (const item of visible) {
       const key = keyOf(item)
-      const group = groups.get(key)
+      const pack = loadoutIds.includes(item.id) ? pocketed : groups
+      const group = pack.get(key)
       if (group) {
         group.count++
         if (item.id === tutorialItem) group.item = item
       }
-      else groups.set(key, { item, count: 1 })
+      else pack.set(key, { item, count: 1 })
     }
-    return [...groups.values()]
+    return [...new Set(visible.map(keyOf))].flatMap(key => [groups.get(key), pocketed.get(key)].filter(card => card !== undefined))
   }, [visible, grouped, tutorialItem, loadoutIds])
   // Колец восемь, а на шаблоне слот один: у них смотрим только, куда надето.
   const bySlot = (slot: string) => equipped.find(i => i.armorSlot === slot || (!slot.startsWith('RING') && i.template.armorSlot === slot))
@@ -446,7 +448,8 @@ export function InventoryPage() {
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                   <span>Использовать</span>
                                 </button>}
-                                {!t.useEffect?.extraShifts && <button type="button" className="inv-btn"
+                                {/* №291: пока карман сохраняется, второй клик ушёл бы со старым списком и потерялся. */}
+                                {!t.useEffect?.extraShifts && <button type="button" className="inv-btn" disabled={pocket.saving}
                                   onClick={() => toggleLoadout(item.id)}>
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                   <span>{loadoutIds.includes(item.id) ? 'Из кармана' : 'В карман'}</span>
@@ -518,7 +521,7 @@ export function InventoryPage() {
                 const item = id ? consumables.find(x => x.id === id) : null
                 return (
                   <button key={i} type="button" className="inv-btn"
-                    disabled={!item} onClick={() => item && toggleLoadout(item.id)}
+                    disabled={!item || pocket.saving} onClick={() => item && toggleLoadout(item.id)}
                     title={item ? 'Убрать из кармана' : 'Пусто'}>
                     <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                     <span>{i + 1}. {item ? item.template.name : '— пусто —'}{item && <X size={9} />}</span>

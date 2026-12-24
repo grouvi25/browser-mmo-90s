@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { charactersApi } from '../api/characters.api'
 
@@ -38,10 +38,15 @@ export function useBattleLoadout() {
     if (legacy.length && ids.length === 0) save.mutate(legacy, { onError: () => save.reset() })
   }, [query.isSuccess, ids.length, save])
 
+  // №291: своё состояние, а не isPending: оно блокирует кнопки сразу по клику,
+  // а isPending приходит тиком позже, и второй клик уходил со старым списком.
+  const [saving, setSaving] = useState(false)
   const toggle = (id: string) => {
     const next = ids.includes(id) ? ids.filter(x => x !== id) : ids.length < POCKET_SLOTS ? [...ids, id] : ids
-    if (next !== ids) save.mutate(next)
+    if (next === ids || saving) return
+    setSaving(true)
+    save.mutate(next, { onSettled: () => setSaving(false) })
   }
 
-  return { ids, toggle, saving: save.isPending, error: save.error }
+  return { ids, toggle, saving: saving || save.isPending, error: save.error }
 }
