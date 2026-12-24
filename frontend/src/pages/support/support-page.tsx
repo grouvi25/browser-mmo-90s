@@ -9,11 +9,12 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ImagePlus, Plus, Send, Star, X } from 'lucide-react'
+import { ArrowLeft, Copy, ImagePlus, Plus, Send, Star, X } from 'lucide-react'
 import {
   CATEGORY_LABEL, SUPPORT_CATEGORIES, supportApi,
   type SupportCategory, type SupportMessage, type SupportStatus, type SupportThread,
 } from '../../shared/api/support.api'
+import { writeClipboard } from '../../shared/lib/clipboard'
 import { screenshotImage } from '../../shared/lib/image-resize'
 import './support.css'
 
@@ -250,6 +251,20 @@ function Shot({ ticketId, messageId, position }: { ticketId: string; messageId: 
   return <a className="support__shot" href={url} target="_blank" rel="noreferrer"><img src={url} alt="Скриншот" /></a>
 }
 
+/** №291: в приложении ссылка на браузер может не сработать — её копируют и вставляют сами. */
+function CopyLink({ url }: { url: string }) {
+  const [state, setState] = useState<'idle' | 'done' | 'fail'>('idle')
+  const copy = async () => {
+    try { await writeClipboard(url); setState('done') } catch { setState('fail') }
+  }
+  return <>
+    <button type="button" className="btn btn-sm" onClick={() => void copy()}>
+      <Copy size={13} aria-hidden="true" /> {state === 'done' ? 'Ссылка скопирована' : 'Скопировать ссылку'}
+    </button>
+    {state === 'fail' && <span role="alert"> Не скопировалось. Адрес: {url}</span>}
+  </>
+}
+
 const MAX_SCREENSHOTS = 3
 
 /** Скриншоты можно выбрать файлами или вставить из буфера. */
@@ -261,6 +276,7 @@ function Composer({ id, text, onText, images, onImages, onError, placeholder, bu
   const fileRef = useRef<HTMLInputElement>(null)
   const [preparing, setPreparing] = useState(false)
   const androidWebView = /\bAndroid\b.*\bwv\b/.test(navigator.userAgent)
+  const browserUrl = new URL(window.location.pathname, 'https://kooperativ.space').href
   const pick = async (files: File[]) => {
     if (!files.length || busy || preparing) return
     if (files.length + images.length > MAX_SCREENSHOTS) {
@@ -310,9 +326,10 @@ function Composer({ id, text, onText, images, onImages, onError, placeholder, bu
         <Send size={14} /> {busy ? 'Отправляем…' : submitLabel}
       </button>
     </div>
-    {androidWebView && <p className="support__meta">
-      Если в приложении не открывается выбор файла, <a href={new URL(window.location.pathname, 'https://kooperativ.space').href}
+    {androidWebView && <div className="support__meta">
+      Если в приложении не открывается выбор файла, <a href={browserUrl}
         target="_blank" rel="noreferrer">откройте эту страницу в браузере телефона</a> и прикрепите скриншот там.
-    </p>}
+      Если ссылка не открывается, скопируйте её и вставьте в браузер. <CopyLink url={browserUrl} />
+    </div>}
   </>
 }

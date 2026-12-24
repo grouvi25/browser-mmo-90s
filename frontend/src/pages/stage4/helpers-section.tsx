@@ -236,6 +236,10 @@ function HelperCard({
           </button>
         </div>
       )}
+      {/* №294: без пояснения отсутствие серебра и золота в списке принимали за ошибку. */}
+      {helper.professionCode === 'metallurgist' && <p className="s4-muted s4-helper__limit">
+        Серебряную и золотую руду добываете только вы сами, по лицензии на драгметаллы. Помощник туда не выходит.
+      </p>}
       {!shift && workError?.objectId === objectId && <Note kind="bad" text={workError.message} />}
 
       </>}

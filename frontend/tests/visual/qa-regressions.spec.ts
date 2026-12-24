@@ -101,6 +101,20 @@ test('поддержка в Android WebView даёт ссылку на ту же
   await page.goto('/support/new')
   await expect(page.getByRole('link', { name: 'откройте эту страницу в браузере телефона' }))
     .toHaveAttribute('href', 'https://kooperativ.space/support/new')
+  // №291: ссылка в приложении может не открыться — её копируют; буфер недоступен — адрес виден текстом.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { document.body.dataset.copied = text } } })
+  })
+  await page.getByRole('button', { name: 'Скопировать ссылку' }).click()
+  await expect(page.getByRole('button', { name: 'Ссылка скопирована' })).toBeVisible()
+  await expect(page.locator('body')).toHaveAttribute('data-copied', 'https://kooperativ.space/support/new')
+  await page.screenshot({ path: test.info().outputPath('support.png') })
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    document.execCommand = () => false
+  })
+  await page.getByRole('button', { name: 'Ссылка скопирована' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'https://kooperativ.space/support/new' })).toBeVisible()
   await expect(page.getByRole('button', { name: /Приложить скриншоты/ })).toBeEnabled()
 })
 
@@ -237,6 +251,20 @@ test('missing tools are reported beside the helper who could not start work', as
   await expect(page.locator('.s4-helper', { hasText: 'Другой помощник' }).getByRole('status')).toHaveCount(0)
   await card.getByRole('combobox').selectOption('mill')
   await expect(card.getByRole('status')).toHaveCount(0)
+})
+
+test('№294: у помощника-металлурга сказано, почему нет серебра и золота', async ({ page }) => {
+  await authenticate(page)
+  await mockApi(page, () => ({}))
+  const helper = { id: 'one', name: 'Литейщик', kind: 'WORK', status: 'ACTIVE', professionCode: 'metallurgist', professionName: 'Металлург', professionLevel: 2, professionExp: 0, skillCap: 3, activeShift: null }
+  await page.route('**/api/helpers', route => route.fulfill({ json: { items: [helper, { ...helper, id: 'two', name: 'Ткач', professionCode: 'weaver', professionName: 'Ткач' }], dailyShiftCap: 6, slots: { used: 2, total: 2 } } }))
+  await page.route('**/api/helpers/objects', route => route.fulfill({ json: { items: [] } }))
+  await page.goto('/premium/helpers')
+  const note = page.getByText(/Серебряную и золотую руду добываете только вы сами/)
+  await expect(note).toHaveCount(1)
+  await expect(page.locator('.s4-helper', { hasText: 'Литейщик' })).toContainText('по лицензии на драгметаллы')
+  await note.scrollIntoViewIfNeeded()
+  await page.screenshot({ path: test.info().outputPath('helper.png') })
 })
 
 test('subscription shop separates the current personal total and limits advertised to buyers', async ({ page }) => {

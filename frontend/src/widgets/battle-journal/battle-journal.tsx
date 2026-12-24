@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { ArrowRight, Copy, Flag, Link2, Package, RefreshCw, RotateCcw, Shield, Snowflake, Sword, Zap } from 'lucide-react'
 import { battlesApi, type BattleJournalPage, type JournalKind } from '../../shared/api/battles.api'
+import { writeClipboard } from '../../shared/lib/clipboard'
 import { pageNumbers } from './page-numbers'
 import './battle-journal.css'
 
@@ -26,19 +27,6 @@ function time(value: string) {
 /** Строка журнала текстом — как на экране, но без значков. */
 function plainLine(line: BattleJournalPage['items'][number]) {
   return `[${time(line.at)}] Р${line.round} ${line.actor}${line.target ? ` → ${line.target}` : ''}: ${line.text}`
-}
-
-async function writeClipboard(text: string) {
-  try { await navigator.clipboard.writeText(text); return } catch { /* старый браузер или нет разрешения */ }
-  const area = document.createElement('textarea')
-  area.value = text
-  area.style.position = 'fixed'
-  area.style.opacity = '0'
-  document.body.appendChild(area)
-  area.select()
-  const done = document.execCommand('copy')
-  area.remove()
-  if (!done) throw new Error('copy failed')
 }
 
 /**
