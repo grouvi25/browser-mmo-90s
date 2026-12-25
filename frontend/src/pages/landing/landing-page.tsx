@@ -14,6 +14,7 @@ import sceneBrigade from '../../shared/assets/ui/scene-brigade-houses.webp'
 import './landing.css'
 import { registrationPath } from '../../shared/lib/referral'
 import { DESKTOP_INSTALLER, offerDesktop } from '../../shared/lib/desktop-app'
+import { ANTHEM, stopAnthem, toggleAnthem, useAnthem, type AnthemState } from '../../shared/lib/anthem'
 import { RUSTORE_APP } from '../../shared/lib/rustore'
 
 // Тексты для игроков по правилам Димы: без «ё», без длинных тире, кавычки прямые.
@@ -45,6 +46,26 @@ function StartMoneyLead() {
   const startMoney = facts.data?.startMoney
   const money = typeof startMoney === 'number' ? `${startMoney.toLocaleString('ru-RU')} рублей` : 'немного денег'
   return <p className="landing__lead">Кооператив это город девяностых, где каждый начинает с нуля: {money} в кармане и пустые руки. Дальше как сам решишь.</p>
+}
+
+const ANTHEM_BUTTON: Record<AnthemState, string> = {
+  off: 'Включить', loading: 'Загружается', playing: 'Выключить', error: 'Повторить',
+}
+
+/** Гимн игры: включается только по нажатию, со страницы уходит вместе с гостем. */
+function Anthem() {
+  const anthem = useAnthem()
+  useEffect(() => stopAnthem, [])
+  return (
+    <div className="landing__anthem">
+      <div>
+        <h3>Гимн Кооператива</h3>
+        <p>"{ANTHEM.title}". Прислал игрок {ANTHEM.sentBy}.</p>
+        {anthem === 'error' && <p role="alert">Трек не загрузился. Проверьте связь.</p>}
+      </div>
+      <button type="button" className="landing__btn" aria-pressed={anthem === 'playing'} onClick={() => void toggleAnthem()}>{ANTHEM_BUTTON[anthem]}</button>
+    </div>
+  )
 }
 
 function Svodka() {
@@ -148,6 +169,7 @@ export function LandingPage() {
             </figure>
           ))}
         </div>
+        <Anthem />
       </section>
 
       <Svodka />

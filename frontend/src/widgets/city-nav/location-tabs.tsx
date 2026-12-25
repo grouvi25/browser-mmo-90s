@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { activeTabKey, locationMenu, type LocationTab } from '../../shared/lib/location-menus'
@@ -7,8 +8,13 @@ import { ticketsApi } from '../../shared/api/tickets.api'
 import { supportApi } from '../../shared/api/support.api'
 import { LOCATION_HINTS, LOCATION_LEVELS, levelGateApplies } from '../../shared/lib/location-levels'
 import { DESKTOP_INSTALLER, downloadDesktop, offerDesktop } from '../../shared/lib/desktop-app'
+import { ANTHEM, stopAnthem, toggleAnthem, useAnthem, type AnthemState } from '../../shared/lib/anthem'
 
 const within = (path: string, prefix: string) => path === prefix || path.startsWith(prefix + '/')
+
+const ANTHEM_LABEL: Record<AnthemState, string> = {
+  off: 'Гимн', loading: 'Гимн загружается', playing: 'Выключить гимн', error: 'Гимн: повторить',
+}
 
 /** Нижняя полоса: в Центре — локации города, в локации — ЦЕНТР и её разделы. */
 export function LocationTabs() {
@@ -29,7 +35,14 @@ export function LocationTabs() {
   const desktopTab: LocationTab | null = menu.key === 'center' && offerDesktop
     ? { key: 'desktop', label: 'Скачать для ПК', to: DESKTOP_INSTALLER }
     : null
-  const tabs = [...menu.tabs, ...(homeTab ? [homeTab] : []), ...(desktopTab ? [desktopTab] : [])]
+  // Гимн включают в Центре, а выключить можно там, где игрок оказался.
+  // В бою этой полосы нет, поэтому с уходом из города музыка замолкает.
+  const anthem = useAnthem()
+  useEffect(() => stopAnthem, [])
+  const anthemTab: LocationTab | null = menu.key === 'center' || anthem !== 'off'
+    ? { key: 'anthem', label: ANTHEM_LABEL[anthem], to: '' }
+    : null
+  const tabs = [...menu.tabs, ...(homeTab ? [homeTab] : []), ...(desktopTab ? [desktopTab] : []), ...(anthemTab ? [anthemTab] : [])]
   const active = activeTabKey(menu.tabs, pathname, search)
   const me = useQuery({ queryKey: ['character', 'me'], queryFn: charactersApi.getMe, staleTime: 30_000 })
   const level = me.data?.battleLevel ?? 1
@@ -43,6 +56,7 @@ export function LocationTabs() {
   const gated = levelGateApplies(me.data)
   const lockOf = (key: string) => gated && menu.key === 'center' && (LOCATION_LEVELS[key]?.level ?? 0) > level ? LOCATION_LEVELS[key].level : null
   const hintOf = (key: string) => {
+    if (key === 'anthem') return `«${ANTHEM.title}», прислал ${ANTHEM.sentBy}`
     if (menu.key !== 'center') return undefined
     const lock = lockOf(key)
     const hint = LOCATION_HINTS[key]
@@ -56,10 +70,11 @@ export function LocationTabs() {
       const lock = lockOf(item.key)
       return <button type="button" key={item.key}
         data-stage-nav={item.key} aria-current={active === item.key ? 'page' : undefined}
-        className={(active === item.key ? 'is-active' : '') + (badge(item.key) ? ' has-unread' : '') + (item.key === 'center' && menu.key !== 'center' ? ' is-center' : '') + (lock ? ' is-locked' : '')}
+        className={(active === item.key || (item === anthemTab && anthem === 'playing') ? 'is-active' : '') + (badge(item.key) ? ' has-unread' : '') + (item.key === 'center' && menu.key !== 'center' ? ' is-center' : '') + (lock ? ' is-locked' : '')}
         title={item.key === 'support' && supportNew > 0 ? 'Поддержка ответила' : badge(item.key) ? 'Билетик дня ждёт' : hintOf(item.key)} aria-disabled={lock ? true : undefined}
+        aria-pressed={item === anthemTab ? anthem === 'playing' : undefined}
         disabled={item === homeTab && back.isPending}
-        onClick={() => lock ? undefined : item === homeTab ? back.mutate() : item === desktopTab ? downloadDesktop() : navigate(item.to)}>
+        onClick={() => lock ? undefined : item === homeTab ? back.mutate() : item === desktopTab ? downloadDesktop() : item === anthemTab ? void toggleAnthem() : navigate(item.to)}>
         {item.label}{lock ? <small className="city-locations__lock"> · с {lock} ур.</small> : null}
         {item.key === 'support' && supportNew > 0 ? <small className="city-locations__new"> · {supportNew}</small> : null}
         {item.key === 'black-market' && ticketsLeft > 0 ? <small className="city-locations__new"> · билетик</small> : null}</button>

@@ -1003,6 +1003,9 @@ button.online-list__nick:focus-visible { outline: 2px solid var(--ink-red); outl
    четыре ряда влезают в 129px целиком, без половинки ряда под прокруткой. */
 .city-locations { position:absolute; left:356px; top:566px; width:889px; max-height:129px; overflow-y:auto; display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:4px; padding:4px; background:var(--paper); border:1px solid var(--border); }
 .city-locations button { min-height:26px; padding:2px 4px; font:600 13px/1.15 Arial, sans-serif; color:var(--text); background:var(--paper-warm); border:1px solid var(--border); cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+/* В Центре пять рядов: в прежней высоте последний уходил под прокрутку. До чата (704.5) остаётся зазор. */
+.city-locations:not(.city-locations--place) { max-height:132px; gap:3px 4px; }
+.city-locations:not(.city-locations--place) button { min-height:22px; padding-block:0; }
 .city-locations button.is-active,.city-locations button:hover { background:var(--paper-dark); border-color:var(--ink-red); }
 .city-locations button:focus-visible { outline:3px solid var(--ink-red); outline-offset:-3px; }
 .city-locations button.is-center { color:var(--ink-red); font-weight:700; }
