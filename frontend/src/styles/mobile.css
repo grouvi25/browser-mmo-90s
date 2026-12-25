@@ -276,6 +276,8 @@
   .market-form > span, .market-form > .btn-primary:last-child { grid-column: 1 / -1; }
   .panel-body.market-form input, .panel-body.market-form select, .panel-body.market-form .btn, .market-form .market-field { width: 100%; max-width: none; min-width: 0; }
   .market-form input[aria-label='Номер магазина'] { min-width: 0; }
+  /* Глобальный сброс убирает отступы: текст в полях лежал на рамке. */
+  .panel-body.market-form input, .panel-body.market-form select { padding-inline: 10px; }
 
   /* локация: картинка и действия под ней, а не поверх */
   .hub { position: relative; inset: auto; display: flex; flex-direction: column; height: 100%; }
