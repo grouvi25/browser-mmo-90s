@@ -52,6 +52,68 @@ for (const s of SCREENS) {
   })
 }
 
+for (const s of [
+  { path: '/news', api: '/api/announcements', error: 'Лента не загрузилась', wrong: 'Новостей пока нет', after: 'Новостей пока нет' },
+  { path: '/updates', api: '/api/announcements', error: 'Лента не загрузилась', wrong: 'Об изменениях ещё не объявляли', after: 'Об изменениях ещё не объявляли' },
+]) {
+  test(`сбой не выдаётся за пустую ленту: ${s.path}`, async ({ page }) => {
+    const heal = await mockApi(page, s.api, { '/api/announcements': { items: [] } })
+    await page.goto(s.path)
+    const alert = page.getByRole('alert').filter({ hasText: s.error })
+    await expect(alert).toBeVisible({ timeout: 15_000 })
+    await expect(page.getByText(s.wrong)).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('error.png') })
+    heal()
+    await alert.getByRole('button', { name: 'Повторить' }).click()
+    await expect(page.getByText(s.after).first()).toBeVisible()
+    await expect(alert).toHaveCount(0)
+  })
+}
+
+for (const path of ['/', '/stats', '/profile', '/battle/b1']) {
+  test(`персонаж не загрузился: видно сообщение, а не пустой экран и поток запросов — ${path}`, async ({ page }) => {
+    const heal = await mockApi(page, '/api/characters/me')
+    let calls = 0
+    page.on('request', r => { if (new URL(r.url()).pathname === '/api/characters/me') calls++ })
+    await page.goto(path)
+    await page.waitForTimeout(3000)
+    expect(calls).toBeLessThanOrEqual(3)
+    const alert = page.getByRole('alert').filter({ hasText: 'Игра не загрузилась' })
+    await expect(alert).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('error.png') })
+    // Повтор при живом сбое сообщение не прячет.
+    await alert.getByRole('button', { name: 'Повторить' }).click()
+    await expect(alert.getByRole('button', { name: 'Повторить' })).toBeVisible()
+    if (path !== '/stats') return
+    heal()
+    await alert.getByRole('button', { name: 'Повторить' }).click()
+    await expect(page.getByText('Сила').first()).toBeVisible()
+    await expect(alert).toHaveCount(0)
+  })
+}
+
+test('«В дом»: сбой виден, повторное нажатие возвращает', async ({ page }) => {
+  const heal = await mockApi(page, '/api/housing/return', {
+    '/api/housing/exit': { via: 'market', area: ['/market'] }, '/api/housing/return': { to: '/housing/home' },
+  })
+  await page.goto('/market')
+  const home = page.getByRole('button', { name: 'В дом' })
+  await home.click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Не получилось вернуться в дом' })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('error.png') })
+  heal()
+  await home.click()
+  await expect(page).toHaveURL(/\/housing\/home/)
+})
+
+test('«В дом»: отказ сервера показан его словами', async ({ page }) => {
+  await mockApi(page, null, { '/api/housing/exit': { via: 'market', area: ['/market'] } })
+  await page.route('**/api/housing/return', r => r.fulfill({ status: 409, json: { code: 'CONFLICT', message: 'Сейчас нельзя вернуться домой' } }))
+  await page.goto('/market')
+  await page.getByRole('button', { name: 'В дом' }).click()
+  await expect(page.getByRole('alert').filter({ hasText: 'Сейчас нельзя вернуться домой' })).toBeVisible()
+})
+
 test('журнал склада: длинный список страниц сжат, последняя открывается', async ({ page }) => {
   await mockApi(page, null, {
     '/api/resources': { items: [], totalWeight: 0 },

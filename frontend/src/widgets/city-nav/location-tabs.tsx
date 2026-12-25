@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { activeTabKey, locationMenu, type LocationTab } from '../../shared/lib/location-menus'
+import { ApiError } from '../../shared/api/client'
 import { housingApi } from '../../shared/api/housing.api'
 import { charactersApi } from '../../shared/api/characters.api'
 import { ticketsApi } from '../../shared/api/tickets.api'
@@ -29,6 +30,13 @@ export function LocationTabs() {
     mutationFn: housingApi.returnHome,
     onSuccess: r => { void qc.invalidateQueries({ queryKey: ['housing'] }); navigate(r.to) },
   })
+  // Ушёл на другой экран — прошлый отказ к нему не относится.
+  const { reset: forgetBack } = back
+  useEffect(() => forgetBack(), [pathname, forgetBack])
+  // Отказ сервера (не тот туннель, бой) показываем его словами, сбой — своими.
+  const backError = !back.isError ? null
+    : back.error instanceof ApiError && back.error.status === 409 ? back.error.message
+    : 'Не получилось вернуться в дом. Проверьте связь и нажмите ещё раз.'
   const homeTab: LocationTab | null = exit.data?.via && exit.data.area.some(prefix => within(pathname, prefix))
     ? { key: 'home', label: 'В дом', to: '/housing/home' }
     : null
@@ -79,5 +87,6 @@ export function LocationTabs() {
         {item.key === 'support' && supportNew > 0 ? <small className="city-locations__new"> · {supportNew}</small> : null}
         {item.key === 'black-market' && ticketsLeft > 0 ? <small className="city-locations__new"> · билетик</small> : null}</button>
     })}
+    {backError && <p className="city-locations__error" role="alert">{backError}</p>}
   </nav>
 }

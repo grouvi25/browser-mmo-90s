@@ -1190,6 +1190,8 @@ button.online-list__nick:focus-visible { outline: 2px solid var(--ink-red); outl
 .city-locations__lock { font-weight:400; font-size:11px; }
 /* Новый ответ поддержки: только цвет, кнопка не сдвигается. */
 .city-locations__new { font-weight:700; font-size:11px; color:#a01818; }
+.city-locations__error { grid-column:1/-1; margin:0; padding:3px 6px; font:600 13px/1.25 Arial, sans-serif; color:#a01818; background:var(--paper-warm); }
+.game-load-error { min-height:100vh; display:grid; place-content:center; padding:16px; }
 .level-gate { padding:24px; text-align:center; }
 .level-gate h2 { margin:0 0 8px; }
 

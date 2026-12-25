@@ -9,6 +9,7 @@
 import { useQuery } from '@tanstack/react-query'
 
 import { announcementsApi, type AnnouncementKind } from '../../shared/api/announcements.api'
+import { LoadError } from '../../shared/ui/load-error'
 import { useMarkAnnouncementsSeen } from '../../shared/lib/unread-announcements'
 // Стили ленты жили в radio.css страницы Радио; Радио убрано, лента осталась
 // у Новостей и Обновлений.
@@ -31,15 +32,17 @@ function stamp(iso: string): string {
 }
 
 export function AnnouncementsFeed({ kind, empty }: { kind?: AnnouncementKind; empty?: string }) {
-  const { data, isLoading } = useQuery({
+  const feed = useQuery({
     queryKey: ['announcements', kind ?? 'all'],
     queryFn: () => announcementsApi.feed(kind),
     retry: false,
   })
+  const { data, isLoading } = feed
 
   const items = data?.items ?? []
   useMarkAnnouncementsSeen(kind, data?.items)
 
+  if (!data && feed.isError) return <LoadError text="Лента не загрузилась." query={feed} />
   if (!isLoading && !items.length) {
     return <p className="radio__empty">{empty ?? 'Объявлений пока нет.'}</p>
   }

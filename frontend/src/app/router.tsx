@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Routes, Route, Navigate, useParams, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
+import { LoadError } from '../shared/ui/load-error'
 import { useAuth } from './providers/auth-provider'
 import { charactersApi } from '../shared/api/characters.api'
 import { ApiError } from '../shared/api/client'
@@ -78,7 +79,7 @@ function RequireGuest({ children, authenticatedTo = '/' }: { children: React.Rea
  * этом отвечают CHAR_001, то есть город рисовался поверх пустоты.
  */
 function RequireCharacter({ children }: { children: React.ReactNode }) {
-  const { isLoading, error } = useQuery({
+  const me = useQuery({
     queryKey: ['character', 'me'],
     queryFn: () => charactersApi.getMe(),
     retry: false,
@@ -86,17 +87,25 @@ function RequireCharacter({ children }: { children: React.ReactNode }) {
     // ответ и не пойдёт за ним второй раз.
     staleTime: 30_000,
   })
+  const { data, isLoading, error, errorUpdateCount } = me
+  const [errorsBefore] = useState(errorUpdateCount)
+
+  // Уводим на онбординг ровно по одному коду — «учётка есть, персонажа
+  // нет». Обрыв связи не должен выкидывать игрока на регистрацию персонажа.
+  if (error instanceof ApiError && error.code === 'CHAR_001') {
+    return <Navigate to="/character/create" replace />
+  }
+
+  // Персонаж не загрузился. Экраны не рисуем: они тут же спрашивали его
+  // заново, загрузка их убирала, и так по кругу — пустой экран и сотни
+  // запросов в секунду. Во время повтора сообщение остаётся на месте.
+  if (!data && errorUpdateCount > errorsBefore) {
+    return <div className="game-load-error"><LoadError text="Игра не загрузилась." query={me} /></div>
+  }
 
   // Пока ответ не пришёл, не рисуем ничего: иначе экран моргнёт
   // городом и только потом уедет на создание персонажа.
   if (isLoading) return null
-
-  // Уводим на онбординг ровно по одному коду — «учётка есть, персонажа
-  // нет». На любой другой ошибке пускаем дальше: обрыв связи не должен
-  // выкидывать игрока из игры на экран регистрации персонажа.
-  if (error instanceof ApiError && error.code === 'CHAR_001') {
-    return <Navigate to="/character/create" replace />
-  }
 
   return <>{children}</>
 }
