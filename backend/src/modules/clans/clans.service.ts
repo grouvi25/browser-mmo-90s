@@ -8,6 +8,7 @@ import { EconomyService } from '../economy/economy.service'
 import { ResourcesService } from '../resources/resources.service'
 import { clanObjectLimit } from '../production/ownership.service'
 import { CLAN_CREATE_COST_USD, CLAN_JOIN_MIN_LEVEL, CLAN_MIN_LEVEL, CLAN_REJOIN_HOURS, CLAN_RELATION_COOLDOWN_HOURS, DEFAULT_ROLES, clanMemberCapacity, clanStorageCapacity, storageWithdrawDailyLimit, treasurySpendDailyLimit, type ClanPermission } from './clans.formulas'
+import { treasuryReasonTitle } from './treasury-reasons'
 import { authorityForDeposit } from '../battles/injuries.formulas'
 
 function permissions(role: { permissions: Prisma.JsonValue }): string[] {
@@ -254,6 +255,34 @@ export const ClansService = {
       items: rows.map(r => ({
         id: r.id, at: r.createdAt, nickname: who.get(r.characterId) ?? '—',
         resource: what.get(r.resourceCode) ?? r.resourceCode, amount: r.amount,
+      })),
+      page: current, pages, total,
+    }
+  },
+
+  /**
+   * Журнал общака (№295, Metallica): кто и когда вносил и куда ушли деньги.
+   * Права те же, что у журнала склада: главарь и бригадир.
+   */
+  async treasuryLog(characterId: string, page = 1, depositsOnly = false, perPage = 10) {
+    const member = await prisma.clanMember.findUnique({ where: { characterId }, include: { role: true } })
+    if (!member || member.status !== 'ACTIVE') throw new AppError(ErrorCode.CLAN_NOT_FOUND, 'Вы не состоите в бригаде', 404)
+    if (member.role.rank < 70) throw new AppError(ErrorCode.CLAN_PERMISSION, 'Журнал общака видят главарь и бригадир', 403)
+    // У траты причину пишет игрок: «DEPOSIT» с минусом — не взнос.
+    const where = { clanId: member.clanId, ...(depositsOnly ? { reason: 'DEPOSIT', amount: { gt: 0 } } : {}) }
+    const total = await prisma.clanTreasuryLog.count({ where })
+    const pages = Math.max(1, Math.ceil(total / perPage))
+    const current = Math.min(Math.max(1, Math.floor(page)), pages)
+    const rows = await prisma.clanTreasuryLog.findMany({
+      where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], skip: (current - 1) * perPage, take: perPage,
+    })
+    const ids = [...new Set(rows.flatMap(r => r.characterId ? [r.characterId] : []))]
+    const people = await prisma.character.findMany({ where: { id: { in: ids } }, select: { id: true, nickname: true } })
+    const who = new Map(people.map(p => [p.id, p.nickname]))
+    return {
+      items: rows.map(r => ({
+        id: r.id, at: r.createdAt, nickname: (r.characterId && who.get(r.characterId)) || '—',
+        reason: treasuryReasonTitle(r.reason), amount: r.amount, balanceAfter: r.balanceAfter,
       })),
       page: current, pages, total,
     }

@@ -63,6 +63,34 @@ describe('журнал склада и уведомления', () => {
     await expect(ClansService.storageLog(fighter.id)).rejects.toMatchObject({ statusCode: 403 })
   })
 
+  it('№295: журнал общака — взносы и траты, видят глава и бригадир, а не боец', async () => {
+    const { boss, clan, join } = await brigade()
+    const fighter = await join('payer', 'fighter')
+    const deputy = await join('deputy2', 'brigadier')
+    const outsider = await player('outsider')
+    await testPrisma.clanTreasuryLog.create({ data: { clanId: clan.id, amount: -500, balanceAfter: 0, reason: 'MAINTENANCE', createdAt: new Date(Date.now() - 60_000) } })
+    await ClansService.depositTreasury(fighter.id, 3000)
+    await new Promise(resolve => setTimeout(resolve, 5))
+    await ClansService.spendTreasury(boss.id, 1000, 'DEPOSIT')
+
+    const before = await testPrisma.clan.findUniqueOrThrow({ where: { id: clan.id } })
+    const all = await ClansService.treasuryLog(boss.id)
+    expect(all).toMatchObject({ total: 3, page: 1, pages: 1 })
+    expect(all.items.map(r => [r.nickname, r.amount])).toEqual([[boss.nickname, -1000], [fighter.nickname, 3000], ['—', -500]])
+    expect(all.items[1]).toMatchObject({ reason: 'Взнос', balanceAfter: 3000 })
+    expect(all.items[2].reason).toBe('Содержание бригады')
+
+    // Трата с причиной «DEPOSIT» во взносы не попадает.
+    const deposits = await ClansService.treasuryLog(deputy.id, 99, true)
+    expect(deposits).toMatchObject({ total: 1, page: 1 })
+    expect(deposits.items[0]).toMatchObject({ nickname: fighter.nickname, amount: 3000 })
+    // Журнал только читает: деньги бригады на месте.
+    expect((await testPrisma.clan.findUniqueOrThrow({ where: { id: clan.id } })).treasury).toBe(before.treasury)
+
+    await expect(ClansService.treasuryLog(fighter.id)).rejects.toMatchObject({ statusCode: 403 })
+    await expect(ClansService.treasuryLog(outsider.id)).rejects.toMatchObject({ statusCode: 404 })
+  })
+
   it('смена должности возвращает название роли для уведомления и не шлёт его, если роль та же', async () => {
     const { boss, byCode, join } = await brigade()
     const fighter = await join('fighter2', 'fighter')

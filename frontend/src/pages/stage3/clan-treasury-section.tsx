@@ -1,14 +1,15 @@
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Wallet } from 'lucide-react'
-import { clansApi } from '../../shared/api/clans.api'
+import { clansApi, type ClanMember } from '../../shared/api/clans.api'
+import { pageNumbers } from '../../widgets/battle-journal/page-numbers'
 import { fmt, Skeleton, Fault, Empty, Note } from './stage3-ui'
 import { useMyClan } from './use-my-clan'
 
 /** Общак: пополнение без ограничений, трата — только с причиной и в пределах суточного лимита. */
 export function ClanTreasurySection() {
   const qc = useQueryClient()
-  const { clan, can, isLoading, isError, refetch, hasClan } = useMyClan()
+  const { clan, member, can, isLoading, isError, refetch, hasClan } = useMyClan()
   const [amount, setAmount] = useState(500)
   const [reason, setReason] = useState('')
   const [msg, setMsg] = useState('')
@@ -37,6 +38,7 @@ export function ClanTreasurySection() {
         <div><span>Долг по содержанию</span><b className={clan.maintenanceDebt > 0 ? 'bad' : ''}>{fmt(clan.maintenanceDebt)} ₽</b></div>
         <div><span>Содержание</span><b>500 ₽/сутки</b></div>
         <div><span>Статус</span><b>{clan.isFrozen ? 'заморожен' : 'в норме'}</b></div>
+        <div><span>Ваш долг перед общаком</span><b className={(member?.treasuryDebt ?? 0) > 0 ? 'bad' : ''}>{fmt(member?.treasuryDebt ?? 0)} ₽</b></div>
       </div>
 
       {clan.maintenanceDebt > 0 && (
@@ -75,6 +77,79 @@ export function ClanTreasurySection() {
           {!can('TREASURY_SPEND') && <small className="muted">Ваша роль не может тратить общак.</small>}
         </fieldset>
       </section>
+
+      {/* Как журнал склада: видят главарь и бригадир, остальным запрос не шлём. */}
+      {(member?.role?.rank ?? 0) >= 70 && <>
+        <Debtors members={clan.members ?? []} />
+        <TreasuryLog />
+      </>}
     </>
+  )
+}
+
+/** №295 (Metallica): кто сколько должен бригаде. Долг появляется за реанимацию из общака. */
+function Debtors({ members }: { members: ClanMember[] }) {
+  const debtors = members.filter(m => (m.treasuryDebt ?? 0) > 0).sort((a, b) => (b.treasuryDebt ?? 0) - (a.treasuryDebt ?? 0))
+  return (
+    <section className="storage-log" aria-label="Долги перед бригадой">
+      <h3>Долги перед бригадой</h3>
+      <p className="muted">Долг появляется, когда бригада оплатила бойцу реанимацию. Взнос в общак его гасит.</p>
+      {debtors.length === 0 ? <p>Никто не должен.</p> : (
+        <div className="s3-scroll">
+          <table className="s3-table">
+            <thead><tr><th>Кто</th><th>Должен</th></tr></thead>
+            <tbody>{debtors.map(m => (
+              <tr key={m.id}><td>{m.character?.nickname ?? '—'}</td><td className="log-out">{fmt(m.treasuryDebt ?? 0)} ₽</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  )
+}
+
+/** №295: журнал общака. Сначала взносы — о них и спрашивали; рядом все движения. */
+function TreasuryLog() {
+  const [depositsOnly, setDepositsOnly] = useState(true)
+  const [page, setPage] = useState(1)
+  const log = useQuery({ queryKey: ['clan', 'treasury-log', depositsOnly, page], queryFn: () => clansApi.treasuryLog(page, depositsOnly), retry: false, placeholderData: prev => prev })
+  const show = (deposits: boolean) => { setDepositsOnly(deposits); setPage(1) }
+  return (
+    <section className="storage-log" aria-label="Журнал общака">
+      <h3>Журнал общака</h3>
+      <div className="storage-log__pages">
+        <button type="button" aria-pressed={depositsOnly} className={depositsOnly ? 'is-active' : ''} onClick={() => show(true)}>Взносы</button>
+        <button type="button" aria-pressed={!depositsOnly} className={depositsOnly ? '' : 'is-active'} onClick={() => show(false)}>Все движения</button>
+      </div>
+      {log.isLoading && <p role="status">Загрузка…</p>}
+      {log.isError && <Fault retry={() => log.refetch()} />}
+      {log.data && log.data.items.length === 0 && <p className="muted">{depositsOnly ? 'Взносов пока не было.' : 'Движений пока не было.'}</p>}
+      {log.data && log.data.items.length > 0 && (
+        <div className="s3-scroll">
+          <table className="s3-table">
+            <thead><tr><th>Когда</th><th>Кто</th><th>За что</th><th>Сумма</th><th>Стало</th></tr></thead>
+            <tbody>
+              {log.data.items.map(row => (
+                <tr key={row.id}>
+                  <td>{new Date(row.at).toLocaleString('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</td>
+                  <td>{row.nickname}</td>
+                  <td>{row.reason}</td>
+                  <td className={row.amount > 0 ? 'log-in' : 'log-out'}>{row.amount > 0 ? '+' : '−'}{fmt(Math.abs(row.amount))} ₽</td>
+                  <td>{fmt(row.balanceAfter)} ₽</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {log.data && log.data.pages > 1 && (
+        <nav className="storage-log__pages" aria-label="Страницы журнала">
+          {pageNumbers(log.data.page, log.data.pages).map((n, i) => n === null
+            ? <span key={`gap-${i}`}>…</span>
+            : <button key={n} type="button" aria-current={n === log.data.page ? 'page' : undefined}
+                className={n === log.data.page ? 'is-active' : ''} onClick={() => setPage(n)}>{n}</button>)}
+        </nav>
+      )}
+    </section>
   )
 }

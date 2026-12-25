@@ -129,6 +129,11 @@ export async function clansRoutes(fastify: FastifyInstance) {
   fastify.post<{ Body: { amount: number; reason: string } }>('/treasury/spend', { preHandler: authenticate }, async (req, reply) => {
     const parsed=z.object({amount:Amount,reason:z.string().trim().min(3).max(200)}).safeParse(req.body); if(!parsed.success)return reply.code(422).send({code:'GEN_001',message:'Validation error'}); const actor=await character(req.authUser.userId); return reply.send(await ClansService.spendTreasury(actor.id,parsed.data.amount,parsed.data.reason))
   })
+  fastify.get<{ Querystring: { page?: string; deposits?: string } }>('/treasury/log', { preHandler: authenticate }, async (req, reply) => {
+    const page = z.coerce.number().int().min(1).max(100_000).catch(1).parse(req.query.page)
+    const actor = await character(req.authUser.userId)
+    return reply.send(await ClansService.treasuryLog(actor.id, page, req.query.deposits === '1'))
+  })
   fastify.get<{ Querystring: { page?: string } }>('/storage/log', { preHandler: authenticate }, async (req, reply) => {
     const page = z.coerce.number().int().min(1).max(100_000).catch(1).parse(req.query.page)
     const actor = await character(req.authUser.userId)

@@ -25,6 +25,8 @@ export interface ClanMember {
   characterId: string
   role: ClanRole
   joinedAt?: string
+  /** Долг перед общаком за помощь в реанимации; гасится взносами. */
+  treasuryDebt?: number
   character?: { id: string; nickname: string; battleLevel: number }
 }
 export interface ClanRelation {
@@ -125,6 +127,7 @@ export const clansApi = {
   setIcon: (dataUrl: string) => api.put<{ id: string; iconVersion: number }>('/api/clans/icon', { dataUrl }),
   list: () => api.get<{ items: Clan[] }>('/api/clans'),
   get: (id: string) => api.get<Clan>(`/api/clans/${id}`),
+  treasuryLog: (page = 1, depositsOnly = false) => api.get<{ items: Array<{ id: string; at: string; nickname: string; reason: string; amount: number; balanceAfter: number }>; page: number; pages: number; total: number }>(`/api/clans/treasury/log?page=${page}${depositsOnly ? '&deposits=1' : ''}`),
   storageLog: (page = 1) => api.get<{ items: Array<{ id: string; at: string; nickname: string; resource: string; amount: number }>; page: number; pages: number; total: number }>(`/api/clans/storage/log?page=${page}`),
   house: (id: string) => api.get<BrigadeHouse>(`/api/clans/${id}/house`),
   siegeBoard: () => api.get<SiegeBoard>('/api/clans/sieges/board'),
