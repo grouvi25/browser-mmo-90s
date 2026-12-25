@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { barsApi, type BarOffer } from '../../shared/api/bars.api'
 import { ApiError } from '../../shared/api/client'
+import { LoadError } from '../../shared/ui/load-error'
 
 /**
  * Продажа государству нужным количеством (Дима 01.12: «выставлять количество,
@@ -36,7 +37,8 @@ function SellControl({ stack, rate, limit, busy, onSell }: {
 
 export function ResourcesPage() {
   const qc = useQueryClient()
-  const { data, isLoading } = useQuery({ queryKey: ['resources'], queryFn: resourcesApi.list })
+  const stock = useQuery({ queryKey: ['resources'], queryFn: resourcesApi.list })
+  const { data, isLoading } = stock
   const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null)
   const sell = useMutation({
     mutationFn: ({ code, amount }: { code: string; amount: number; name: string }) => resourcesApi.sell(code, amount),
@@ -60,10 +62,11 @@ export function ResourcesPage() {
   })
   if (isLoading) return <div className="loading"><span className="spinner" />Загружаем склад…</div>
   return <div className="panel">
-    <div className="panel-header"><span className="panel-title">Сырьё</span><span>Общий вес: {data?.totalWeight?.toFixed(2) ?? '0.00'}</span></div>
+    <div className="panel-header"><span className="panel-title">Сырьё</span><span>Общий вес: {stock.isLoadingError ? '—' : data?.totalWeight?.toFixed(2) ?? '0.00'}</span></div>
     <div className="panel-body">
       {note && <p className={note.ok ? 'alert alert-success' : 'alert alert-error'} role="status">{note.text}</p>}
-      {!data?.items?.length ? <div className="text-dim">Пока ничего нет.</div> : <table className="data-table">
+      {stock.isLoadingError ? <LoadError text="Сырьё не загрузилось." query={stock} />
+        : !data?.items?.length ? <div className="text-dim">Пока ничего нет.</div> : <table className="data-table">
         <thead><tr><th>Ресурс</th><th>Уровень</th><th>Есть</th><th>В залоге</th><th>Вес</th><th /></tr></thead>
         <tbody>{data.items.map(stack => <tr key={stack.id}>
           <td><Link to={`/recipes?product=${encodeURIComponent(stack.template.code)}`} title="Откуда берётся и куда идёт">{stack.template.name}</Link></td><td>{stack.template.tier}</td><td>{stack.availableAmount}</td><td>{stack.reservedAmount}</td>

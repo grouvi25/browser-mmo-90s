@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { api } from '../../shared/api/client'
 import { charactersApi } from '../../shared/api/characters.api'
 import { WEAPON_TYPE_LABELS, type WeaponSkill } from '../../shared/types/api.types'
+import { LoadError } from '../../shared/ui/load-error'
 import { BarChart2, BookOpen } from 'lucide-react'
 
 // Порог опыта для каждого уровня навыка (из ТЗ)
@@ -56,18 +57,21 @@ function SkillRow({ skill }: { skill: WeaponSkill }) {
 }
 
 export function SkillsPage() {
-  const { data: char } = useQuery({
+  const me = useQuery({
     queryKey: ['character', 'me'],
     queryFn: () => charactersApi.getMe(),
   })
 
-  const { data: skills = [], isLoading } = useQuery<WeaponSkill[]>({
+  const list = useQuery<WeaponSkill[]>({
     queryKey: ['weapon-skills'],
     queryFn: () => api.get<WeaponSkill[]>('/api/characters/me/skills'),
-    enabled: !!char,
+    enabled: !!me.data,
   })
+  const skills = list.data ?? []
+  // Навыки ждут персонажа: не загрузился он — повторяем его запрос.
+  const failed = me.isLoadingError ? me : list.isLoadingError ? list : null
 
-  if (isLoading) return <div className="loading"><span className="spinner" />Загрузка навыков...</div>
+  if (!failed && list.isPending) return <div className="loading"><span className="spinner" />Загрузка навыков...</div>
 
   return (
     <div>
@@ -86,7 +90,7 @@ export function SkillsPage() {
             (антимастерство): каждые {ANTI_EXP_PER_LEVEL} опыта защиты — новый уровень, до {ANTI_MAX}.
           </div>
 
-          {skills.length === 0 ? (
+          {failed ? <LoadError text="Навыки не загрузились." query={failed} /> : skills.length === 0 ? (
             <div className="text-dim" style={{ textAlign: 'center', padding: 20 }}>
               Навыков нет. Проведи бои с оружием, чтобы прокачать навыки.
             </div>

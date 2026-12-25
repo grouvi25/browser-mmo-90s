@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { referralApi, type PayoutStatus } from '../../shared/api/referral.api'
 import { ApiError } from '../../shared/api/client'
 import { referralLink } from '../../shared/lib/referral'
+import { writeClipboard } from '../../shared/lib/clipboard'
 import { fmt, Skeleton, Fault } from '../stage3/stage3-ui'
 
 const STATUS: Record<PayoutStatus, string> = { PENDING: 'в работе', PAID: 'выплачено', REJECTED: 'отклонено' }
@@ -16,6 +17,7 @@ export function ReferralSection() {
   const qc = useQueryClient()
   const summary = useQuery({ queryKey: ['referral', 'me'], queryFn: referralApi.me })
   const [copied, setCopied] = useState(false)
+  const [copyFailed, setCopyFailed] = useState(false)
   const [claimAmount, setClaimAmount] = useState<number | ''>('')
   const [amount, setAmount] = useState<number | ''>('')
   const [details, setDetails] = useState('')
@@ -37,10 +39,11 @@ export function ReferralSection() {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(link)
+      await writeClipboard(link)
+      setCopyFailed(false)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 2000)
-    } catch { /* без доступа к буферу ссылку видно и так */ }
+    } catch { setCopyFailed(true) }
   }
   const submitClaim = (event: FormEvent) => {
     event.preventDefault()
@@ -61,6 +64,7 @@ export function ReferralSection() {
         <input readOnly value={link} aria-label="Твоя ссылка" onFocus={e => e.currentTarget.select()} />
         <button type="button" className="btn" onClick={copy}>{copied ? 'Скопировано' : 'Скопировать'}</button>
       </div>
+      {copyFailed && <p role="alert">Не скопировалось. Выделите ссылку и скопируйте вручную.</p>}
       <div className="s4-summary">
         <div className="s4-stat s4-stat--good"><span className="s4-stat__label">Реферальный счёт</span><b>{fmt(me.balance)} $</b></div>
         <div className="s4-stat"><span className="s4-stat__label">Пришло по ссылке</span><b>{fmt(me.invited)}</b></div>

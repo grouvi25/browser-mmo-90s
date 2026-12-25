@@ -14,6 +14,7 @@ import { QUALITY_LABELS, type ShopItem } from '../../shared/types/api.types'
 import { ApiError } from '../../shared/api/client'
 import { SHOP_IMAGES, templateImageUrl } from '../../shared/assets/shop/shop-images'
 import { SPRITES } from '../../shared/ui/sprite'
+import { LoadError } from '../../shared/ui/load-error'
 import { itemStatLines } from '../../shared/lib/item-stat-lines'
 import { ARMOR_SHOP_TAB, tutorialWeaponTab, useCityTutorial } from '../../widgets/city-tutorial/use-city-tutorial'
 import { DogGoods } from '../locations/dog-goods'
@@ -87,7 +88,8 @@ export function GovernmentShopPage() {
   const [cartOpen, setCartOpen] = useState(false)
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
-  const { data: items = [], isLoading } = useQuery({ queryKey: ['shop', 'government'], queryFn: shopApi.listItems })
+  const goods = useQuery({ queryKey: ['shop', 'government'], queryFn: shopApi.listItems })
+  const { data: items = [], isLoading } = goods
   const me = useQuery({ queryKey: ['character'], queryFn: charactersApi.getMe })
   // Еда и напитки живут в барах, а не в госмагазине: в этих вкладках
   // показываем витрину с ценами и отправляем покупать туда.
@@ -264,8 +266,12 @@ export function GovernmentShopPage() {
 
       {category === 'DOGS' ? (
         <DogGoods currency="RUB" kinds={['food', 'gear']} />
+      ) : category === 'DRINK' && bars.isLoadingError ? (
+        <LoadError text="Меню баров не загрузилось." query={bars} />
       ) : category === 'DRINK' ? (
         <BarShowcase loading={bars.isLoading} bars={bars.data?.items ?? []} />
+      ) : goods.isLoadingError ? (
+        <LoadError text="Товары не загрузились." query={goods} />
       ) : visible.length === 0 ? (
         <p className="gshop-empty">В этой категории пока пусто.</p>
       ) : (

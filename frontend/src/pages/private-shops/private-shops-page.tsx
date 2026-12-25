@@ -7,6 +7,7 @@ import { itemImage } from '../../shared/assets/shop/shop-images'
 import { itemStatLines } from '../../shared/lib/item-stat-lines'
 import { QUALITY_LABELS } from '../../shared/types/api.types'
 import { SPRITES } from '../../shared/ui/sprite'
+import { LoadError } from '../../shared/ui/load-error'
 import '../shop/shop.css'
 
 const money = (value: number) => value.toLocaleString('ru-RU')
@@ -44,6 +45,7 @@ export function PrivateShopsPage() {
         ))}
       </nav>
       {items.isLoading ? <div className="loading"><span className="spinner" />Загрузка лавки…</div>
+        : items.isLoadingError ? <LoadError text="Прилавок не загрузился." query={items} />
         : !items.data?.length ? <p className="gshop-empty">Сейчас на прилавке пусто.</p>
         : (
           <section className="gshop-grid">

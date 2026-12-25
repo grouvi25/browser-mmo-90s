@@ -5,6 +5,7 @@ import { clansApi } from '../../shared/api/clans.api'
 import { resourcesApi } from '../../shared/api/resources.api'
 import { fmt, Skeleton, Fault, Empty, Note } from './stage3-ui'
 import { useMyClan } from './use-my-clan'
+import { pageNumbers } from '../../widgets/battle-journal/page-numbers'
 
 /** Клановый склад: предметы и ресурсы в одной таблице с единым лимитом. */
 export function ClanStorageSection() {
@@ -128,7 +129,7 @@ export function ClanStorageSection() {
           )}
           {log.data && log.data.pages > 1 && (
             <nav className="storage-log__pages" aria-label="Страницы журнала">
-              {Array.from({ length: log.data.pages }, (_, index) => index + 1).map(page => (
+              {pageNumbers(log.data.page, log.data.pages).map((page, index) => page === null ? <span key={`gap-${index}`}>…</span> : (
                 <button key={page} type="button" aria-current={page === log.data.page ? 'page' : undefined}
                   className={page === log.data.page ? 'is-active' : ''} onClick={() => setLogPage(page)}>
                   {page}

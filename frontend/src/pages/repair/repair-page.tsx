@@ -22,6 +22,7 @@ import { ApiError } from '../../shared/api/client'
 import { SHOP_IMAGES, templateImageUrl } from '../../shared/assets/shop/shop-images'
 import { formatArmor, itemDamageRange } from '../../shared/lib/combat-hp'
 import { SPRITES } from '../../shared/ui/sprite'
+import { LoadError } from '../../shared/ui/load-error'
 import '../shop/shop.css'
 
 type Category = 'WEAPON' | 'ARMOR' | 'MEDICINE' | 'TOOL' | 'FOOD' | 'DRINK'
@@ -69,10 +70,11 @@ export function RepairPage() {
   const [level, setLevel] = useState<number | 'ALL'>('ALL')
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null)
 
-  const { data: items = [], isLoading, refetch } = useQuery({
+  const broken = useQuery({
     queryKey: ['repair', 'items'],
     queryFn: () => repairApi.listItems(),
   })
+  const { data: items = [], isLoading, refetch } = broken
   const me = useQuery({ queryKey: ['character'], queryFn: charactersApi.getMe })
 
   const showMsg = (type: 'success' | 'error', text: string) => {
@@ -147,7 +149,9 @@ export function RepairPage() {
         ))}
       </nav>
 
-      {visible.length === 0 ? (
+      {broken.isLoadingError ? (
+        <LoadError text="Вещи для ремонта не загрузились." query={broken} />
+      ) : visible.length === 0 ? (
         <p className="gshop-empty">В этой категории нет повреждённых вещей.</p>
       ) : (
         <section className="gshop-grid">
