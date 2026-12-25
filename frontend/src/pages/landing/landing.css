@@ -144,3 +144,14 @@
 @media (max-width: 720px) {
   .landing__gallery { grid-template-columns: 1fr; }
 }
+
+/* Гимн: подпись трека и одна кнопка. Ширина кнопки не меняется вместе с надписью. */
+.landing__anthem { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 22px; padding: 16px; background: #fffdf8; border: 2px solid #17130f; }
+.landing__anthem h3 { font-size: 19px; margin-bottom: 6px; color: var(--ink-red, #ab0303); }
+.landing__anthem p { margin: 0; }
+.landing__anthem .landing__btn { flex: none; width: 170px; cursor: pointer; }
+.landing__anthem .landing__btn[aria-pressed='true'] { background: #17130f; color: #fff; }
+@media (max-width: 560px) {
+  .landing__anthem { flex-direction: column; align-items: stretch; }
+  .landing__anthem .landing__btn { width: 100%; }
+}
