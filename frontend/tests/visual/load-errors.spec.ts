@@ -96,6 +96,8 @@ test('«В дом»: сбой виден, повторное нажатие во
   const heal = await mockApi(page, '/api/housing/return', {
     '/api/housing/exit': { via: 'market', area: ['/market'] }, '/api/housing/return': { to: '/housing/home' },
   })
+  // Иначе заглушка ответит «жилья нет», и страница дома сразу уведёт на /housing.
+  await page.route('**/api/housing', r => r.fulfill({ status: 500, json: {} }))
   await page.goto('/market')
   const home = page.getByRole('button', { name: 'В дом' })
   await home.click()
