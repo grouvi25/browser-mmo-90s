@@ -50,6 +50,12 @@ describe('рассылка', () => {
     expect(mine.html).toContain(unsubscribeUrl(yes.id).replace(/&/g, '&amp;'))
     expect(mine.headers?.['List-Unsubscribe']).toBe(`<${unsubscribeUrl(yes.id)}>`)
     expect(mine.html).not.toContain(yes.email)
+    // Дима 27.12: Пригород, свалка, билетик и бонус за слово. Текстовая версия говорит то же самое.
+    for (const part of ['50 игровых долларов', '«Бонус»', 'Пригород', 'Свалка', 'Билетик дня']) expect(mine.html).toContain(part)
+    const letter = mapLetter({ who: '<b>Ник', site: 'https://x.test', unsubscribe: 'https://x.test/u?a=1&b=2' })
+    expect(letter.html).toContain('&lt;b&gt;Ник')
+    expect(letter.text).toContain('«Бонус»')
+    expect(letter.html + letter.text).not.toMatch(/undefined|NaN|Infinity/)
   })
 
   it('почта отказала — письмо остаётся в очереди, после трёх отказов подряд стоп', async () => {
