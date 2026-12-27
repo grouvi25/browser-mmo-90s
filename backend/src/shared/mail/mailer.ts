@@ -6,6 +6,9 @@
 // пароль — то же письмо уходит через запасную. Рассылки запасную не трогают
 // (reserve: false), иначе съедят и её, а она нужна для кодов и паролей.
 //
+// Почта без логина — своя программа отправки на сервере игры: письмо до неё
+// идёт внутри сервера, поэтому без пароля и шифрования. Дальше шифрует она.
+//
 // Без настроек в окружении письма не уходят, остальное работает как
 // раньше. Ошибки наружу не выбрасываются: упавшая почта не должна ронять
 // запрос игрока — вызывающий решает, куда отправить ссылку взамен.
@@ -15,18 +18,19 @@ import { env } from '../../config/env'
 import { logger } from '../logger/logger'
 
 export type MailMessage = { to: string; subject: string; text: string; html?: string; headers?: Record<string, string> }
-type Box = { name: 'основная' | 'запасная'; host: string; port: number; user: string; pass: string; from: string }
+type Box = { name: 'основная' | 'запасная'; host: string; port: number; auth?: { user: string; pass: string }; from: string }
 
-function boxes(): Box[] {
-  const list: Box[] = []
-  if (env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS) {
-    list.push({ name: 'основная', host: env.SMTP_HOST, port: env.SMTP_PORT, user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.MAIL_FROM ?? env.SMTP_USER })
-  }
-  if (env.SMTP2_HOST && env.SMTP2_USER && env.SMTP2_PASS) {
-    list.push({ name: 'запасная', host: env.SMTP2_HOST, port: env.SMTP2_PORT, user: env.SMTP2_USER, pass: env.SMTP2_PASS, from: env.SMTP2_FROM ?? env.SMTP2_USER })
-  }
-  return list
+function box(name: Box['name'], host?: string, port = 465, user?: string, pass?: string, sender?: string): Box[] {
+  const from = sender ?? user
+  // Логин без пароля — недописанная настройка, такую почту не берём.
+  if (!host || !from || !user !== !pass) return []
+  return [{ name, host, port, from, auth: user && pass ? { user, pass } : undefined }]
 }
+
+const boxes = (): Box[] => [
+  ...box('основная', env.SMTP_HOST, env.SMTP_PORT, env.SMTP_USER, env.SMTP_PASS, env.MAIL_FROM),
+  ...box('запасная', env.SMTP2_HOST, env.SMTP2_PORT, env.SMTP2_USER, env.SMTP2_PASS, env.SMTP2_FROM),
+]
 
 const transporters = new Map<Box['name'], Transporter>()
 
@@ -43,8 +47,7 @@ function transport(box: Box): Transporter {
       // 465 и 2465 (запасной порт Resend: Aeza режет 25/465/587) — сразу TLS,
       // на остальных шифрование включается командой, без него пароль не шлём.
       secure: box.port === 465 || box.port === 2465,
-      requireTLS: true,
-      auth: { user: box.user, pass: box.pass },
+      ...(box.auth ? { requireTLS: true, auth: box.auth } : { ignoreTLS: true }),
       connectionTimeout: 15_000,
       greetingTimeout: 15_000,
       socketTimeout: 20_000,
