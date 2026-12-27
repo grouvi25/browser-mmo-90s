@@ -22,6 +22,7 @@ import { registerNoticeHook } from './modules/chat/notices.hook'
 import { chatRoom, privateRoom, DISTRICTS } from './modules/chat/chat.formulas'
 
 import { authRoutes } from './modules/auth/auth.routes'
+import { mailingRoutes } from './modules/mailing/mailing.routes'
 import { charactersRoutes } from './modules/characters/characters.routes'
 import { forumRoutes } from './modules/forum/forum.routes'
 import { inventoryRoutes } from './modules/inventory/inventory.routes'
@@ -172,6 +173,7 @@ export async function buildApp() {
   await fastify.register(supportRoutes, { prefix: '/api/support' })
   await fastify.register(pushRoutes, { prefix: '/api/push' })
   await fastify.register(siteRoutes, { prefix: '/api/site' })
+  await fastify.register(mailingRoutes, { prefix: '/api/mail' })
   await fastify.register(cityAdminRoutes, { prefix: '/api/admin/city' })
   await fastify.register(governmentShopRoutes, { prefix: '/api/shops/government' })
   await fastify.register(battlesRoutes,        { prefix: '/api/battles' })
