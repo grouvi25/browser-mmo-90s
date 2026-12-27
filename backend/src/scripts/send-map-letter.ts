@@ -6,6 +6,7 @@
  * Повторный send продолжает: кому письмо ушло, второй раз не придёт.
  */
 import { env } from '../config/env'
+import { reloadOverrides } from '../modules/admin-balance/balance-overrides.service'
 import { mapLetter } from '../modules/mailing/map-letter'
 import { sendCampaign } from '../modules/mailing/mailing.service'
 import { prisma } from '../shared/db/prisma'
@@ -13,6 +14,7 @@ import { sendMail } from '../shared/mail/mailer'
 
 async function main() {
   const [mode, value] = process.argv.slice(2)
+  await reloadOverrides() // цифры в письме те же, что в игре, даже если их сменили в админке
   if (mode === 'test') {
     if (!value?.includes('@')) { console.log('Укажите почту'); return 2 }
     const site = env.APP_URL.replace(/\/+$/, '')
