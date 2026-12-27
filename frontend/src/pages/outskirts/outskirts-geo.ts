@@ -1,15 +1,27 @@
 // Пригород: та же геометрия, что у сервера (backend/modules/outskirts/outskirts-map.ts),
 // плюс поиск пути по сетке. Сервер проверяет маршрут теми же правилами.
-import { OUTSKIRTS_MAP as MAP } from './outskirts-map.data'
+import { OUTSKIRTS_DECOR, OUTSKIRTS_MAP as MAP } from './outskirts-map.data'
 
 export type Point = { x: number; y: number }
 export { MAP }
 const CELL = MAP.cell
 
+/** Сетка записана длинами по очереди «нельзя, можно» в системе 36 — как на сервере. */
+const GRID = (() => {
+  const cells = new Uint8Array(MAP.cols * MAP.rows)
+  let at = 0
+  MAP.grid.split(',').forEach((run, i) => {
+    const length = parseInt(run, 36)
+    if (i % 2) cells.fill(1, at, at + length)
+    at += length
+  })
+  return cells
+})()
+
 export function walkable(x: number, y: number): boolean {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false
   if (x < 0 || y < 0 || x >= MAP.w || y >= MAP.h) return false
-  return MAP.grid[Math.floor(y / CELL)]?.[Math.floor(x / CELL)] === '1'
+  return GRID[Math.floor(y / CELL) * MAP.cols + Math.floor(x / CELL)] === 1
 }
 
 export function segmentWalkable(a: Point, b: Point): boolean {
@@ -52,7 +64,7 @@ export function exitAt(p: Point) {
 }
 
 const cellOf = (p: Point) => ({ cx: Math.floor(p.x / CELL), cy: Math.floor(p.y / CELL) })
-const open = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < MAP.cols && cy < MAP.rows && MAP.grid[cy][cx] === '1'
+const open = (cx: number, cy: number) => cx >= 0 && cy >= 0 && cx < MAP.cols && cy < MAP.rows && GRID[cy * MAP.cols + cx] === 1
 const center = (cx: number, cy: number) => ({ x: cx * CELL + CELL / 2, y: cy * CELL + CELL / 2 })
 
 /** Ближайшая проходимая клетка к точке (клик в забор — идём к забору). */
@@ -71,6 +83,9 @@ function nearestOpen(p: Point): { cx: number; cy: number } | null {
   return null
 }
 
+/** Рабочие массивы поиска пути: клеток больше миллиона, заводим один раз, метка stamp — вместо очистки. */
+let search: { cost: Float32Array; came: Int32Array; stamp: Uint32Array; run: number } | null = null
+
 /**
  * Путь от from до to: A* по клеткам с диагоналями, потом выпрямление —
  * оставляем только повороты, между которыми видно напрямую.
@@ -81,8 +96,9 @@ export function findPath(from: Point, to: Point): Point[] | null {
   if (!start || !goal) return null
   const W = MAP.cols
   const key = (cx: number, cy: number) => cy * W + cx
-  const g = new Map<number, number>()
-  const came = new Map<number, number>()
+  search ??= { cost: new Float32Array(W * MAP.rows), came: new Int32Array(W * MAP.rows), stamp: new Uint32Array(W * MAP.rows), run: 0 }
+  const { cost: costs, came, stamp } = search
+  const run = ++search.run
   const heap: Array<[number, number]> = []
   const push = (f: number, k: number) => {
     heap.push([f, k])
@@ -117,14 +133,18 @@ export function findPath(from: Point, to: Point): Point[] | null {
     return Math.max(dx, dy) + 0.414 * Math.min(dx, dy)
   }
   const s = key(start.cx, start.cy), t = key(goal.cx, goal.cy)
-  g.set(s, 0)
+  costs[s] = 0
+  came[s] = -1
+  stamp[s] = run
   push(h(start.cx, start.cy), s)
   let found = s === t
   while (heap.length && !found) {
-    const [, k] = pop()
+    const [f, k] = pop()
     if (k === t) { found = true; break }
     const cx = k % W, cy = Math.floor(k / W)
-    const base = g.get(k)!
+    const base = costs[k]
+    // Клетку успели достать дешевле — эта запись устарела.
+    if (f > base + h(cx, cy) + 0.01) continue
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       if (!dx && !dy) continue
       const nx = cx + dx, ny = cy + dy
@@ -133,19 +153,17 @@ export function findPath(from: Point, to: Point): Point[] | null {
       if (dx && dy && (!open(cx + dx, cy) || !open(cx, cy + dy))) continue
       const nk = key(nx, ny)
       const cost = base + (dx && dy ? 1.414 : 1)
-      if (cost < (g.get(nk) ?? Infinity)) {
-        g.set(nk, cost)
-        came.set(nk, k)
+      if (stamp[nk] !== run || cost < costs[nk]) {
+        costs[nk] = cost
+        came[nk] = k
+        stamp[nk] = run
         push(cost + h(nx, ny), nk)
       }
     }
   }
   if (!found) return null
   const cells: Point[] = []
-  for (let k: number | undefined = t; k !== undefined; k = came.get(k)) {
-    cells.push(center(k % W, Math.floor(k / W)))
-    if (k === s) break
-  }
+  for (let k = t; k !== -1; k = came[k]) cells.push(center(k % W, Math.floor(k / W)))
   cells.reverse()
   // Концы — точные: старт там, где стоим, финиш — куда кликнули, если туда можно.
   const points = [from, ...cells.slice(1, -1), walkable(to.x, to.y) ? to : cells[cells.length - 1]]
@@ -184,31 +202,12 @@ export function trimEnd(path: Point[], stop: number): Point[] {
 
 type Box = { x: number; y: number; w: number; h: number }
 /**
- * Поле крестом (карта v2): куда камера может смотреть, не захватывая пустоту.
- * Это сплошные полосы кусков: ряды (куски бок о бок) и столбцы (друг над другом).
- * Экран целиком внутри одной полосы — значит, за краем ничего не видно.
+ * Поле не прямоугольное: лес стоит только над серединой. Куда камера может
+ * смотреть, не захватывая пустоту, — сплошные прямоугольники из данных карты.
+ * Экран целиком внутри одного — значит, за краем ничего не видно.
  */
-const BARS: Box[] = (() => {
-  const tiles = MAP.tiles
-  const bars: Box[] = [...tiles]
-  const runs = (key: 'y' | 'x', along: 'x' | 'y', size: 'w' | 'h') => {
-    const lines = new Map<number, Box[]>()
-    for (const tile of tiles) lines.set(tile[key], [...(lines.get(tile[key]) ?? []), tile])
-    for (const line of lines.values()) {
-      line.sort((a, b) => a[along] - b[along])
-      let run = { ...line[0] }
-      for (const tile of line.slice(1)) {
-        if (tile[along] === run[along] + run[size]) run = { ...run, [size]: run[size] + tile[size] }
-        else { bars.push(run); run = { ...tile } }
-      }
-      bars.push(run)
-    }
-  }
-  runs('y', 'x', 'w')
-  runs('x', 'y', 'h')
-  return bars
-})()
-export const TILE_MIN = { w: Math.min(...MAP.tiles.map(tile => tile.w)), h: Math.min(...MAP.tiles.map(tile => tile.h)) }
+const BARS: Box[] = MAP.rooms
+export const ROOM_MIN = { w: Math.min(...BARS.map(bar => bar.w)), h: Math.min(...BARS.map(bar => bar.h)) }
 /** Куда поставить левый верхний угол экрана в полосе: ближе всего к want. */
 const fitIn = (bar: Box, want: Point, w: number, h: number): Point => ({
   x: Math.max(bar.x, Math.min(bar.x + bar.w - w, want.x)),
@@ -291,4 +290,43 @@ export function cameraStep(cam: Point, want: Point, w: number, h: number, ease: 
     if (d < bestD) { best = p; bestD = d }
   }
   return best
+}
+
+// ── Предметы: их тысячи, ищем и рисуем только те, что рядом с экраном ───
+/** foot — опора твёрдого предмета: [x0, y0, x1, y1]. order — номер по глубине, от дальних к ближним. */
+export type Decor = Box & { order: number; sprite: number; flip: boolean; foot: number[] | null }
+export const DECOR: Decor[] = OUTSKIRTS_DECOR.map(([sprite, x, y, w, h, flip, ...foot], order) => ({ order, sprite, x, y, w, h, flip: flip === 1, foot: foot.length === 4 ? foot : null }))
+
+const BUCKET = 640
+const COLS = Math.ceil(MAP.w / BUCKET)
+/** Предмет лежит в ячейке своего левого верхнего угла; в запросе ячейки берём с запасом на самый большой. */
+const BIGGEST = { w: Math.max(...DECOR.map(d => d.w)), h: Math.max(...DECOR.map(d => d.h)) }
+const BUCKETS = (() => {
+  const map = new Map<number, Decor[]>()
+  for (const d of DECOR) {
+    const key = Math.max(0, Math.floor(d.y / BUCKET)) * COLS + Math.max(0, Math.floor(d.x / BUCKET))
+    const list = map.get(key)
+    if (list) list.push(d)
+    else map.set(key, [d])
+  }
+  return map
+})()
+
+/** Предметы, которые задевают прямоугольник, от дальних к ближним. */
+export function decorIn(box: Box): Decor[] {
+  const out: Decor[] = []
+  const x1 = box.x + box.w, y1 = box.y + box.h
+  const from = { cx: Math.max(0, Math.floor((box.x - BIGGEST.w) / BUCKET)), cy: Math.max(0, Math.floor((box.y - BIGGEST.h) / BUCKET)) }
+  for (let cy = from.cy; cy <= Math.floor(y1 / BUCKET); cy++) for (let cx = from.cx; cx <= Math.min(COLS - 1, Math.floor(x1 / BUCKET)); cx++) {
+    for (const d of BUCKETS.get(cy * COLS + cx) ?? []) {
+      if (d.x < x1 && d.x + d.w > box.x && d.y < y1 && d.y + d.h > box.y) out.push(d)
+    }
+  }
+  return out.sort((a, b) => a.order - b.order)
+}
+
+/** Участок карты, где стоит точка: «Кордон», район «Лес». */
+export function sectionAt(p: Point): { name: string; district: string } | null {
+  const { w, h } = MAP.section
+  return MAP.sections.find(s => p.x >= s.x && p.x < s.x + w && p.y >= s.y && p.y < s.y + h) ?? null
 }

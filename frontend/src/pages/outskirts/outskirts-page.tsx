@@ -13,9 +13,9 @@
 // инструмент — топор, кирка или рукавицы. Пошёл — добыча брошена. «Выйти» —
 // откуда угодно, но мешок пропадает.
 //
-// Карта рисуется на canvas: 121 предмет декора, находки, боты и игроки
-// сортируются по глубине (ниже на экране — ближе), лежащее на земле
-// рисуется под всеми.
+// Карта рисуется на canvas: предметы декора, находки, боты и игроки сортируются
+// по глубине (ниже на экране — ближе). Мир большой (Дима 27.12: 4 района,
+// 45 участков), поэтому земля и предметы грузятся и рисуются только вокруг экрана.
 // =============================================================
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -26,31 +26,34 @@ import { outskirtsApi, type OutskirtsBagItem, type OutskirtsMining, type Outskir
 import { OutskirtsSatchel } from './outskirts-satchel'
 import { OutskirtsMinimap, type MinimapView } from './outskirts-minimap'
 import { askConfirm } from '../../widgets/ask-text/ask-text'
-import { MAP, TILE_MIN, cameraAt, cameraStep, exitAt, findPath, positionAlong, strollAt, trimEnd, type Point } from './outskirts-geo'
+import { DECOR, MAP, ROOM_MIN, cameraAt, cameraStep, decorIn, exitAt, findPath, positionAlong, strollAt, trimEnd, type Decor, type Point } from './outskirts-geo'
 import './outskirts.css'
 
 const DECOR_FILES = import.meta.glob('./assets/d*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const GROUND_FILES = import.meta.glob('./assets/ground-*.webp', { eager: true, import: 'default' }) as Record<string, string>
+/** Мир целиком мелко (пока грузится земля) и огонь в бочке. */
+const WORLD_FILES = import.meta.glob(['./assets/world.webp', './assets/flame.webp'], { eager: true, import: 'default' }) as Record<string, string>
 // Анимации Димы 09.12 (tools/art/outskirts-anim.py): ходьба игроков m1–m3, w1–w3, ботов b1–b3 и врагов v1–v3,
 // добыча игроков act-*.
 const WALK_FILES = import.meta.glob('./assets/walk-*.webp', { eager: true, import: 'default' }) as Record<string, string>
 const ACT_FILES = import.meta.glob('./assets/act-*.webp', { eager: true, import: 'default' }) as Record<string, string>
 /** Топор и кирка за плечом при ходьбе (№233): в листах ходьбы инструмента нет, рисуем поверх. */
 const TOOL_FILES = import.meta.glob('./assets/tool-*.webp', { eager: true, import: 'default' }) as Record<string, string>
-const DECOR = MAP.decor
-const DECOR_BY_ID = new Map(DECOR.map(d => [d.id, d]))
-/** Опоры твёрдых предметов (гаражи, лавки, забор): [x0, y0, x1, y1] и низ картинки. */
-const FEET = DECOR.flatMap(d => 'foot' in d && Array.isArray(d.foot) ? [{ foot: d.foot as number[], bottom: d.y + d.h }] : [])
+/** Картинка находки по её номеру (sprites в balance.config на сервере). */
+const SPRITE_BY_ID = new Map([...MAP.sprites].reverse().map(s => [s.id, s]))
 /** Насколько персонаж шире точки, где стоит: столько сбоку от опоры он ещё задевает предмет. */
 const BODY = 30
 /**
  * Глубина того, кто стоит в (x, y). Обычно — y ног. Но если он сбоку от опоры
  * предмета на её уровне, рисуем его перед предметом: иначе край гаража или
  * лавки, нарисованный поверх, режет его пополам.
+ * around — предметы рядом с экраном.
  */
-function depth(x: number, y: number): number {
+function depth(x: number, y: number, around: Decor[]): number {
   let key = y
-  for (const { foot, bottom } of FEET) {
+  for (const { foot, y: top, h } of around) {
+    if (!foot) continue
+    const bottom = top + h
     if (y >= foot[1] && y < bottom && x >= foot[0] - BODY && x <= foot[2] + BODY) key = Math.max(key, bottom + 0.5)
   }
   return key
@@ -96,7 +99,14 @@ function image(src: string) {
   return img
 }
 const ready = (img: HTMLImageElement) => img.complete && img.naturalWidth > 0
-const decorSrc = (file: string) => DECOR_FILES[`./assets/${file}`]
+/** Земля рядом с экраном: дальние куски отпускаем — весь мир в памяти телефона не поместится. */
+const GROUND_AHEAD = 500
+const GROUND_KEEP = 3200
+/** За сколько px до экрана начинаем грузить картинки предметов. */
+const DECOR_AHEAD = 700
+const WORLD_IMAGE = WORLD_FILES['./assets/world.webp']
+const FLAME_IMAGE = WORLD_FILES['./assets/flame.webp']
+const spriteSrc = (file: string) => DECOR_FILES[`./assets/${file}`]
 const walkSrc = (look: string) => WALK_FILES[`./assets/walk-${look}.webp`] ?? WALK_FILES['./assets/walk-m1.webp']
 const actSrc = (look: string) => ACT_FILES[`./assets/act-${look}.webp`] ?? ACT_FILES['./assets/act-m1.webp']
 /** Добыча: кадры 128×128, строки — топор, кирка, подбор с земли; точка у ног 64,107; смотрит вниз-вправо. */
@@ -183,6 +193,8 @@ export function OutskirtsPage() {
   const [mineLeft, setMineLeft] = useState<{ name: string; sec: number; total: number } | null>(null)
   const [satchel, setSatchel] = useState(false)
   const [minimap, setMinimap] = useState(minimapStored)
+  /** Страница открыта до смены карты: поможет только обновление. */
+  const [outdated, setOutdated] = useState(false)
   const [hoverLabel, setHoverLabel] = useState('')
 
   useEffect(() => {
@@ -257,11 +269,11 @@ export function OutskirtsPage() {
     const burst: number[] = []
     const join = () => {
       const sentAt = Date.now()
-      sock.emit('outskirts:join', (ack: { ok: boolean; error?: string; state?: OutskirtsState }) => {
+      sock.emit('outskirts:join', MAP.id, (ack: { ok: boolean; reload?: boolean; error?: string; state?: OutskirtsState }) => {
         if (ack.ok && ack.state) {
           accept(ack.state, sentAt)
           for (const ms of SYNC_BURST) burst.push(window.setTimeout(ping, ms))
-        } else { setStatus('error'); setError(ack.error ?? 'Не пустили в пригород') }
+        } else { setStatus('error'); setOutdated(!!ack.reload); setError(ack.error ?? 'Не пустили в пригород') }
       })
     }
     const onMoved = (walker: OutskirtsWalker) => {
@@ -352,7 +364,7 @@ export function OutskirtsPage() {
         say(ack.error ?? 'Не получилось пройти', 'bad')
         w.pending = null
         // Сервер не принял путь — встаём там, где он нас считает.
-        sock.emit('outskirts:join', (again: { ok: boolean; state?: OutskirtsState }) => { if (again.ok && again.state) accept(again.state) })
+        sock.emit('outskirts:join', MAP.id, (again: { ok: boolean; state?: OutskirtsState }) => { if (again.ok && again.state) accept(again.state) })
       }
     })
     return true
@@ -529,9 +541,9 @@ export function OutskirtsPage() {
       walkTo(at, w.reach * 0.6)
       return
     }
-    // Клик по проёму в заборе — к воротам: там появится «В город».
+    // За воротами теперь тоже карта (дачи и озеро): идём ровно туда, куда нажали.
     w.pending = null
-    walkTo(exitAt(p) ? w.gate : p)
+    walkTo(p)
   }, [status, targetPoint, walkTo]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /**
@@ -560,7 +572,7 @@ export function OutskirtsPage() {
       if (p.x > at.x - 26 && p.x < at.x + 26 && p.y > at.y - MOB_HEIGHT && p.y < at.y + 8) return { type: 'mob', id: mob.id }
     }
     for (const node of w.nodes.values()) {
-      const d = DECOR_BY_ID.get(node.sprite)
+      const d = SPRITE_BY_ID.get(node.sprite)
       const hw = Math.max(18, (d?.w ?? 40) / 2 + 8), hh = Math.max(24, (d?.h ?? 30) + 10)
       if (p.x > node.x - hw && p.x < node.x + hw && p.y > node.y - hh && p.y < node.y + 10) return { type: 'node', id: node.id }
     }
@@ -603,12 +615,13 @@ export function OutskirtsPage() {
     let frame = 0
     let cam: { x: number; y: number } | null = null
     let lastT = 0
+    let warmed: Point | null = null
     // Фон кусками (карта v2, Дима 09.12): рисуем только то, что на экране.
-    const tiles = MAP.tiles.map(tile => ({ ...tile, img: image(GROUND_FILES[`./assets/${tile.file}`]) }))
+    const tiles = MAP.tiles.map(tile => ({ ...tile, ...MAP.tile, src: GROUND_FILES[`./assets/${tile.file}`] }))
+    const overview = image(WORLD_IMAGE)
+    const flame = image(FLAME_IMAGE)
     for (const src of [...Object.values(WALK_FILES), ...Object.values(ACT_FILES)]) image(src)
-    for (const d of DECOR) image(decorSrc(d.file))
-    const flat = DECOR.filter(d => d.flat)
-    const standing = DECOR.filter(d => !d.flat)
+    const fire = MAP.fire && { ...MAP.fire, on: DECOR[MAP.fire.at] }
 
     const draw = (t: number) => {
       frame = requestAnimationFrame(draw)
@@ -619,14 +632,14 @@ export function OutskirtsPage() {
         el.width = Math.round(cw * dpr)
         el.height = Math.round(ch * dpr)
       }
-      // Экран не больше одного куска: иначе пустота за краем креста влезет в кадр.
-      const zoom = Math.max(0.5, Math.min(1.4, ch / VIEW_HEIGHT, cw / 760), ch / TILE_MIN.h, cw / TILE_MIN.w)
+      // Экран не больше сплошной части поля: иначе в кадр влезет пустота за краем.
+      const zoom = Math.max(0.5, Math.min(1.4, ch / VIEW_HEIGHT, cw / 760), ch / ROOM_MIN.h, cw / ROOM_MIN.w)
       const me = w.walkers.get(w.me)
       const myPos = me ? whereIs(me) : null
       const center = myPos?.at ?? MAP.spawn
       const viewW = cw / zoom, viewH = ch / zoom
       // Камера за игроком, но весь экран всегда над картой: у внутренних углов
-      // креста она сдвигается, а на переходе между кусками доезжает плавно и
+      // поля она сдвигается, а на переходе между кусками доезжает плавно и
       // по дороге тоже не заглядывает за край.
       const target = cameraAt({ x: center.x - viewW / 2, y: center.y - viewH / 2 }, viewW, viewH, center)
       const dt = Math.min(100, Math.max(0, t - lastT))
@@ -646,17 +659,27 @@ export function OutskirtsPage() {
       ctx.setTransform(dpr * zoom, 0, 0, dpr * zoom, -vx * dpr * zoom, -vy * dpr * zoom)
       ctx.imageSmoothingEnabled = true
       for (const tile of tiles) {
-        if (tile.x > vx + viewW || tile.x + tile.w < vx || tile.y > vy + viewH || tile.y + tile.h < vy) continue
+        // Сколько до куска от края экрана: 0 — он на экране.
+        const far = Math.max(tile.x - vx - viewW, vx - tile.x - tile.w, tile.y - vy - viewH, vy - tile.y - tile.h, 0)
+        if (far > GROUND_KEEP) { images.delete(tile.src); continue }
+        if (far > GROUND_AHEAD) continue
+        const img = image(tile.src)
+        if (far > 0) continue
         // +1 px внахлёст: иначе на стыке кусков при дробном масштабе видна щель.
-        if (ready(tile.img)) ctx.drawImage(tile.img, tile.x, tile.y, tile.w + 1, tile.h + 1)
+        if (ready(img)) ctx.drawImage(img, tile.x, tile.y, tile.w + 1, tile.h + 1)
+        // Кусок ещё грузится — пока его место на мелкой картинке мира, размыто.
+        else if (ready(overview)) {
+          const k = overview.naturalWidth / MAP.w
+          ctx.drawImage(overview, tile.x * k, tile.y * k, tile.w * k, tile.h * k, tile.x, tile.y, tile.w + 1, tile.h + 1)
+        }
       }
-      // Карта v2: предметов три сотни — рисуем только те, что на экране.
-      const seen = (d: { x: number; y: number; w: number; h: number }) => d.x < vx + viewW && d.x + d.w > vx && d.y < vy + viewH && d.y + d.h > vy
-      for (const d of flat) {
-        if (!seen(d)) continue
-        const img = image(decorSrc(d.file))
-        if (ready(img)) ctx.drawImage(img, d.x, d.y, d.w, d.h)
+      if (!warmed || Math.hypot(vx - warmed.x, vy - warmed.y) > DECOR_AHEAD / 3) {
+        warmed = { x: vx, y: vy }
+        for (const d of decorIn({ x: vx - DECOR_AHEAD, y: vy - DECOR_AHEAD, w: viewW + DECOR_AHEAD * 2, h: viewH + DECOR_AHEAD * 2 })) image(spriteSrc(MAP.sprites[d.sprite].file))
       }
+      const around = decorIn({ x: vx - 60, y: vy - 60, w: viewW + 120, h: viewH + 120 })
+      /** Точка с запасом на рост персонажа видна на экране. */
+      const inView = (p: Point) => p.x > vx - 100 && p.x < vx + viewW + 100 && p.y > vy - 20 && p.y < vy + viewH + 140
 
       // Тихий пятачок у ворот: еле заметный круг на земле.
       ctx.fillStyle = 'rgba(255, 240, 190, .08)'
@@ -681,19 +704,29 @@ export function OutskirtsPage() {
 
       type Item = { y: number; draw: () => void }
       const items: Item[] = []
-      for (const d of standing) {
-        if (!seen(d)) continue
-        const img = image(decorSrc(d.file))
-        items.push({ y: d.y + d.h, draw: () => { if (ready(img)) ctx.drawImage(img, d.x, d.y, d.w, d.h) } })
+      for (const d of around) {
+        const img = image(spriteSrc(MAP.sprites[d.sprite].file))
+        items.push({ y: d.y + d.h, draw: () => {
+          if (!ready(img)) return
+          if (d.flip) {
+            ctx.save()
+            ctx.translate(d.x + d.w, d.y)
+            ctx.scale(-1, 1)
+            ctx.drawImage(img, 0, 0, d.w, d.h)
+            ctx.restore()
+          } else ctx.drawImage(img, d.x, d.y, d.w, d.h)
+          // Огонь в бочке с углями: кадры лентой.
+          if (fire && d === fire.on && ready(flame)) ctx.drawImage(flame, Math.floor(t / fire.ms) % fire.frames * fire.w, 0, fire.w, fire.h, d.x + fire.dx, d.y + fire.dy, fire.w, fire.h)
+        } })
       }
       const pulse = 0.42 + 0.14 * Math.sin(t / 350)
       for (const node of w.nodes.values()) {
-        const d = DECOR_BY_ID.get(node.sprite)
-        if (!d) continue
-        const img = image(decorSrc(d.file))
+        const d = SPRITE_BY_ID.get(node.sprite)
+        if (!d || !inView(node)) continue
+        const img = image(spriteSrc(d.file))
         const lit = w.hover?.type === 'node' && w.hover.id === node.id
         const taken = !!node.busyBy && node.busyBy !== w.me
-        items.push({ y: depth(node.x, node.y), draw: () => {
+        items.push({ y: depth(node.x, node.y, around), draw: () => {
           ctx.fillStyle = taken ? 'rgba(200, 200, 200, .22)' : `rgba(255, 226, 120, ${lit ? 0.6 : pulse})`
           ctx.beginPath()
           ctx.ellipse(node.x, node.y - d.h * 0.35, d.w / 2 + 10, d.h * 0.45 + 8, 0, 0, Math.PI * 2)
@@ -710,8 +743,9 @@ export function OutskirtsPage() {
         const lit = w.hover?.type === 'mob' && w.hover.id === mob.id
         // Бот бродит у своего места: где он сейчас и куда смотрит — от времени (strollAt).
         const pos = strollAt(mob, serverNow())
+        if (!inView(pos.at)) continue
         const row = direction(pos.dir), col = pos.moving ? Math.floor(t / MOB_FRAME_MS) % 4 : STAND_COL
-        items.push({ y: depth(pos.at.x, pos.at.y), draw: () => {
+        items.push({ y: depth(pos.at.x, pos.at.y, around), draw: () => {
           ctx.fillStyle = 'rgba(0, 0, 0, .28)'
           ctx.beginPath()
           ctx.ellipse(pos.at.x, pos.at.y, 20, 7, 0, 0, Math.PI * 2)
@@ -729,6 +763,7 @@ export function OutskirtsPage() {
       if (w.mining) { const node = w.nodes.get(w.mining.nodeId); if (node) miningBy.set(w.me, node) }
       for (const walker of w.walkers.values()) {
         const pos = walker.id === w.me && myPos ? myPos : whereIs(walker)
+        if (!inView(pos.at)) continue
         let row = w.facing.get(walker.id) ?? 0
         if (pos.dir.x || pos.dir.y) { row = direction(pos.dir); w.facing.set(walker.id, row) }
         const col = pos.moving ? Math.floor(t / FRAME_MS) % 4 : STAND_COL
@@ -739,7 +774,7 @@ export function OutskirtsPage() {
         const act = image(actSrc(look))
         const mined = pos.moving ? undefined : miningBy.get(walker.id)
         labels.push({ x: pos.at.x, y: pos.at.y - 86, text: `${walker.nick} [${walker.level}]${walker.battle ? ' · в бою' : walker.away ? ' · отошёл' : ''}`, mine })
-        items.push({ y: depth(pos.at.x, pos.at.y), draw: () => {
+        items.push({ y: depth(pos.at.x, pos.at.y, around), draw: () => {
           ctx.fillStyle = mine ? 'rgba(255, 236, 160, .45)' : 'rgba(0, 0, 0, .28)'
           ctx.beginPath()
           ctx.ellipse(pos.at.x, pos.at.y, 18, 6, 0, 0, Math.PI * 2)
@@ -854,6 +889,7 @@ export function OutskirtsPage() {
       <div className="viewport__content" role="region" aria-label="Пригород">
         <div className="viewport__head"><h1 className="viewport__title">Пригород</h1></div>
         <p className="outskirts-error">{error}</p>
+        {outdated && <p><button type="button" className="outskirts-btn" onClick={() => window.location.reload()}>Обновить страницу</button></p>}
         <p><Link to="/">Вернуться в город</Link></p>
       </div>
     )

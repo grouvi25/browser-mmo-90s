@@ -1,16 +1,15 @@
 // =============================================================
 // Пригород: мини-карта (№228, №233). Игроки просили карту, «чтоб
-// ориентироваться», и «точку города»: карта v2 большая, легко
-// заблудиться. В углу — весь пригород уменьшенным фоном, жёлтая точка —
-// где вы, рамка — что сейчас на экране, домик — ворота в город.
+// ориентироваться», и «точку города»: мир большой, легко заблудиться. В углу —
+// весь мир мелкой картинкой, жёлтая точка — где вы, рамка — что сейчас на
+// экране, домик — ворота в город, внизу — участок, где вы стоите.
 //
 // Клики проходят сквозь мини-карту на большую: угол карты под ней
 // остаётся живым. Спрятать и показать — кнопкой «Карта» в полосе.
 // =============================================================
-import { useEffect, useRef } from 'react'
-import { MAP, type Point } from './outskirts-geo'
-
-const GROUND_FILES = import.meta.glob('./assets/ground-*.webp', { eager: true, import: 'default' }) as Record<string, string>
+import { useEffect, useRef, useState } from 'react'
+import { MAP, sectionAt, type Point } from './outskirts-geo'
+import WORLD_IMAGE from './assets/world.webp'
 
 export type MinimapView = { me: Point | null; view: { x: number; y: number; w: number; h: number } | null }
 
@@ -29,20 +28,26 @@ export function OutskirtsMinimap({ read }: { read: () => MinimapView }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const readRef = useRef(read)
   readRef.current = read
+  const [place, setPlace] = useState('')
+
+  useEffect(() => {
+    const look = () => {
+      const { me } = readRef.current()
+      const section = me && sectionAt(me)
+      setPlace(section ? `${section.district}: ${section.name}` : '')
+    }
+    look()
+    const timer = window.setInterval(look, 1000)
+    return () => window.clearInterval(timer)
+  }, [])
 
   useEffect(() => {
     const el = canvas.current
     const ctx = el?.getContext('2d')
     if (!el || !ctx) return
-    const tiles = MAP.tiles.map(tile => {
-      const img = new Image()
-      img.decoding = 'async'
-      img.src = GROUND_FILES[`./assets/${tile.file}`] ?? ''
-      return { ...tile, img }
-    })
-    // Фон рисуем один раз (и заново, когда догрузятся куски или сменится размер).
-    const ground = document.createElement('canvas')
-    let groundKey = ''
+    const world = new Image()
+    world.decoding = 'async'
+    world.src = WORLD_IMAGE
     let frame = 0
 
     const draw = (t: number) => {
@@ -54,27 +59,10 @@ export function OutskirtsMinimap({ read }: { read: () => MinimapView }) {
       if (el.width !== pw || el.height !== ph) { el.width = pw; el.height = ph }
       const k = minimapScale(cw)
 
-      const loaded = tiles.map(tile => tile.img.complete && tile.img.naturalWidth > 0 ? '1' : '0').join('')
-      const key = `${pw}x${ph}:${loaded}`
-      if (key !== groundKey) {
-        groundKey = key
-        ground.width = pw
-        ground.height = ph
-        const g = ground.getContext('2d')
-        if (g) {
-          g.setTransform(dpr / k, 0, 0, dpr / k, 0, 0)
-          g.imageSmoothingEnabled = true
-          for (const tile of tiles) {
-            // Кусок ещё грузится — пока ровная земля его цвета.
-            if (tile.img.complete && tile.img.naturalWidth > 0) g.drawImage(tile.img, tile.x, tile.y, tile.w + k, tile.h + k)
-            else { g.fillStyle = '#5b6638'; g.fillRect(tile.x, tile.y, tile.w, tile.h) }
-          }
-        }
-      }
-
       ctx.setTransform(1, 0, 0, 1, 0, 0)
       ctx.clearRect(0, 0, pw, ph)
-      ctx.drawImage(ground, 0, 0)
+      ctx.imageSmoothingQuality = 'high'
+      if (world.complete && world.naturalWidth > 0) ctx.drawImage(world, 0, 0, pw, ph)
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       const { me, view } = readRef.current()
 
@@ -125,6 +113,7 @@ export function OutskirtsMinimap({ read }: { read: () => MinimapView }) {
       <span className="outskirts-minimap__legend" aria-hidden="true">
         <i className="is-me" /> вы <i className="is-gate" /> в город
       </span>
+      {place && <span className="outskirts-minimap__place">{place}</span>}
     </div>
   )
 }

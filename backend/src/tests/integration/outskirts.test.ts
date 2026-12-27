@@ -116,22 +116,30 @@ describe('пригород', () => {
     expect(again.nodes).toHaveLength(c.nodes)
   })
 
-  it('стоял на старой карте (до карты v2) — после входа у ворот, старые находки убраны', async () => {
+  it('стоял на прежней карте — после входа у ворот с мешком, старые находки и места убраны', async () => {
     const p = await player()
-    const old = { x: 900, y: 300 }
+    // Такая точка есть и на новой карте, но это другое место.
+    const old = { x: MAP.spawn.x + 900, y: MAP.spawn.y }
+    await getRedis().set('outskirts:map', 'карта-09.12')
+    await getRedis().set(`outskirts:last:${p.character.id}`, JSON.stringify(old))
+    await getRedis().hset(`outskirts:bag:${p.character.id}`, 'res_wood', '3')
     await getRedis().hset('outskirts:players', p.character.id, JSON.stringify({ id: p.character.id, nick: 'x', level: 5, path: [old, old], at: Date.now(), seen: Date.now() }))
     const lost: Find = { id: crypto.randomUUID(), kind: 'wood', x: old.x, y: old.y, sprite: 42 }
     await put('nodes', lost)
     const state = await OutskirtsService.join(p.user.id)
     expect(state.players.find(w => w.id === p.character.id)?.path[0]).toEqual(MAP.spawn)
     expect(state.nodes.find(n => n.id === lost.id)).toBeUndefined()
+    expect(state.map).toBe(MAP.id)
+    expect(await getRedis().hget(`outskirts:bag:${p.character.id}`, 'res_wood')).toBe('3')
+    expect(await getRedis().get('outskirts:map')).toBe(MAP.id)
+    await getRedis().del(`outskirts:bag:${p.character.id}`)
     await OutskirtsService.leave(p.character.id)
   })
 
   it('ходьба: только от себя и по проходимому; закрытая вкладка снимает с карты', async () => {
     const p = await player()
     await OutskirtsService.join(p.user.id, 'sock-1')
-    await expect(OutskirtsService.walk(p.character.id, [MAP.spawn, { x: MAP.w - 20, y: MAP.h - 20 }])).rejects.toThrow('не пройти')
+    await expect(OutskirtsService.walk(p.character.id, [MAP.spawn, { x: MAP.spawn.x, y: MAP.h - 30 }])).rejects.toThrow('не пройти')
     await expect(OutskirtsService.walk(p.character.id, [{ x: 900, y: 300 }, { x: 910, y: 300 }])).rejects.toThrow('не там')
     const w = await OutskirtsService.walk(p.character.id, [MAP.spawn, spot], 'sock-1')
     expect(w.path).toEqual([MAP.spawn, spot])
