@@ -32,6 +32,7 @@ function facts() {
   return {
     bonus: `Зайдите в игру, откройте «Поддержку» и напишите слово «${LETTER_BONUS.word}». Администратор зачислит вам ${LETTER_BONUS.dollars} игровых долларов. Бонус даём один раз на игрока.`,
     outskirts: `Раньше в Пригороде было пять участков, теперь их 45: дачи, озеро, лес и промзона. По всей карте лежат доски, железо и камни. Мешок сдавайте у ворот, по дороге его могут отобрать. Пускают со ${BalanceConfig.outskirts.minLevel === 2 ? 'второго' : `${BalanceConfig.outskirts.minLevel}-го`} боевого уровня.`,
+    daily: 'Раскопки на свалке и билетик выдаются заново каждые сутки. Не зашли сегодня, и сегодняшние пропали, а серия на свалке началась сначала.',
     dump: `${BalanceConfig.dump.digsPerDay} раскопок в день, сырьё сразу на склад. Изредка попадается сломанное оружие или броня, их можно починить. Выбираете все раскопки ${streak.days} дней подряд, получаете ${rub(streak.rub)}.`,
     ticket: `Каждый день один бесплатный. Внутри до ${rub(top('RUB'))}, до ${top('USD')} $ или дни подписки. Шансы написаны прямо на экране.`,
     battles: 'На первом уровне уличный бот ждёт вашего хода и не бьёт, пока вы думаете. После боя с ним здоровье снова полное, а опыта за победу вдвое больше.',
@@ -44,7 +45,7 @@ export function mapLetter(input: { who: string; site: string; unsubscribe: strin
   const preheader = `Напишите в игре слово «${LETTER_BONUS.word}», а потом загляните в лес, на озеро и на свалку.`
   const link = `${input.site}/?utm_source=email&utm_medium=letter&utm_campaign=map-2712`
   const image = (name: string) => `${input.site}/mail/${name}`
-  const intro = 'В «Кооперативе» прибавилось мест, куда стоит зайти.'
+  const intro = 'В «Кооперативе» прибавилось мест, и теперь есть за чем заходить каждый день.'
 
   const text = [
     `${input.who}, здравствуйте!`,
@@ -56,6 +57,9 @@ export function mapLetter(input: { who: string; site: string; unsubscribe: strin
     '',
     'ПРИГОРОД',
     f.outskirts,
+    '',
+    'ЗАХОДИТЕ КАЖДЫЙ ДЕНЬ',
+    f.daily,
     '',
     'СВАЛКА',
     f.dump,
@@ -104,7 +108,9 @@ export function mapLetter(input: { who: string; site: string; unsubscribe: strin
       </tr></table>
     </td></tr>
     <tr><td class="k-pad" style="padding:0 26px 28px;font:16px/1.55 ${TYPE};color:${INK};">
-      ${heading('Свалка: ройтесь каждый день')}
+      <h2 style="margin:0 0 8px;padding:22px 0 0;border-top:3px double ${INK};font:bold 22px/1.25 ${TYPE};color:${RED};">Заходите каждый день</h2>
+      <p style="margin:0 0 22px;">${escape(f.daily)}</p>
+      ${heading('Свалка')}
       <p style="margin:0 0 14px;">${escape(f.dump)}</p>
       ${wide('news-dump.jpg', 'Свалка: кучи, в которых можно рыться')}
     </td></tr>
