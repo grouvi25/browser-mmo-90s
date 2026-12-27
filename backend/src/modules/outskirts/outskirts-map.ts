@@ -15,12 +15,28 @@ export type Path = Point[]
 export const MAP = OUTSKIRTS_MAP
 const CELL = MAP.cell
 
+/**
+ * Сетка в данных записана длинами: сколько клеток подряд нельзя, потом сколько
+ * можно, и так по строкам (в системе 36). Мир большой, строками он занял бы
+ * больше мегабайта. Клетки, до которых от ворот не дойти, закрыты при сборке.
+ */
+export function unpackGrid(runs: string, size: number): Uint8Array {
+  const cells = new Uint8Array(size)
+  let at = 0
+  runs.split(',').forEach((run, i) => {
+    const length = parseInt(run, 36)
+    if (i % 2) cells.fill(1, at, at + length)
+    at += length
+  })
+  return cells
+}
+const GRID = unpackGrid(MAP.grid, MAP.cols * MAP.rows)
+
 /** Можно ли стоять в точке карты (по клетке сетки). */
 export function walkable(x: number, y: number): boolean {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false
   if (x < 0 || y < 0 || x >= MAP.w || y >= MAP.h) return false
-  const row = MAP.grid[Math.floor(y / CELL)]
-  return row?.[Math.floor(x / CELL)] === '1'
+  return GRID[Math.floor(y / CELL) * MAP.cols + Math.floor(x / CELL)] === 1
 }
 
 /** Отрезок проходим: проверяем точки через половину клетки. */
@@ -62,50 +78,17 @@ export function exitAt(p: Point) {
   return MAP.exits.find(e => p.x >= e.x && p.x <= e.x + e.w && p.y >= e.y && p.y <= e.y + e.h) ?? null
 }
 
-let reachableCells: Uint8Array | null = null
-
 /**
- * Клетки, до которых можно дойти от ворот. Проходимых кусков на карте
- * несколько: за забором у входа и в углу сверху (Дима 09.12: «левый
- * край возле входа — ресы спавнятся вне зоны поиска»).
- */
-export function reachable(x: number, y: number): boolean {
-  if (!walkable(x, y)) return false
-  if (!reachableCells) {
-    const cells = new Uint8Array(MAP.cols * MAP.rows)
-    const start = Math.floor(MAP.spawn.y / CELL) * MAP.cols + Math.floor(MAP.spawn.x / CELL)
-    const stack = [start]
-    cells[start] = 1
-    while (stack.length) {
-      const at = stack.pop()!
-      const r = Math.floor(at / MAP.cols)
-      const c = at % MAP.cols
-      for (const [dr, dc] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const rr = r + dr
-        const cc = c + dc
-        if (rr < 0 || cc < 0 || rr >= MAP.rows || cc >= MAP.cols) continue
-        const next = rr * MAP.cols + cc
-        if (cells[next] || MAP.grid[rr][cc] !== '1') continue
-        cells[next] = 1
-        stack.push(next)
-      }
-    }
-    reachableCells = cells
-  }
-  return reachableCells[Math.floor(y / CELL) * MAP.cols + Math.floor(x / CELL)] === 1
-}
-
-/**
- * Случайная точка, до которой можно дойти от ворот, подальше от входа и от уже занятых мест.
+ * Случайная точка подальше от входа и от уже занятых мест.
  * random — от 0 до 1 (в тестах подставляется своя).
  */
 export function randomSpot(random: () => number, taken: Point[] = [], gap = 64, tries = 200): Point | null {
   for (let i = 0; i < tries; i++) {
     const x = Math.round(CELL + random() * (MAP.w - CELL * 2))
     const y = Math.round(CELL + random() * (MAP.h - CELL * 2))
-    if (!reachable(x, y)) continue
+    if (!walkable(x, y)) continue
     // Вокруг точки тоже должно быть место: иначе ресурс прилипнет к стене.
-    if (!reachable(x - CELL, y) || !reachable(x + CELL, y) || !reachable(x, y - CELL) || !reachable(x, y + CELL)) continue
+    if (!walkable(x - CELL, y) || !walkable(x + CELL, y) || !walkable(x, y - CELL) || !walkable(x, y + CELL)) continue
     if (Math.hypot(x - MAP.spawn.x, y - MAP.spawn.y) < 160) continue
     if (MAP.exits.some(e => x > e.x - 80 && x < e.x + e.w + 80 && y > e.y - 80 && y < e.y + e.h + 80)) continue
     if (taken.some(p => Math.hypot(p.x - x, p.y - y) < gap)) continue

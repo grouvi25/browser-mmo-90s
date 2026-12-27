@@ -1,321 +1,303 @@
 """
-Пригород: собирает ассеты и карту проходимости из комплектов художника.
+Пригород: собирает карту игры из «Атласа мира» художника (Дима 27.12).
 
-    python -I tools/art/outskirts-build.py <комплект 08.12> [<карта v2> [<Расстановка объектов.xlsx>]]
+    python -I tools/art/outskirts-build.py <папка атласа>
 
-Комплект 08.12 (Дима 08.12): map/ (фон, Декор, «Координаты декора.csv»),
-models/ (те же предметы крупно). Персонажи и боты — outskirts-anim.py.
-
-Карта v2 (Дима 09.12): «Координаты фрагментов.json» и пять фонов 2560×1280,
-вместе поле 7680×3840 крестом. Первый участок — это поле 08.12, его предметы
-и проходимость сдвигаются туда, где он лежит в общем поле. Без второго
-аргумента собирается одно поле 08.12, как раньше.
+В папке: Мир.json (45 участков, 195 моделей, 4510 предметов), Карты/<район>/
+(фоны участков, Тени.png, Препятствия.png, Общий вид.png), Декор/, Огонь/.
+Имена из архива с Мака приводим к обычной «й» (NFC) до запуска.
 
 Пишет:
-  frontend/src/pages/outskirts/assets/*.webp   фон кусками и предметы
+  frontend/src/pages/outskirts/assets/ground-*.webp  земля с тенями, куски 1600×800
+  frontend/src/pages/outskirts/assets/d*.webp        предметы
+  frontend/src/pages/outskirts/assets/{world,flame}.webp  мир целиком мелко, огонь
   frontend/src/pages/outskirts/outskirts-map.data.ts
   backend/src/modules/outskirts/outskirts-map.data.ts  (та же карта без картинок)
 
-Где нельзя ходить, считается по самим предметам: у забора весь силуэт, у
-гаража и здания нижняя часть, у дерева ствол, мелочь на земле не мешает.
-Края оврагов заданы многоугольниками ниже: цвет оврага на фоне почти
-не отличается от травы, по цвету его не отделить.
+В атласе ноль координат в первом районе, а мир уходит влево и вверх; в игре
+координаты от левого верхнего угла поля (сдвиг на «начало_общего_полотна»).
+
+Где нельзя ходить: «Препятствия» районов и контуры предметов. У части вещей
+первого участка (дом, бочки, лавки, столбы ворот) в масках пусто, хотя в
+таблице стоит «По маске»: им берём низ силуэта. Куда от ворот не дойти, тоже
+закрыто: сервер и игра спрашивают одну сетку.
+
+Персонажи и боты — tools/art/outskirts-anim.py.
 """
-import csv
 import glob
 import json
 import os
-import re
 import sys
-import zipfile
-import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 
-from PIL import Image, ImageChops, ImageDraw
+from PIL import Image, ImageDraw
 
+Image.MAX_IMAGE_PIXELS = None
 KIT = sys.argv[1]
-V2 = sys.argv[2] if len(sys.argv) > 2 else None
-TABLE = sys.argv[3] if len(sys.argv) > 3 else None
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FRONT = os.path.join(ROOT, 'frontend', 'src', 'pages', 'outskirts')
 BACK = os.path.join(ROOT, 'backend', 'src', 'modules', 'outskirts')
 ASSETS = os.path.join(FRONT, 'assets')
-os.makedirs(ASSETS, exist_ok=True)
-os.makedirs(BACK, exist_ok=True)
 
-TILE_W, TILE_H = 2560, 1280
+ID = 'world-2712'          # другая карта — другое имя: сервер уберёт старые места
 CELL = 16
+MASK = 8                   # общая маска: столько px мира в точке
+TILE_W, TILE_H = 1600, 800
+OVERVIEW = 20              # мир целиком: столько px мира в точке
 
-# Участок 08.12 в своих координатах. Где можно ходить: всё внутри
-# многоугольника, дальше овраг (по сетке 100 px на фоне).
-FIRST_WALKABLE = [
-    (0, 0), (2370, 0), (2380, 300), (2360, 420), (2330, 550), (2300, 650), (2280, 780),
-    (2285, 900), (2290, 990), (2240, 1035), (1900, 1060), (1440, 1065), (960, 1090),
-    (480, 1105), (0, 1095),
-]
-# Остальные участки v2, в координатах своего куска. Куска нет в списке —
-# проходим целиком. Список многоугольников: что внутри, туда можно.
-TILE_WALKABLE = {
-    # Внизу справа начинается овраг первого участка.
-    '02': [[(0, 0), (2560, 0), (2560, 1175), (2430, 1195), (2385, 1280), (0, 1280)]],
-    # Внизу овраг вдоль всего края.
-    '05': [[(0, 0), (2560, 0), (2560, 1050), (2300, 1062), (2000, 1072), (1700, 1072), (1300, 1082),
-            (1000, 1100), (800, 1135), (560, 1160), (300, 1125), (0, 1135)]],
-}
-# Выход в город один — ворота, через которые вошёл (Дима 08.12: «возвращение
-# в город там же, откуда вышли»).
-FIRST_EXITS = [
-    {'key': 'west', 'x': 0, 'y': 540, 'w': 40, 'h': 140, 'to': '/'},
-]
-# Куда ставим игрока при входе: на дорогу за воротами.
-FIRST_SPAWN = {'x': 230, 'y': 620}
+# Ворота первого участка: проём между столбами и место за ними (в координатах атласа).
+GATE = {'key': 'west', 'x': 3320, 'y': 3148, 'w': 40, 'h': 144, 'to': '/'}
+SPAWN = {'x': 3500, 'y': 3150}
 
-
-def find(folder, prefix):
-    for name in os.listdir(folder):
-        if name.startswith(prefix):
-            return os.path.join(folder, name)
-    raise SystemExit(f'нет файла {prefix} в {folder}')
-
-
-# Поле: куски фона и где лежит участок 08.12.
-if V2:
-    layout = json.load(open(glob.glob(os.path.join(V2, '*.json'))[0], encoding='utf-8'))
-    W, H = layout['width'], layout['height']
-    pieces = []
-    for f in layout['fragments']:
-        path = os.path.join(V2, f['file'])
-        if not os.path.exists(path):
-            # Имена из архива с Мака часто приезжают битыми: ищем по номеру куска.
-            found = glob.glob(os.path.join(V2, '**', f['file']), recursive=True) or glob.glob(os.path.join(V2, '**', f"{f['id']}*.png"), recursive=True)
-            if not found:
-                raise SystemExit(f"нет куска {f['id']}")
-            path = found[0]
-        pieces.append({'id': f['id'], 'x': f['x'], 'y': f['y'], 'path': path})
-    first = next(p for p in pieces if p['id'] == '01')
-    OX, OY = first['x'], first['y']
-else:
-    W, H = TILE_W, TILE_H
-    pieces = [{'id': '01', 'x': 0, 'y': 0, 'path': find(os.path.join(KIT, 'map'), 'Карта без')}]
-    OX, OY = 0, 0
+world = json.load(open(os.path.join(KIT, 'Мир.json'), encoding='utf-8'))
+DX, DY = (-v for v in world['начало_общего_полотна'])
+W, H = world['размер_общего_полотна']
 GW, GH = W // CELL, H // CELL
-EXITS = [{**e, 'x': e['x'] + OX, 'y': e['y'] + OY} for e in FIRST_EXITS]
-SPAWN = {'x': FIRST_SPAWN['x'] + OX, 'y': FIRST_SPAWN['y'] + OY}
+objects = sorted(world['объекты'], key=lambda o: (o['глубина'], o['очередь']))
 
 
-def read_table(path):
-    """Лист «Объекты» из xlsx: строки с ID вида 02-015, ключи — заголовки столбцов."""
-    ns = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
-    z = zipfile.ZipFile(path)
-    strings = [''.join(t.text or '' for t in si.iter(ns + 't')) for si in ET.fromstring(z.read('xl/sharedStrings.xml')).iter(ns + 'si')]
-    out, head = [], None
-    for row in ET.fromstring(z.read('xl/worksheets/sheet1.xml')).iter(ns + 'row'):
-        cells = {}
-        for c in row.iter(ns + 'c'):
-            v = c.find(ns + 'v')
-            if v is None:
-                continue
-            cells[re.match(r'[A-Z]+', c.get('r')).group()] = strings[int(v.text)] if c.get('t') == 's' else v.text
-        values = list(cells.values())
-        if values and values[0].startswith('ID '):
-            head = cells
-        elif head and values and re.match(r'\d\d-\d+$', values[0]):
-            out.append({head[k]: v for k, v in cells.items() if k in head})
-    return out
+def path(name):
+    return os.path.join(KIT, *name.split('/'))
 
 
-# До предлога — сам предмет: «Дерево за серым гаражом» — это дерево, а не гараж.
-PLACE_WORDS = (' у ', ' за ', ' над ', ' под ', ' на ', ' в ', ' к ', ' с ', ' от ', ' перед ', ' возле ', ' слева', ' справа',
-               ' южнее', ' севернее', ' восточнее', ' западнее', ' —')
+def shift(p):
+    return p[0] + DX, p[1] + DY
 
 
-def head(name: str) -> str:
-    n = ' ' + name.lower() + ' '
-    cut = min((n.find(w) for w in PLACE_WORDS if n.find(w) > 0), default=len(n))
-    return n[:cut].strip()
+# ── Где нельзя ходить ────────────────────────────────────────
+walls = Image.new('L', (W // MASK, H // MASK), 255)
+for d in world['районы']:
+    x, y = shift(d['начало'])
+    w, h = d['размер']
+    m = Image.open(path(d['маска'])).convert('L')
+    if d['масштаб_маски'] < MASK:
+        # Точная маска: клетка занята, если предмет закрывает её хотя бы на четверть.
+        m = m.resize((w // MASK, h // MASK), Image.BOX).point(lambda v: 255 if v >= 64 else 0)
+    walls.paste(m, (x // MASK, y // MASK))
+draw = ImageDraw.Draw(walls)
+for o in objects:
+    if o['контур_мира']:
+        draw.polygon([((x + DX) / MASK, (y + DY) / MASK) for x, y in o['контур_мира']], fill=255)
+
+SOLID = {  # нижняя доля силуэта, где стоит сам предмет
+    'гараж': 0.42, 'сторожка': 0.42, 'машина': 0.55, 'столб': 0.2, 'стена': 0.25, 'секция': 1.0, 'камень': 0.6,
+    'бочка': 0.45, 'ящик': 0.45, 'поддон': 0.45, 'блок': 0.45, 'лавка': 0.45, 'урна': 0.45, 'шина': 0.45, 'лист': 0.45,
+}
+names = {m['код']: m['название'] for m in world['модели']}
 
 
-def blocker(name: str):
-    """Какая часть силуэта мешает пройти: (доля снизу, доля ширины по центру) или None."""
-    n = head(name)
-    # Растения первыми: «куст между забором и гаражом» — куст.
-    if n.startswith(('берёза', 'дерево', 'молодое дерево')):
-        return (0.06, 0.3)
-    if 'куст' in n:
-        return (0.28, 0.8)
-    if 'бетонная секция' in n or 'стена' in n or 'столб' in n:
-        return (1.0, 1.0)
-    if 'гараж' in n or 'здание' in n:
-        return (0.42, 1.0)
-    if 'машина' in n:
-        return (0.55, 1.0)
-    if 'камешек' in n or 'доска' in n or 'щепка' in n or 'кирпич' in n or 'чурбак' in n:
+def solid_share(o):
+    head = names[o['модель']].lower().split()
+    if head[0] in ('куст', 'дерево', 'берёза', 'доска', 'щепка', 'кирпич', 'чурбак', 'камешек'):
         return None
-    if 'камень' in n:
-        return (0.6, 1.0)
-    if any(k in n for k in ('бочка', 'ящик', 'поддон', 'блок', 'лавка', 'урна', 'шина', 'лист металла')):
-        return (0.45, 1.0)
-    return None
+    if names[o['модель']].lower().startswith(('кирпичная сторожка',)):
+        return SOLID['сторожка']
+    return next((SOLID[k] for word in head[:2] for k in SOLID if word.startswith(k)), None)
 
 
-def flat(name: str) -> bool:
-    """Лежит на земле: рисуется под персонажами, а не по глубине."""
-    n = name.lower()
-    if 'здание' in n:
-        return False
-    return any(k in n for k in ('камешек', 'доска', 'щепка', 'кирпич', 'чурбак'))
-
-
-rows = list(csv.DictReader(open(os.path.join(KIT, 'map', 'Координаты декора.csv'), encoding='utf-8-sig'), delimiter=';'))
-models = {r['Номер']: r for r in csv.DictReader(open(os.path.join(KIT, 'models', 'Комплект и размеры.csv'), encoding='utf-8-sig'), delimiter=';')}
-
-# Проходимость: 1 — можно, 0 — нельзя.
-walk = Image.new('L', (W, H), 0)
-draw = ImageDraw.Draw(walk)
-for piece in pieces:
-    if piece['id'] == '01':
-        draw.polygon([(x + OX, y + OY) for x, y in FIRST_WALKABLE], fill=255)
+added = []
+for o in objects:
+    if o['препятствие'] != 'По маске' or o['слой'] == 'Земля':
         continue
-    for poly in TILE_WALKABLE.get(piece['id'], [[(0, 0), (TILE_W, 0), (TILE_W, TILE_H), (0, TILE_H)]]):
-        draw.polygon([(x + piece['x'], y + piece['y']) for x, y in poly], fill=255)
+    share = solid_share(o)
+    x, y = shift(o['мир'])
+    w, h = o['размер']
+    if not share:
+        continue
+    box = (x // MASK, int(y + h * (1 - share)) // MASK, (x + w - 1) // MASK + 1, (y + h - 1) // MASK + 1)
+    part = walls.crop(box)
+    if part.histogram()[255] >= part.width * part.height * 0.12:
+        continue
+    alpha = Image.open(path(o['файл'])).convert('RGBA').crop(o['обрезка']).resize((w, h)).split()[3]
+    if o['отразить']:
+        alpha = alpha.transpose(Image.FLIP_LEFT_RIGHT)
+    top = int(h * (1 - share))
+    low = alpha.crop((0, top, w, h)).point(lambda v: 255 if v > 96 else 0)
+    bb = low.getbbox()
+    draw.rectangle([(x + bb[0]) // MASK, (y + top + bb[1]) // MASK, (x + bb[2] - 1) // MASK, (y + top + bb[3] - 1) // MASK], fill=255)
+    added.append(o['объект'])
 
-# Где стоят предметы. По умолчанию — расстановка 08.12 (только первый участок).
-# С таблицей «Расстановка объектов» (Дима 09.12) — по всему полю: в ней те же
-# 121 картинка, X/Y — мир. Рамка в таблице меньше картинки и прижата к её низу
-# (у первого участка середина низа рамки совпадает с расстановкой 08.12),
-# поэтому картинку родного размера ставим серединой низа на середину низа рамки.
-by_num = {int(r['Номер']): r for r in rows}
-places = []
-if TABLE:
-    for r in read_table(TABLE):
-        num = int(re.search(r'(\d+)', r['PNG'].split('/')[-1]).group(1))
-        src = by_num[num]
-        sw, sh = int(src['Ширина']), int(src['Высота'])
-        bx, by, bw, bh = (int(float(r[k])) for k in ('X мира, px', 'Y мира, px', 'Ширина, px', 'Высота, px'))
-        places.append((num, round(bx + bw / 2 - sw / 2), by + bh - sh))
-else:
-    places = [(int(r['Номер']), int(r['X слева']) + OX, int(r['Y сверху']) + OY) for r in rows]
-
-sprites = {}
-decor = []
-# Твёрдое (гаражи, лавки, забор…): клетку, которую оно задевает хоть на точку,
-# не пускаем — иначе ноги заходят на край стены на несколько пикселей.
-hard = Image.new('L', (W, H), 0)
-for num, x, y in places:
-    r = by_num[num]
-    name = r['Название']
-    w, h = int(r['Ширина']), int(r['Высота'])
-    small = Image.open(os.path.join(KIT, 'map', r['Файл'])).convert('RGBA')
-    file = f'd{num:03d}.webp'
-    if num not in sprites:
-        sprite = small
-        model = models.get(r['Номер'])
-        if model:
-            big = Image.open(os.path.join(KIT, 'models', model['PNG'])).convert('RGBA')
-            # Крупная модель годится, если пропорции те же: у плит забора в
-            # «моделях» другой ракурс, для них остаётся вырезка с карты.
-            if abs((big.width / big.height) / (w / h) - 1) <= 0.08:
-                sprite = big.resize((w * 2, h * 2), Image.LANCZOS)
-        sprite.save(os.path.join(ASSETS, file), 'WEBP', quality=82, method=6)
-        sprites[num] = True
-    # id — номер картинки: по нему находки берут себе вид (sprites в balance.config).
-    item = {'id': num, 'name': name, 'x': x, 'y': y, 'w': w, 'h': h, 'file': file, 'flat': flat(name)}
-    decor.append(item)
-
-    rule = blocker(name)
-    if rule:
-        share, width = rule
-        mask = small.split()[3].point(lambda a: 255 if a > 96 else 0)
-        cut = Image.new('L', (w, h), 0)
-        top = int(round(h * (1 - share)))
-        left = int(round(w * (1 - width) / 2))
-        ImageDraw.Draw(cut).rectangle([left, top, w - left - 1, h - 1], fill=255)
-        solid = ImageChops.multiply(mask, cut)
-        walk.paste(0, (x, y), solid)
-        box = solid.getbbox()
-        if width == 1.0 and box:
-            # Забор и столбы — по-старому (70% клетки): проём ворот между
-            # столбами всего 21 px, строгое правило его закрывает.
-            if share < 1.0:
-                hard.paste(255, (x, y), solid)
-            # Опора предмета: кто стоит сбоку от неё, рисуется перед предметом,
-            # а не за ним (иначе край гаража режет персонажа пополам).
-            item['foot'] = [x + box[0], y + box[1], x + box[2], y + box[3]]
-
-# Сетка: клетка проходима, если проходимо не меньше 70% её точек.
-grid = []
+# Клетка сетки — 2×2 точки маски: занята хоть одна — не пройти (стволы и заборы тоньше клетки).
+raw = walls.load()
+free = [bytearray(GW) for _ in range(GH)]
+k = CELL // MASK
 for gy in range(GH):
-    row = []
     for gx in range(GW):
-        cell = (gx * CELL, gy * CELL, gx * CELL + CELL, gy * CELL + CELL)
-        free = walk.crop(cell).histogram()[255] >= CELL * CELL * 0.7
-        row.append('1' if free and not hard.crop(cell).getbbox() else '0')
-    grid.append(''.join(row))
+        if not any(raw[gx * k + i, gy * k + j] for i in range(k) for j in range(k)):
+            free[gy][gx] = 1
+gate = {**GATE, 'x': GATE['x'] + DX, 'y': GATE['y'] + DY}
+spawn = {'x': SPAWN['x'] + DX, 'y': SPAWN['y'] + DY}
 
-# Выходы всегда проходимы, даже если край многоугольника их задел.
-for e in EXITS:
-    for gy in range(e['y'] // CELL, min(GH, (e['y'] + e['h']) // CELL + 1)):
-        line = list(grid[gy])
-        for gx in range(e['x'] // CELL, min(GW, (e['x'] + e['w']) // CELL + 1)):
-            line[gx] = '1'
-        grid[gy] = ''.join(line)
-
-# Ворота должны остаться связаны с точкой входа (узкий проём между столбами).
-seen, todo = set(), [(SPAWN['x'] // CELL, SPAWN['y'] // CELL)]
+# Только то, куда можно дойти от ворот.
+grid = [bytearray(GW) for _ in range(GH)]
+todo = [(spawn['x'] // CELL, spawn['y'] // CELL)]
+if not free[todo[0][1]][todo[0][0]]:
+    raise SystemExit('точка входа в препятствии')
+grid[todo[0][1]][todo[0][0]] = 1
 while todo:
     cx, cy = todo.pop()
-    if (cx, cy) in seen or not (0 <= cx < GW and 0 <= cy < GH) or grid[cy][cx] != '1':
-        continue
-    seen.add((cx, cy))
-    todo += [(cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)]
-for e in EXITS:
-    if not any(e['x'] // CELL <= cx <= (e['x'] + e['w']) // CELL and e['y'] // CELL <= cy <= (e['y'] + e['h']) // CELL for cx, cy in seen):
-        raise SystemExit(f"от точки входа не дойти до выхода {e['key']}")
+    for nx, ny in ((cx + 1, cy), (cx - 1, cy), (cx, cy + 1), (cx, cy - 1)):
+        if 0 <= nx < GW and 0 <= ny < GH and free[ny][nx] and not grid[ny][nx]:
+            grid[ny][nx] = 1
+            todo.append((nx, ny))
+if not grid[(gate['y'] + gate['h'] // 2) // CELL][(gate['x'] + gate['w'] // 2) // CELL]:
+    raise SystemExit('ворота закрыты')
+sections = []
+for s in world['участки']:
+    x, y = shift(s['мир'])
+    w, h = world['размер_участка']
+    open_cells = sum(sum(grid[gy][x // CELL:(x + w) // CELL]) for gy in range(y // CELL, (y + h) // CELL))
+    share = open_cells / (w * h / CELL / CELL)
+    if share < 0.35:
+        print('мало прохода:', s['код'], s['название'], round(share, 2))
+    sections.append({'name': s['название'], 'district': s['район'], 'x': x, 'y': y})
 
-# Фон кусками: целиком 7680×3840 браузер телефона держит плохо, а так рисуются
-# только куски, которые сейчас на экране.
-for old in glob.glob(os.path.join(ASSETS, 'ground*.webp')):
+# Сетка длинами: сколько клеток подряд нельзя, потом сколько можно, и так далее (в системе 36).
+DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz'
+
+
+def b36(n):
+    s = ''
+    while True:
+        s = DIGITS[n % 36] + s
+        n //= 36
+        if not n:
+            return s
+
+
+runs, value, count = [], 0, 0
+for row in grid:
+    for v in row:
+        if v == value:
+            count += 1
+        else:
+            runs.append(b36(count))
+            value, count = v, 1
+runs.append(b36(count))
+
+# Сплошные прямоугольники поля: по ним камера не заглядывает за край.
+rooms = [
+    {'x': 0, 'y': -5440 + 4800 + DY, 'w': W, 'h': 4800},
+    {'x': 3200 + DX, 'y': 0, 'w': 12800, 'h': H},
+]
+
+# ── Картинки ─────────────────────────────────────────────────
+for old in glob.glob(os.path.join(ASSETS, 'ground*.webp')) + glob.glob(os.path.join(ASSETS, 'd[0-9]*.webp')):
     os.remove(old)
+pool = ThreadPoolExecutor(4)
+jobs = []
+
+
+def save(im, name, quality):
+    jobs.append(pool.submit(im.save, os.path.join(ASSETS, name), 'WEBP', quality=quality, method=5))
+
+
+def paste_object(canvas, o, ox, oy):
+    im = Image.open(path(o['файл'])).convert('RGBA').crop(o['обрезка']).resize(tuple(o['размер']), Image.LANCZOS)
+    if o['отразить']:
+        im = im.transpose(Image.FLIP_LEFT_RIGHT)
+    canvas.alpha_composite(im, (o['мир'][0] - ox, o['мир'][1] - oy))
+
+
 tiles = []
-for piece in pieces:
-    file = f"ground-{piece['id']}.webp"
-    Image.open(piece['path']).convert('RGB').save(os.path.join(ASSETS, file), 'WEBP', quality=80, method=6)
-    tiles.append({'file': file, 'x': piece['x'], 'y': piece['y'], 'w': TILE_W, 'h': TILE_H})
+overview = Image.new('RGBA', (W // OVERVIEW, H // OVERVIEW), (0, 0, 0, 0))
+for d in world['районы']:
+    ox, oy = d['начало']
+    ground = Image.new('RGBA', tuple(d['размер']))
+    for s in world['участки']:
+        if s['район'] == d['название']:
+            ground.paste(Image.open(path(s['файл'])).convert('RGBA'), (s['мир'][0] - ox, s['мир'][1] - oy))
+    # Лежащее на земле (причал, мосты) — под тенями и под персонажами, вместе с фоном.
+    for o in objects:
+        if o['слой'] == 'Земля' and o['район'] == d['название']:
+            paste_object(ground, o, ox, oy)
+    ground.alpha_composite(Image.open(path(d['тени'])).convert('RGBA'))
+    ground = ground.convert('RGB')
+    x, y = shift(d['начало'])
+    for ty in range(0, ground.height, TILE_H):
+        for tx in range(0, ground.width, TILE_W):
+            col, row = (x + tx) // TILE_W, (y + ty) // TILE_H
+            name = f'ground-{col:02d}-{row:02d}.webp'
+            save(ground.crop((tx, ty, tx + TILE_W, ty + TILE_H)), name, 76)
+            tiles.append({'file': name, 'x': x + tx, 'y': y + ty})
+    small = Image.open(path(d['обзор'])).convert('RGBA').resize((d['размер'][0] // OVERVIEW, d['размер'][1] // OVERVIEW), Image.LANCZOS)
+    overview.paste(small, (x // OVERVIEW, y // OVERVIEW))
+save(overview, 'world.webp', 78)
+flame = world['огонь']
+save(Image.open(path(flame['файл'])).convert('RGBA'), 'flame.webp', 85)
 
-# Сетка строками: 1 — можно пройти, 0 — нельзя.
-base = {'w': W, 'h': H, 'cell': CELL, 'cols': GW, 'rows': GH, 'grid': grid, 'exits': EXITS, 'spawn': SPAWN}
-HEAD = '// Собрано tools/art/outskirts-build.py из комплекта художника (Дима 08.12, карта v2 09.12). Руками не править.\n'
+# Предмет: своя картинка на модель и вырезку. Крупнее вдвое против карты — для экранов с высокой плотностью.
+standing = [o for o in objects if o['слой'] != 'Земля']
+biggest = {}
+for o in standing:
+    key = (o['модель'], tuple(o['обрезка']))
+    w, h = o['размер']
+    bw, bh, n = biggest.get(key, (0, 0, 0))
+    biggest[key] = (max(bw, w), max(bh, h), n + 1)
+sprites, index = [], {}
+for key in sorted(biggest, key=lambda k: (k[0], -biggest[k][2])):
+    model, crop = key
+    num = int(model[1:])
+    same = sum(1 for s in sprites if s['id'] == num)
+    file = f"d{num:03d}{'abcd'[same - 1] if same else ''}.webp"
+    source = next(o['файл'] for o in standing if o['модель'] == model)
+    im = Image.open(path(source)).convert('RGBA').crop(crop)
+    bw, bh, _ = biggest[key]
+    k2 = min(1, 2 * max(bw / im.width, bh / im.height))
+    save(im.resize((max(1, round(im.width * k2)), max(1, round(im.height * k2))), Image.LANCZOS), file, 84)
+    index[key] = len(sprites)
+    sprites.append({'id': num, 'file': file, 'w': bw, 'h': bh})
+
+# Опора твёрдого предмета: кто стоит сбоку от неё, рисуется перед предметом.
+decor = []
+fire = None
+for o in standing:
+    x, y = shift(o['мир'])
+    w, h = o['размер']
+    row = [index[(o['модель'], tuple(o['обрезка']))], x, y, w, h, 1 if o['отразить'] else 0]
+    points = o['контур_мира']
+    if points:
+        xs, ys = [p[0] + DX for p in points], [p[1] + DY for p in points]
+        if max(xs) - min(xs) >= 40:
+            row += [min(xs), min(ys), max(xs), max(ys)]
+    elif o['препятствие'] == 'По маске' and solid_share(o):
+        row += [x, int(y + h * (1 - min(0.5, solid_share(o)))), x + w, y + h]
+    if o['номер'] == flame['номер']:
+        fire = {'at': len(decor), 'dx': flame['смещение'][0], 'dy': flame['смещение'][1], 'w': flame['кадр'][0], 'h': flame['кадр'][1], 'frames': flame['кадров'], 'ms': flame['время_мс']}
+    decor.append(row)
+for job in jobs:
+    job.result()
+
+base = {'id': ID, 'w': W, 'h': H, 'cell': CELL, 'cols': GW, 'rows': GH, 'exits': [gate], 'spawn': spawn, 'grid': ','.join(runs)}
+HEAD = '// Собрано tools/art/outskirts-build.py из «Атласа мира» художника (Дима 27.12). Руками не править.\n'
 
 
-def module(data):
-    return HEAD + 'export const OUTSKIRTS_MAP = ' + json.dumps(data, ensure_ascii=False, indent=1) + '\n'
+def module(name, data, extra=''):
+    return HEAD + extra + f'export const {name} = ' + json.dumps(data, ensure_ascii=False, separators=(',', ':')) + '\n'
 
 
-open(os.path.join(BACK, 'outskirts-map.data.ts'), 'w', encoding='utf-8', newline='\n').write(module(base))
-open(os.path.join(FRONT, 'outskirts-map.data.ts'), 'w', encoding='utf-8', newline='\n').write(module({**base, 'tiles': tiles, 'decor': decor}))
+def write(folder, text):
+    open(os.path.join(folder, 'outskirts-map.data.ts'), 'w', encoding='utf-8', newline='\n').write(text)
 
-# Персонажи и боты — tools/art/outskirts-anim.py (комплект анимаций Димы 09.12).
 
-# Проверка глазами: поле с красной заливкой непроходимого (вдвое мельче).
-check = Image.new('RGBA', (W, H), (40, 40, 40, 255))
-for piece in pieces:
-    check.paste(Image.open(piece['path']).convert('RGBA'), (piece['x'], piece['y']))
-for d in decor:
-    im = Image.open(os.path.join(ASSETS, d['file'])).convert('RGBA').resize((d['w'], d['h']))
-    check.alpha_composite(im, (d['x'], d['y']))
-over = Image.new('RGBA', (W, H), (0, 0, 0, 0))
-dr = ImageDraw.Draw(over)
-for gy, line in enumerate(grid):
-    for gx, c in enumerate(line):
-        if c == '0':
-            dr.rectangle([gx * CELL, gy * CELL, gx * CELL + CELL - 1, gy * CELL + CELL - 1], fill=(255, 0, 0, 70))
-for e in EXITS:
-    dr.rectangle([e['x'], e['y'], e['x'] + e['w'], e['y'] + e['h']], outline=(255, 255, 0, 255), width=3)
-dr.ellipse([SPAWN['x'] - 8, SPAWN['y'] - 8, SPAWN['x'] + 8, SPAWN['y'] + 8], fill=(0, 120, 255, 255))
-check.alpha_composite(over)
-out = os.path.join(V2 or KIT, 'prev')
+write(BACK, module('OUTSKIRTS_MAP', base))
+rows = '[\n' + ',\n'.join(json.dumps(r, separators=(',', ':')) for r in decor) + '\n]\n'
+write(FRONT, module('OUTSKIRTS_MAP', {**base, 'tile': {'w': TILE_W, 'h': TILE_H}, 'tiles': tiles, 'rooms': rooms, 'sections': sections, 'section': {'w': 3200, 'h': 1600}, 'sprites': sprites, 'fire': fire})
+      + '/** Предметы от дальнего к ближнему: номер в sprites, x, y, ширина, высота, отразить, опора x0, y0, x1, y1 (если есть). */\n'
+      + 'export const OUTSKIRTS_DECOR: number[][] = ' + rows)
+
+# Проверка глазами: мир с красной заливкой непроходимого.
+check = Image.new('RGB', (GW, GH), (40, 40, 40))
+check.paste(overview.convert('RGB').resize((GW, GH)), (0, 0))
+px = check.load()
+for gy in range(GH):
+    for gx in range(GW):
+        if not grid[gy][gx]:
+            r, g, b = px[gx, gy]
+            px[gx, gy] = (min(255, r // 2 + 128), g // 2, b // 2)
+out = os.path.join(os.path.dirname(os.path.abspath(KIT)), 'prev')
 os.makedirs(out, exist_ok=True)
-check = check.convert('RGB')
-if V2:
-    check = check.resize((W // 2, H // 2), Image.LANCZOS)
 check.save(os.path.join(out, 'walk-check.png'))
-print('field', W, H, 'tiles', len(tiles), 'decor', len(decor), 'walkable cells', sum(line.count('1') for line in grid), 'of', GW * GH)
+total = sum(map(sum, free))
+opened = sum(map(sum, grid))
+print('поле', W, H, 'кусков', len(tiles), 'предметов', len(decor), 'картинок', len(sprites), 'проходимо', opened, 'отрезано', total - opened, 'дополнено опор', len(added), 'сетка', len(','.join(runs)))

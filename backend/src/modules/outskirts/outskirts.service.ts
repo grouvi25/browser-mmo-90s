@@ -28,7 +28,7 @@ import { characterRating } from '../battles/exp-rating'
 import { calcBotRating } from '../stats/stats.formulas'
 import { blocksCombat, combatReady } from '../battles/injuries.formulas'
 import { moscowDay } from '../tickets/daily-ticket.service'
-import { MAP, positionAlong, randomSpot, reachable, segmentWalkable, pathLength, strollAt, strollRoute, type Path, type Point, type Stroll } from './outskirts-map'
+import { MAP, positionAlong, randomSpot, segmentWalkable, pathLength, strollAt, strollRoute, walkable, type Path, type Point, type Stroll } from './outskirts-map'
 import { BAG_KEY, addToBag, bagOf, bagSize, forgetSpot, markDuel, rememberSpot, takeBag, type Bag } from './outskirts-bag'
 
 export const OUTSKIRTS_ROOM = 'outskirts'
@@ -40,6 +40,8 @@ const KEY = {
   mobs: 'outskirts:mobs',
   respawn: 'outskirts:respawn',
   lock: 'outskirts:refill',
+  /** На какой карте записаны места: сменилась карта — старые места убираем. */
+  map: 'outskirts:map',
   /** Сколько поднял за московские сутки. */
   picked: (id: string, day: string) => `outskirts:picked:${id}:${day}`,
   /** Что игрок сейчас добывает: { nodeId, until }. */
@@ -273,6 +275,27 @@ async function spawn(kind: 'node' | 'mob', taken: Point[]) {
 }
 
 /**
+ * Художник прислал другую карту: прежние координаты на ней значат другое место.
+ * Убираем с карты всех, находки, ботов и запомненные места — игроки войдут у
+ * ворот. Мешки не трогаем: они не привязаны к месту.
+ */
+export async function moveToNewMap() {
+  const redis = getRedis()
+  if (await redis.get(KEY.map) === MAP.id) return
+  const places: string[] = []
+  for (const pattern of [BAG_KEY.last('*'), KEY.mining('*'), KEY.claim('*')]) {
+    let cursor = '0'
+    do {
+      const [next, keys] = await redis.scan(cursor, 'MATCH', pattern, 'COUNT', 500)
+      cursor = next
+      places.push(...keys)
+    } while (cursor !== '0')
+  }
+  await redis.del(KEY.players, KEY.nodes, KEY.mobs, KEY.respawn, ...places)
+  await redis.set(KEY.map, MAP.id)
+}
+
+/**
  * Вернуть на карту то, чему пора, и доложить недостающее (первый вход, или
  * в админке подняли количество). Под замком: два игрока разом не насыплют
  * двойную порцию.
@@ -282,20 +305,21 @@ export async function refill(now = Date.now()) {
   const token = randomUUID()
   if (await redis.set(KEY.lock, token, 'PX', 3000, 'NX') !== 'OK') return
   try {
+    await moveToNewMap()
     const due = await redis.zrangebyscore(KEY.respawn, 0, now)
     const pending = await redis.zrangebyscore(KEY.respawn, now + 1, '+inf')
     if (due.length) await redis.zrem(KEY.respawn, ...due)
-    // Насыпанное раньше туда, куда не дойти (за забор у входа), убираем.
+    // Насыпанное раньше туда, куда не дойти, убираем.
     const all = parse<Find>(await redis.hgetall(KEY.nodes))
     const allMobs = parse<Mob>(await redis.hgetall(KEY.mobs))
-    for (const node of all.filter(n => !reachable(n.x, n.y))) {
+    for (const node of all.filter(n => !walkable(n.x, n.y))) {
       if (await redis.hdel(KEY.nodes, node.id)) publish(OUTSKIRTS_ROOM, 'outskirts:taken', { id: node.id, by: null })
     }
-    for (const mob of allMobs.filter(m => !reachable(m.x, m.y))) {
+    for (const mob of allMobs.filter(m => !walkable(m.x, m.y))) {
       if (await redis.hdel(KEY.mobs, mob.id)) publish(OUTSKIRTS_ROOM, 'outskirts:mob-gone', { id: mob.id, by: null })
     }
-    const nodes = all.filter(n => reachable(n.x, n.y))
-    const mobs = allMobs.filter(m => reachable(m.x, m.y))
+    const nodes = all.filter(n => walkable(n.x, n.y))
+    const mobs = allMobs.filter(m => walkable(m.x, m.y))
     // Боты, насыпанные до прогулок, стояли столбом — даём им круг.
     for (const mob of mobs.filter(m => !m.route)) {
       Object.assign(mob, strollFor(mob))
@@ -402,7 +426,7 @@ async function lastSpot(characterId: string): Promise<Point | null> {
   if (!raw) return null
   try {
     const p = JSON.parse(raw) as Point
-    return reachable(p.x, p.y) ? p : null
+    return walkable(p.x, p.y) ? p : null
   } catch { return null }
 }
 
@@ -438,6 +462,7 @@ export const OutskirtsService = {
     })
     const templates = await prisma.itemTemplate.findMany({ where: { code: { in: toolCodes } }, select: { id: true, code: true, name: true } })
     return {
+      map: MAP.id,
       now: Date.now(),
       speed: c.speed,
       reach: c.reach,
@@ -469,13 +494,14 @@ export const OutskirtsService = {
     if (character.status === 'IN_BATTLE') refuse('Вы в бою')
     // Дима 08.12: «когда на смене, выйти нельзя в пригород».
     if (character.status === 'WORKING') refuse('Вы на смене: в пригород — после смены')
+    await moveToNewMap()
     const now = Date.now()
     // Уснувший (погас экран) тоже стоит, где стоял: берём запись без проверки на свежесть.
     const raw = await getRedis().hget(KEY.players, character.id)
     const before = raw ? JSON.parse(raw) as Walker : null
-    // Где стоял до перестройки карты (карта v2, 09.12), туда уже не дойти: ставим к воротам.
+    // Место, до которого уже не дойти, не годится: ставим к воротам.
     const stood = before ? walkerAt(before, Math.min(now, before.seen + awayMs())) : null
-    const here = stood && reachable(stood.x, stood.y) ? stood : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
+    const here = stood && walkable(stood.x, stood.y) ? stood : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
     const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, look: lookOf(character.id, character.gender), path: [here, here], at: now, seen: now, sid, tool: await carriedTool(character.id, before?.tool) }
     await getRedis().hset(KEY.players, w.id, JSON.stringify(w))
     await prisma.character.update({ where: { id: character.id }, data: { location: OUTSKIRTS_LOCATION } })

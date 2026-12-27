@@ -3,6 +3,7 @@ import type { Socket } from 'socket.io'
 import { prisma } from '../../shared/db/prisma'
 import { AppError } from '../../shared/errors/app-error'
 import { logger } from '../../shared/logger/logger'
+import { MAP } from './outskirts-map'
 import { OUTSKIRTS_ROOM, OutskirtsService, STALE_MS } from './outskirts.service'
 
 type Ack = (result: { ok: boolean; error?: string; [key: string]: unknown }) => void
@@ -38,7 +39,9 @@ export function registerOutskirtsSocket(socket: Socket) {
     }
   }
 
-  socket.on('outskirts:join', safe(async ack => {
+  socket.on('outskirts:join', safe(async (ack, map) => {
+    // Страница открыта до смены карты: её координаты уже не те, ходить по ней нельзя.
+    if (map !== MAP.id) return ack?.({ ok: false, reload: true, error: 'Пригород обновился: вышла новая карта. Обновите страницу.' })
     const state = await OutskirtsService.join(socket.data.userId as string, socket.id)
     socket.data.outskirts = state.me
     await socket.join(OUTSKIRTS_ROOM)

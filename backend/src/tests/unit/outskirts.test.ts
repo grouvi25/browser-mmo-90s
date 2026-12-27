@@ -1,8 +1,11 @@
 // Пригород (Дима 08.12): геометрия карты и правила, которые не трогают базу.
 import { describe, expect, it } from 'vitest'
-import { MAP, STROLL_SPEED, exitAt, pathLength, positionAlong, randomSpot, reachable, segmentWalkable, strollAt, strollRoute, walkable } from '../../modules/outskirts/outskirts-map'
+import { MAP, STROLL_SPEED, exitAt, pathLength, positionAlong, randomSpot, segmentWalkable, strollAt, strollRoute, unpackGrid, walkable } from '../../modules/outskirts/outskirts-map'
 import { chooseBot, lookOf, mobNear, pathRefusal, pickWeighted } from '../../modules/outskirts/outskirts.service'
 import { BalanceConfig } from '../../config/balance.config'
+
+/** Середина озера. */
+const LAKE = { x: 4800, y: 7200 }
 
 const seeded = (seed: number) => () => {
   seed = (seed * 16807) % 2147483647
@@ -11,8 +14,11 @@ const seeded = (seed: number) => () => {
 
 describe('карта пригорода', () => {
   it('сетка совпадает с размером карты, вход и выходы проходимы', () => {
-    expect(MAP.grid).toHaveLength(MAP.rows)
-    expect(MAP.grid.every(row => row.length === MAP.cols)).toBe(true)
+    const lengths = MAP.grid.split(',').map(run => parseInt(run, 36))
+    expect(lengths.reduce((a, b) => a + b, 0)).toBe(MAP.cols * MAP.rows)
+    expect(MAP.cols * MAP.cell).toBe(MAP.w)
+    expect(MAP.rows * MAP.cell).toBe(MAP.h)
+    expect([...unpackGrid('2,3,1', 6)]).toEqual([0, 0, 1, 1, 1, 0])
     expect(walkable(MAP.spawn.x, MAP.spawn.y)).toBe(true)
     for (const e of MAP.exits) {
       expect(walkable(e.x + e.w / 2, e.y + e.h / 2)).toBe(true)
@@ -25,13 +31,15 @@ describe('карта пригорода', () => {
     expect(walkable(-1, 10)).toBe(false)
     expect(walkable(MAP.w + 5, 10)).toBe(false)
     expect(walkable(NaN, 10)).toBe(false)
-    // Правый нижний угол — овраг.
-    expect(walkable(MAP.w - 20, MAP.h - 20)).toBe(false)
+    // Озеро, овраг под первым участком и пустота слева от леса.
+    expect(walkable(LAKE.x, LAKE.y)).toBe(false)
+    expect(walkable(MAP.spawn.x + 1200, 9520)).toBe(false)
+    expect(walkable(8000, 2000)).toBe(false)
   })
 
   it('отрезок через непроходимое не проходит', () => {
     expect(segmentWalkable(MAP.spawn, { x: MAP.spawn.x + 20, y: MAP.spawn.y })).toBe(true)
-    expect(segmentWalkable(MAP.spawn, { x: MAP.w - 20, y: MAP.h - 20 })).toBe(false)
+    expect(segmentWalkable(MAP.spawn, LAKE)).toBe(false)
   })
 
   it('позиция по маршруту: начало, середина, конец и дальше конца', () => {
@@ -44,14 +52,30 @@ describe('карта пригорода', () => {
     expect(positionAlong([], 0, 100)).toEqual(MAP.spawn)
   })
 
-  it('за забором у входа стоять можно, а дойти нельзя (Дима 09.12)', () => {
-    // Клетка 48-го ряда у левого края: проходима, но отрезана забором от ворот.
-    // Участок 08.12 лежит в общем поле карты v2 со сдвигом: от ворот.
-    const origin = { x: MAP.exits[0].x, y: MAP.spawn.y - 620 }
-    const behind = { x: origin.x + 2 * MAP.cell + 8, y: origin.y + 50 * MAP.cell + 8 }
-    expect(walkable(behind.x, behind.y)).toBe(true)
-    expect(reachable(behind.x, behind.y)).toBe(false)
-    expect(reachable(MAP.spawn.x, MAP.spawn.y)).toBe(true)
+  it('от ворот можно дойти в каждый район, за воротами тоже карта (Дима 27.12)', () => {
+    // Клетки, куда от ворот не дойти, закрывает сборщик: проходимо — значит, дойти можно.
+    const seen = new Uint8Array(MAP.cols * MAP.rows)
+    const at = (x: number, y: number) => Math.floor(y / MAP.cell) * MAP.cols + Math.floor(x / MAP.cell)
+    const todo = [at(MAP.spawn.x, MAP.spawn.y)]
+    seen[todo[0]] = 1
+    while (todo.length) {
+      const k = todo.pop()!
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const cx = k % MAP.cols + dx, cy = Math.floor(k / MAP.cols) + dy
+        if (cx < 0 || cy < 0 || cx >= MAP.cols || cy >= MAP.rows) continue
+        const next = cy * MAP.cols + cx
+        if (seen[next] || !walkable(cx * MAP.cell + 1, cy * MAP.cell + 1)) continue
+        seen[next] = 1
+        todo.push(next)
+      }
+    }
+    let open = 0
+    for (let k = 0; k < seen.length; k++) if (walkable(k % MAP.cols * MAP.cell + 1, Math.floor(k / MAP.cols) * MAP.cell + 1)) open++
+    expect(seen.reduce((a, b) => a + b, 0)).toBe(open)
+    // Дороги между районами из «Мира» художника: дачи, озеро, лес, склады, мост через овраг.
+    for (const [x, y] of [[3200, 3177], [0, 1870], [0, 3510], [5398, -640], [9600, 1942], [9600, 3268], [12210, -640]]) {
+      expect(seen[at(x + 12800, y + 5440)], `${x},${y}`).toBe(1)
+    }
   })
 
   it('случайные места проходимы, не у входа и не друг на друге', () => {
@@ -61,7 +85,6 @@ describe('карта пригорода', () => {
       const spot = randomSpot(random, taken, 72)
       expect(spot).not.toBeNull()
       expect(walkable(spot!.x, spot!.y)).toBe(true)
-      expect(reachable(spot!.x, spot!.y)).toBe(true)
       expect(Math.hypot(spot!.x - MAP.spawn.x, spot!.y - MAP.spawn.y)).toBeGreaterThanOrEqual(160)
       expect(taken.every(p => Math.hypot(p.x - spot!.x, p.y - spot!.y) >= 72)).toBe(true)
       taken.push(spot!)
@@ -75,7 +98,7 @@ describe('правила пригорода', () => {
   it('маршрут: начало там, где стоишь, только по проходимому, не слишком длинный', () => {
     expect(pathRefusal([from, { x: from.x + 40, y: from.y }], from)).toBeNull()
     expect(pathRefusal([{ x: from.x + 300, y: from.y }, { x: from.x + 340, y: from.y }], from)).toMatch('не там')
-    expect(pathRefusal([from, { x: MAP.w - 20, y: MAP.h - 20 }], from)).toMatch('не пройти')
+    expect(pathRefusal([from, { x: MAP.spawn.x, y: MAP.h - 30 }], from)).toMatch('не пройти')
     expect(pathRefusal([from], from)).toMatch('не годится')
     expect(pathRefusal('кря', from)).toMatch('не годится')
     expect(pathRefusal([from, { x: 'a', y: 1 }], from)).toMatch('не годится')
