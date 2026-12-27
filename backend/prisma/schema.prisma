@@ -3149,7 +3149,7 @@ model DevScoreEvent {
 model ConsentLog {
   id        String   @id @default(uuid())
   userId    String   @map("user_id")
-  /// TERMS — соглашение, POLICY — политика ПДн, PD_CONSENT — согласие на обработку, MARKETING — рассылки.
+  /// TERMS — соглашение, POLICY — политика ПДн, PD_CONSENT — согласие на обработку, MARKETING — рассылки, MARKETING_OFF — отказ от них.
   kind      String
   /// Адрес документа на сайте: soglashenie, politika, soglasie, rassylka.
   document  String

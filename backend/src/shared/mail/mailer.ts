@@ -33,7 +33,7 @@ function transport(): Transporter {
   return transporter
 }
 
-export async function sendMail(message: { to: string; subject: string; text: string; html?: string }): Promise<{ ok: boolean; error?: string }> {
+export async function sendMail(message: { to: string; subject: string; text: string; html?: string; headers?: Record<string, string> }): Promise<{ ok: boolean; error?: string }> {
   if (!mailConfigured()) return { ok: false, error: 'Почта не настроена: нет SMTP_HOST, SMTP_USER или SMTP_PASS' }
   try {
     await transport().sendMail({
