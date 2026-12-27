@@ -43,6 +43,14 @@ const EnvSchema = z.object({
   SMTP_USER:          z.string().optional(),
   SMTP_PASS:          z.string().optional(),
   MAIL_FROM:          z.string().email().optional(),
+  // Запасная почта у другого сервиса: берётся, когда основная отказала (27.12
+  // рассылка съела суточный лимит, и коды входа в админку перестали уходить).
+  // Необязательна. SMTP2_FROM — если ящик отправителя другой.
+  SMTP2_HOST:         z.string().optional(),
+  SMTP2_PORT:         z.coerce.number().int().default(2525),
+  SMTP2_USER:         z.string().optional(),
+  SMTP2_PASS:         z.string().optional(),
+  SMTP2_FROM:         z.string().email().optional(),
 
   // Защита регистрации (auth/registration-guard.ts). По умолчанию предел по
   // IP и проверка почтового домена включены только на проде.

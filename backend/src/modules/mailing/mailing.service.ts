@@ -54,6 +54,7 @@ const sentKey = (campaign: string) => `mailing:${campaign}:sent`
  * Разослать письмо. Кому уже ушло, помним: повторный запуск продолжает с того
  * же места и дважды никому не пишет. limit — сколько писем за запуск (у почты
  * есть суточный предел). Три отказа подряд — останавливаемся.
+ * Запасную почту рассылка не трогает: она для кодов входа и сброса пароля.
  */
 export async function sendCampaign(campaign: string, letter: Letter, options: { limit: number; dry: boolean; pauseMs?: number }): Promise<Report> {
   const redis = getRedis()
@@ -74,7 +75,7 @@ export async function sendCampaign(campaign: string, letter: Letter, options: { 
       to: user.email,
       ...letter({ who: user.character?.nickname ?? user.login, site: site(), unsubscribe: url }),
       headers: { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' },
-    })
+    }, { reserve: false })
     if (result.ok) {
       report.sent += 1
       failed = 0
