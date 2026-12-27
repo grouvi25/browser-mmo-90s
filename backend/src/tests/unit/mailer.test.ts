@@ -4,19 +4,23 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { sent, down, env } = vi.hoisted(() => ({
+const { sent, made, down, env } = vi.hoisted(() => ({
   sent: [] as Array<{ host: string; from: string }>,
+  made: [] as Array<Record<string, unknown>>,
   down: new Set<string>(),
   env: {} as Record<string, unknown>,
 }))
 vi.mock('nodemailer', () => ({
   default: {
-    createTransport: ({ host }: { host: string }) => ({
-      sendMail: async (message: { from: { address: string } }) => {
-        if (down.has(host)) throw new Error(`550 лимит ${host}`)
-        sent.push({ host, from: message.from.address })
-      },
-    }),
+    createTransport: (options: { host: string }) => {
+      made.push(options)
+      return {
+        sendMail: async (message: { from: { address: string } }) => {
+          if (down.has(options.host)) throw new Error(`550 лимит ${options.host}`)
+          sent.push({ host: options.host, from: message.from.address })
+        },
+      }
+    },
   },
 }))
 
@@ -53,6 +57,25 @@ describe('почта игры', () => {
     down.add('main.test')
     expect(await sendMail(letter, { reserve: false })).toEqual({ ok: false, error: '550 лимит main.test' })
     expect(sent).toEqual([])
+  })
+
+  it('с паролем — только через шифрование', async () => {
+    await sendMail(letter)
+    expect(made.find(o => o.host === 'main.test')).toMatchObject({ requireTLS: true, auth: { user: 'resend', pass: 'x' } })
+  })
+
+  it('своя почта на сервере работает без логина, логин без пароля не берём', async () => {
+    vi.resetModules()
+    const fresh = await import('../../shared/mail/mailer')
+    down.add('main.test')
+    Object.assign(env, { SMTP2_USER: undefined, SMTP2_PASS: undefined, SMTP2_FROM: 'noreply@kooperativ.space', SMTP2_HOST: 'own.test' })
+    expect(await fresh.sendMail(letter)).toEqual({ ok: true })
+    expect(sent).toEqual([{ host: 'own.test', from: 'noreply@kooperativ.space' }])
+    const own = made.find(o => o.host === 'own.test')!
+    expect(own).toMatchObject({ ignoreTLS: true })
+    expect(own.auth).toBeUndefined()
+    env.SMTP2_USER = 'half'
+    expect((await fresh.sendMail(letter)).ok).toBe(false)
   })
 
   it('обе отказали или запасной нет — честный отказ, без настроек почты нет', async () => {
