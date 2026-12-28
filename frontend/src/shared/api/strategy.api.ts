@@ -72,6 +72,7 @@ export const territoriesApi = {
     api.post<{ claim: ClaimFiled }>(`/api/territories/${code}/claims`, { roster }, idem()),
   defence: (code: string, claimId: string, roster: string[]) =>
     api.post<{ roster: unknown[] }>(`/api/territories/${code}/claims/${claimId}/defence`, { roster }, idem()),
+  leave: (code: string) => api.post<{ code: string }>(`/api/territories/${code}/leave`, {}),
   joinClaim: (code: string, claimId: string) =>
     api.post<{ claimId: string; side: number }>(`/api/territories/${code}/claims/${claimId}/join`, {}),
   claimView: (code: string, claimId: string) =>

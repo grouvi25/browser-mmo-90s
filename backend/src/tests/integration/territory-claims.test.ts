@@ -190,6 +190,36 @@ describe('заявки на территорию', () => {
     expect((await ClansService.setRelation(attacker.boss.id, holder.clan.id, 'ALLIANCE')).confirmed).toBe(false)
   })
 
+  it('свой район можно оставить: он ничей, долг района списан, долг бригады остался (№296)', async () => {
+    const { boss, clan, roster } = await warClan('leave')
+    await testPrisma.territory.update({
+      where: { code: 'industrial' },
+      data: { ownerClanId: clan.id, status: 'CONTROLLED', controlledAt: new Date(), upkeepDebt: 4_500 },
+    })
+    await testPrisma.clan.update({ where: { id: clan.id }, data: { maintenanceDebt: 4_500 } })
+    await expect(ClaimsService.leave(roster[1], 'industrial')).rejects.toMatchObject({ statusCode: 403 }) // рядовой
+    expect((await market(boss.id)).blockedReason).toBe('LIMIT_REACHED')
+
+    await ClaimsService.leave(boss.id, 'industrial')
+
+    expect(await testPrisma.territory.findUniqueOrThrow({ where: { code: 'industrial' } }))
+      .toMatchObject({ ownerClanId: null, status: 'NEUTRAL', upkeepDebt: 0, controlledAt: null })
+    expect((await testPrisma.clan.findUniqueOrThrow({ where: { id: clan.id } })).maintenanceDebt).toBe(4_500)
+    expect(await market(boss.id)).toEqual({ canClaim: true, blockedReason: null })
+  })
+
+  it('чужой район и район под заявкой оставить нельзя', async () => {
+    const attacker = await warClan('leave-a')
+    const holder = await warClan('leave-b')
+    await testPrisma.territory.update({
+      where: { code: 'market' },
+      data: { ownerClanId: holder.clan.id, status: 'CONTROLLED', controlledAt: new Date() },
+    })
+    await expect(ClaimsService.leave(attacker.boss.id, 'market')).rejects.toMatchObject({ statusCode: 403 })
+    await ClaimsService.file(attacker.boss.id, 'market', attacker.roster)
+    await expect(ClaimsService.leave(holder.boss.id, 'market')).rejects.toMatchObject({ statusCode: 409 })
+  })
+
   it('непринятое предложение союза район не защищает', async () => {
     const attacker = await warClan('offer-a')
     const holder = await warClan('offer-b')

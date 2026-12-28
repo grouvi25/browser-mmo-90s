@@ -10,7 +10,7 @@ import { askConfirm } from '../../widgets/ask-text/ask-text'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { Flag, Swords, ShieldCheck, Clock, Users } from 'lucide-react'
+import { Flag, LogOut, Swords, ShieldCheck, Clock, Users } from 'lucide-react'
 import {
   territoriesApi, type TerritoryRow, type ClaimBlockedReason,
 } from '../../shared/api/strategy.api'
@@ -78,12 +78,18 @@ export function TerritoryMapSection() {
     onError: fail,
   })
 
+  const leave = useMutation({
+    mutationFn: territoriesApi.leave,
+    onSuccess: () => finish('Район оставлен. Содержание за него больше не списывается.'),
+    onError: fail,
+  })
+
   if (query.isLoading) return <Skeleton rows={6} />
   if (query.isError) return <Fault retry={() => query.refetch()} />
 
   const items = query.data?.items ?? []
   const upkeep = query.data?.upkeepPerDay ?? 0
-  const busy = claim.isPending
+  const busy = claim.isPending || leave.isPending
   if (items.length === 0) {
     return <Empty title="Районов нет" hint="Карта районов ещё не заполнена сидом." />
   }
@@ -100,6 +106,7 @@ export function TerritoryMapSection() {
       <div className="s4-map">
         {items.map(territory => {
           const mine = territory.owner !== null
+          const own = !!territory.owner && territory.owner.clanId === clan.clan?.id
           const open = openCode === territory.code
           const blocked = territory.myClan.blockedReason
           return (
@@ -147,7 +154,7 @@ export function TerritoryMapSection() {
               )}
 
               <div className="s4-district__actions">
-                <button
+                {!own && <button
                   type="button"
                   disabled={!territory.myClan.canClaim || busy || !me.data}
                   onClick={async () => {
@@ -157,12 +164,25 @@ export function TerritoryMapSection() {
                   }}
                 >
                   <Flag size={13} /> Подать заявку
-                </button>
+                </button>}
                 {/* Оборона своего района — запись на карточке заявки, как на налёт. */}
-                {mine && territory.owner!.clanId === clan.clan?.id && territory.activeClaim && (
+                {own && territory.activeClaim && (
                   <Link className="btn" to={`/territories/${territory.code}/claims/${territory.activeClaim.id}`}>
                     <Swords size={13} /> В оборону
                   </Link>
+                )}
+                {own && clan.can('WAR') && !territory.activeClaim && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      if (await askConfirm(`Оставить «${territory.name}»? Район станет ничьим, бонус пропадёт, платить за него больше не нужно. Взнос за заявку не вернётся, накопленный долг бригады останется.`)) {
+                        leave.mutate(territory.code)
+                      }
+                    }}
+                  >
+                    <LogOut size={13} /> Оставить район
+                  </button>
                 )}
                 <button type="button" className="s4-ghost" onClick={() => setOpenCode(open ? '' : territory.code)}>
                   {open ? 'Свернуть' : 'Подробнее'}
@@ -172,7 +192,7 @@ export function TerritoryMapSection() {
 
               {/* Почему нельзя — словами и всегда, а не тултипом на
                   выключенной кнопке: игрок должен понимать без наведения. */}
-              {blocked && (
+              {blocked && !own && (
                 <p className="s4-district__blocked">Нельзя: {BLOCKED[blocked]}</p>
               )}
 

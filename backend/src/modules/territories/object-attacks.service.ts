@@ -346,13 +346,16 @@ export const ObjectAttacksService = {
     if (codes.size === 0) return { items: [], blockedReason: 'NOT_AT_WAR' as const }
 
     const objects = await prisma.productionObject.findMany({
-      where: { locationId: { in: [...codes] }, isActive: true },
+      // Государственные цеха не цели: раньше весь список состоял из них с причиной
+      // «владелец не в бригаде», и налёты выглядели сломанными (№296).
+      where: { locationId: { in: [...codes] }, isActive: true, ownerType: { not: 'SYSTEM' } },
       select: {
         id: true, name: true, type: true, locationId: true, balance: true,
         ownerType: true, ownerClanId: true, ownerCharacterId: true, status: true,
       },
       orderBy: { name: 'asc' },
     })
+    if (objects.length === 0) return { items: [], blockedReason: 'NO_TARGETS' as const }
 
     const since = new Date(Date.now() - O.cooldownHours * HOUR_MS)
     const recent = await prisma.objectAttack.findMany({

@@ -230,6 +230,15 @@ describe('бои за объекты', () => {
       .rejects.toMatchObject({ code: 'WAR_025' })
   })
 
+  it('государственные цеха целями не показываются (№296)', async () => {
+    const attacker = await clanWith('sys-a')
+    const holder = await clanWith('sys-b')
+    await declareWar(attacker.clan.id, holder.clan.id)
+    const mine = await objectOf(null, { balance: 50_000, clanId: holder.clan.id })
+    await testPrisma.productionObject.update({ where: { id: mine.id }, data: { ownerType: 'SYSTEM', ownerClanId: null } })
+    expect(await ObjectAttacksService.attackable(attacker.boss.id)).toEqual({ items: [], blockedReason: 'NO_TARGETS' })
+  })
+
   it('список и сама атака согласны между собой', async () => {
     const attacker = await clanWith('sync-a')
     const holder = await clanWith('sync-b')

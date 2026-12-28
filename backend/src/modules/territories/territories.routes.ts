@@ -36,6 +36,14 @@ export async function territoriesRoutes(fastify: FastifyInstance) {
     return reply.send(await TerritoriesService.get(req.params.code, me.id))
   })
 
+  fastify.post<{ Params: { code: string } }>('/:code/leave', { preHandler: authenticate }, async (req, reply) => {
+    if (!Code.safeParse(req.params.code).success) {
+      return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
+    }
+    const me = await character(req.authUser.userId)
+    return reply.send(await ClaimsService.leave(me.id, req.params.code))
+  })
+
   // ── Заявки ────────────────────────────────────────────────
   const Roster = z.object({ roster: z.array(Id).min(1).max(10) })
 

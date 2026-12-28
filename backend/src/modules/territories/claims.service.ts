@@ -291,6 +291,31 @@ export const ClaimsService = {
     })
   },
 
+  /**
+   * Оставить свой район (№296): бригада взяла его, а пользы нет, и содержание
+   * платилось, пока долг сам не отберёт район. Район становится ничьим, его долг
+   * списывается, как и при потере за долги; общий долг бригады остаётся.
+   */
+  async leave(characterId: string, code: string) {
+    return withTransaction(async tx => {
+      const member = await memberWithPermission(tx, characterId, 'WAR')
+      const territory = await tx.territory.findUnique({ where: { code } })
+      if (!territory) throw new AppError(ErrorCode.TERRITORY_NOT_FOUND, 'Район не найден', 404)
+      if (territory.ownerClanId !== member.clanId) {
+        throw new AppError(ErrorCode.WAR_NOT_DEFENDER, 'Район не принадлежит вашей бригаде', 403)
+      }
+      // Под заявкой не уходят: нападающий заплатил взнос за бой с хозяином.
+      if (await tx.territoryClaim.count({ where: { territoryId: territory.id, status: { in: [...OPEN_STATUSES] } } })) {
+        throw new AppError(ErrorCode.WAR_CLAIM_EXISTS, 'На район подана заявка, оставить его можно после боя', 409)
+      }
+      await tx.territory.update({
+        where: { id: territory.id },
+        data: { ownerClanId: null, status: 'NEUTRAL', controlledAt: null, protectedUntil: null, upkeepTier: 1, upkeepDebt: 0 },
+      })
+      return { code }
+    })
+  },
+
   /** Карточка заявки: обе стороны видят состав друг друга с момента подачи. */
   async get(claimId: string, viewerId?: string) {
     const claim = await prisma.territoryClaim.findUnique({
