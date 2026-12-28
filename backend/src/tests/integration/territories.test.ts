@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { TerritoriesService } from '../../modules/territories/territories.service'
+import { ClansService } from '../../modules/clans/clans.service'
 import { runClanMaintenance, clanUpkeepPreview, syncTiers } from '../../workers/clan-maintenance.worker'
 import { TERRITORIES } from '../../../prisma/economy-data'
 import { cleanDatabase, testPrisma, uid, paidClan } from './helpers'
@@ -53,6 +54,7 @@ describe('территории', () => {
     expect(map.items.find(t => t.code === 'industrial')?.objectCount).toBe(1)
     expect(map.items.every(t => t.status === 'NEUTRAL')).toBe(true)
     expect(map.items.every(t => t.bonus.text.length > 0)).toBe(true)
+    expect(map.upkeepPerDay).toBe(2_000)
   })
 
   it('чужой долг в карточке не виден, свой виден', async () => {
@@ -161,6 +163,36 @@ describe('территории', () => {
     const territory = await testPrisma.territory.findUniqueOrThrow({ where: { code: 'center' } })
     expect(territory.status).toBe('CONTROLLED')
     expect(territory.upkeepDebt).toBeGreaterThan(0)
+  })
+
+  it('взнос гасит и долг района, а не только общий (№298)', async () => {
+    const { boss, clan } = await clanWithBoss()
+    await giveTerritory('industrial', clan.id, new Date())
+    await testPrisma.territory.update({ where: { code: 'industrial' }, data: { upkeepDebt: 12_000 } })
+    await testPrisma.clan.update({ where: { id: clan.id }, data: { treasury: 0, maintenanceDebt: 13_000, isFrozen: true } })
+    const debt = async () => (await testPrisma.territory.findUniqueOrThrow({ where: { code: 'industrial' } })).upkeepDebt
+
+    expect(await TerritoriesService.bonusesForClan(clan.id)).toEqual({}) // бонус погас за долг
+
+    // Часть долга: район должен ровно на взнос меньше, а не ноль.
+    await ClansService.depositTreasury(boss.id, 7_000)
+    expect(await debt()).toBe(5_000)
+    expect((await TerritoriesService.bonusesForClan(clan.id)).CYCLE_SPEED).toBe(0.15)
+
+    // Остаток с запасом: долга нет нигде, лишнее в общаке.
+    const paid = await ClansService.depositTreasury(boss.id, 8_000)
+    expect(paid).toMatchObject({ debt: 0, treasury: 2_000 })
+    expect(await debt()).toBe(0)
+  })
+
+  it('взнос не трогает долг чужого района', async () => {
+    const mine = await clanWithBoss('mine')
+    const other = await clanWithBoss('other')
+    await giveTerritory('industrial', other.clan.id, new Date())
+    await testPrisma.territory.update({ where: { code: 'industrial' }, data: { upkeepDebt: 3_000 } })
+    await testPrisma.clan.update({ where: { id: mine.clan.id }, data: { maintenanceDebt: 5_000 } })
+    await ClansService.depositTreasury(mine.boss.id, 5_000)
+    expect((await testPrisma.territory.findUniqueOrThrow({ where: { code: 'industrial' } })).upkeepDebt).toBe(3_000)
   })
 
   it('долг сверх порога отпускает район и списывается вместе с ним', async () => {

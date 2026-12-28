@@ -66,7 +66,7 @@ export interface ClaimView {
 }
 
 export const territoriesApi = {
-  list: () => api.get<{ items: TerritoryRow[] }>('/api/territories'),
+  list: () => api.get<{ items: TerritoryRow[]; upkeepPerDay?: number }>('/api/territories'),
   card: (code: string) => api.get<TerritoryCard>(`/api/territories/${code}`),
   claim: (code: string, roster: string[]) =>
     api.post<{ claim: ClaimFiled }>(`/api/territories/${code}/claims`, { roster }, idem()),

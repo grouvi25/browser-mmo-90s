@@ -28,8 +28,8 @@ export function bonusText(code: string, value: number): string {
   switch (code) {
     case 'BATTLE_EXP': return `+${pct}% к боевому опыту участников`
     case 'MARKET_SHARE': return `${pct}% рыночной комиссии района в общак`
-    case 'CYCLE_SPEED': return `−${pct}% ко времени производственного цикла`
-    case 'STORAGE_CAP': return `+${pct}% к вместимости складов объектов`
+    case 'CYCLE_SPEED': return `−${pct}% ко времени цикла в цехах, переданных бригаде`
+    case 'STORAGE_CAP': return `+${pct}% к складу цехов, переданных бригаде`
     case 'REPAIR_COST': return `−${pct}% к стоимости ремонта`
     case 'UPKEEP_COST': return `−${pct}% к содержанию клана и территорий`
     default: return ''
