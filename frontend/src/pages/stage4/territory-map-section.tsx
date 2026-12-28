@@ -82,6 +82,7 @@ export function TerritoryMapSection() {
   if (query.isError) return <Fault retry={() => query.refetch()} />
 
   const items = query.data?.items ?? []
+  const upkeep = query.data?.upkeepPerDay ?? 0
   const busy = claim.isPending
   if (items.length === 0) {
     return <Empty title="Районов нет" hint="Карта районов ещё не заполнена сидом." />
@@ -92,8 +93,8 @@ export function TerritoryMapSection() {
       <Note text={msg} kind={bad ? 'bad' : 'ok'} />
 
       <p className="s4-lead">
-        Шесть районов города. Район даёт бонус всей бригаде, стоит содержания
-        каждые сутки и берётся боем — до пяти на пять на обычном поле.
+        Шесть районов города. Район даёт бригаде бонус и берётся боем, до пяти на пять на обычном поле.
+        {upkeep > 0 && <> Содержание района {fmt(upkeep)} ₽ в сутки, его платит общак. Не хватает денег, копится долг: сначала отключается бонус, потом район уходит.</>}
       </p>
 
       <div className="s4-map">
@@ -150,7 +151,7 @@ export function TerritoryMapSection() {
                   type="button"
                   disabled={!territory.myClan.canClaim || busy || !me.data}
                   onClick={async () => {
-                    if (await askConfirm(`Подать заявку на «${territory.name}»? Взнос 10 000 ₽ из общака не возвращается. Вы встанете в нападение, остальные запишутся сами.`)) {
+                    if (await askConfirm(`Подать заявку на «${territory.name}»? Взнос 10 000 ₽ из общака не возвращается.${upkeep > 0 ? ` Если район станет вашим, общак будет платить за него ${fmt(upkeep)} ₽ в сутки.` : ''} Вы встанете в нападение, остальные запишутся сами.`)) {
                       claim.mutate({ code: territory.code, roster: [me.data!.id] })
                     }
                   }}

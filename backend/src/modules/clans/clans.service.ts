@@ -294,6 +294,18 @@ export const ClansService = {
       const newBalance = await EconomyService.debit(tx, { characterId, amount, reasonCode: 'CLAN_TREASURY_DEPOSIT', refType: 'clan', refId: member.clanId })
       const debtPaid = Math.min(member.clan.maintenanceDebt, amount)
       const updated = await tx.clan.update({ where: { id: member.clanId }, data: { treasury: { increment: amount - debtPaid }, maintenanceDebt: { decrement: debtPaid }, ...(member.clan.maintenanceDebt - debtPaid < 1500 ? { isFrozen: false } : {}) } })
+      // Долг района — часть общего долга бригады и гасится тем же взносом. Раньше взнос снимал
+      // только общий, а районный рос, пока не гас бонус и не уходил сам район (№298).
+      if (debtPaid > 0) {
+        await tx.territory.updateMany({
+          where: { ownerClanId: member.clanId, ...(updated.maintenanceDebt > 0 ? { upkeepDebt: { lte: debtPaid } } : {}) },
+          data: { upkeepDebt: 0 },
+        })
+        await tx.territory.updateMany({
+          where: { ownerClanId: member.clanId, upkeepDebt: { gt: debtPaid } },
+          data: { upkeepDebt: { decrement: debtPaid } },
+        })
+      }
       await tx.clanTreasuryLog.create({ data: { clanId: member.clanId, characterId, amount, balanceAfter: updated.treasury, reason: 'DEPOSIT' } })
       // Травмы v8, раздел 9: взнос поднимает личный авторитет и гасит долг перед общаком.
       await tx.clanMember.update({

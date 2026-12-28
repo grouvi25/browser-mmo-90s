@@ -131,6 +131,8 @@ export const TerritoriesService = {
         })(),
       })),
       limit: TERRITORY_LIMIT,
+      // Во что обойдётся район: видно до заявки, а не после первого списания (№298).
+      upkeepPerDay: territoryUpkeepPerDay(1),
     }
   },
 
