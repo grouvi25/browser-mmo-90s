@@ -396,6 +396,9 @@ export const ClansService = {
       const reverse = await tx.clanRelation.findUnique({ where: { fromClanId_toClanId: { fromClanId: targetClanId, toClanId: member.clanId } } })
       const confirmed = type === 'HOSTILITY' || reverse?.type === 'ALLIANCE'
       const relation = await tx.clanRelation.upsert({ where: { fromClanId_toClanId: { fromClanId: member.clanId, toClanId: targetClanId } }, update: { type, confirmed }, create: { fromClanId: member.clanId, toClanId: targetClanId, type, confirmed } })
+      // Вражда рвёт союз с обеих сторон: встречная запись «союз» иначе жила дальше,
+      // запрещала брать район врага и мирила бригады без согласия второй (№296).
+      if (type === 'HOSTILITY' && reverse?.type === 'ALLIANCE') await tx.clanRelation.delete({ where: { id: reverse.id } })
       if (confirmed && type === 'ALLIANCE' && reverse) await tx.clanRelation.update({ where: { id: reverse.id }, data: { confirmed: true } })
       return relation
     })

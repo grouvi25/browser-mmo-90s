@@ -24,4 +24,13 @@ export function clanMemberCapacity(level: number): number { return 10 + Math.max
 export function clanStorageCapacity(level: number): number { return 30 + Math.max(0, level) * 15 }
 export function storageWithdrawDailyLimit(roleCode: string): number { return roleCode === 'brigadier' ? 10 : roleCode === 'fighter' ? 3 : roleCode === 'boss' ? Number.MAX_SAFE_INTEGER : 0 }
 export function treasurySpendDailyLimit(roleCode: string): number { return roleCode === 'brigadier' ? 20000 : roleCode === 'boss' ? Number.MAX_SAFE_INTEGER : 0 }
+/**
+ * Отношение двух бригад по их встречным записям. Вражда одностороння и сильнее союза,
+ * союз считается только подтверждённым. Одно правило на рынок и на войну за районы:
+ * раньше район считал союзом и старую запись, и непринятое предложение (№296).
+ */
+export function relationFromRows(rows: readonly { type: string; confirmed: boolean }[]): 'ALLY' | 'NEUTRAL' | 'ENEMY' {
+  if (rows.some(row => row.type === 'HOSTILITY')) return 'ENEMY'
+  return rows.some(row => row.type === 'ALLIANCE' && row.confirmed) ? 'ALLY' : 'NEUTRAL'
+}
 export function relationPriceMultiplier(relation: 'SELF'|'ALLY'|'NEUTRAL'|'ENEMY'): number { return relation === 'SELF' ? 0.90 : relation === 'ALLY' ? 0.95 : relation === 'ENEMY' ? 1.25 : 1 }
