@@ -1,10 +1,11 @@
 """
 Пригород: собирает карту игры из «Атласа мира» художника (Дима 27.12).
 
-    python -I tools/art/outskirts-build.py <папка атласа>
+    python -I tools/art/outskirts-build.py <папка атласа> [папка новых фонов]
 
 В папке: Мир.json (45 участков, 195 моделей, 4510 предметов), Карты/<район>/
-(фоны участков, Тени.png, Препятствия.png, Общий вид.png), Декор/, Огонь/.
+(фоны участков, Тени.png, Препятствия.png), Декор/, Огонь/. Перерисованные фоны
+(Дима 28.12) лежат во второй папке с теми же именами: Карты/<район>/Фрагменты/.
 Имена из архива с Мака приводим к обычной «й» (NFC) до запуска.
 
 Пишет:
@@ -34,6 +35,7 @@ from PIL import Image, ImageDraw
 
 Image.MAX_IMAGE_PIXELS = None
 KIT = sys.argv[1]
+GROUNDS = sys.argv[2] if len(sys.argv) > 2 else KIT
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 FRONT = os.path.join(ROOT, 'frontend', 'src', 'pages', 'outskirts')
 BACK = os.path.join(ROOT, 'backend', 'src', 'modules', 'outskirts')
@@ -44,6 +46,7 @@ CELL = 16
 MASK = 8                   # общая маска: столько px мира в точке
 TILE_W, TILE_H = 1600, 800
 OVERVIEW = 20              # мир целиком: столько px мира в точке
+FAR = 4                    # в этом масштабе мир собирается перед уменьшением
 
 # Ворота первого участка: проём между столбами и место за ними (в координатах атласа).
 GATE = {'key': 'west', 'x': 3320, 'y': 3148, 'w': 40, 'h': 144, 'to': '/'}
@@ -56,8 +59,8 @@ GW, GH = W // CELL, H // CELL
 objects = sorted(world['объекты'], key=lambda o: (o['глубина'], o['очередь']))
 
 
-def path(name):
-    return os.path.join(KIT, *name.split('/'))
+def path(name, root=KIT):
+    return os.path.join(root, *name.split('/'))
 
 
 def shift(p):
@@ -200,13 +203,14 @@ def paste_object(canvas, o, ox, oy):
 
 
 tiles = []
-overview = Image.new('RGBA', (W // OVERVIEW, H // OVERVIEW), (0, 0, 0, 0))
+far = Image.new('RGB', (W // FAR, H // FAR))
+field = Image.new('L', (W // OVERVIEW, H // OVERVIEW), 0)  # где поле, а где пустота
 for d in world['районы']:
     ox, oy = d['начало']
     ground = Image.new('RGBA', tuple(d['размер']))
     for s in world['участки']:
         if s['район'] == d['название']:
-            ground.paste(Image.open(path(s['файл'])).convert('RGBA'), (s['мир'][0] - ox, s['мир'][1] - oy))
+            ground.paste(Image.open(path(s['файл'], GROUNDS)).convert('RGBA'), (s['мир'][0] - ox, s['мир'][1] - oy))
     # Лежащее на земле (причал, мосты) — под тенями и под персонажами, вместе с фоном.
     for o in objects:
         if o['слой'] == 'Земля' and o['район'] == d['название']:
@@ -218,11 +222,20 @@ for d in world['районы']:
         for tx in range(0, ground.width, TILE_W):
             col, row = (x + tx) // TILE_W, (y + ty) // TILE_H
             name = f'ground-{col:02d}-{row:02d}.webp'
-            save(ground.crop((tx, ty, tx + TILE_W, ty + TILE_H)), name, 76)
+            save(ground.crop((tx, ty, tx + TILE_W, ty + TILE_H)), name, 60)
             tiles.append({'file': name, 'x': x + tx, 'y': y + ty})
-    small = Image.open(path(d['обзор'])).convert('RGBA').resize((d['размер'][0] // OVERVIEW, d['размер'][1] // OVERVIEW), Image.LANCZOS)
-    overview.paste(small, (x // OVERVIEW, y // OVERVIEW))
-save(overview, 'world.webp', 78)
+    far.paste(ground.reduce(FAR), (x // FAR, y // FAR))
+    field.paste(255, (x // OVERVIEW, y // OVERVIEW, (x + ground.width) // OVERVIEW, (y + ground.height) // OVERVIEW))
+for o in objects:
+    if o['слой'] != 'Земля':
+        x, y = shift(o['мир'])
+        im = Image.open(path(o['файл'])).convert('RGBA').crop(o['обрезка']).resize([max(1, round(v / FAR)) for v in o['размер']], Image.LANCZOS)
+        if o['отразить']:
+            im = im.transpose(Image.FLIP_LEFT_RIGHT)
+        far.paste(im, (x // FAR, y // FAR), im)
+overview = far.reduce(OVERVIEW // FAR)
+overview.putalpha(field)
+save(overview, 'world.webp', 60)
 flame = world['огонь']
 save(Image.open(path(flame['файл'])).convert('RGBA'), 'flame.webp', 85)
 
