@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client'
-import { relationPriceMultiplier } from './clans.formulas'
+import { relationFromRows, relationPriceMultiplier } from './clans.formulas'
 
 export type MarketClanRelation = 'SELF' | 'ALLY' | 'NEUTRAL' | 'ENEMY'
 
@@ -11,14 +11,12 @@ export async function marketClanRelation(tx: Prisma.TransactionClient, buyerId: 
   if (!buyer?.clanId || !seller?.clanId) return 'NEUTRAL'
   if (buyer.clanId === seller.clanId) return 'SELF'
   const rows = await tx.clanRelation.findMany({
-    where: { confirmed: true, OR: [
+    where: { OR: [
       { fromClanId: buyer.clanId, toClanId: seller.clanId },
       { fromClanId: seller.clanId, toClanId: buyer.clanId },
     ] },
   })
-  if (rows.some(row => row.type === 'HOSTILITY')) return 'ENEMY'
-  if (rows.some(row => row.type === 'ALLIANCE')) return 'ALLY'
-  return 'NEUTRAL'
+  return relationFromRows(rows)
 }
 
 export function marketPriceForRelation(price: number, relation: MarketClanRelation): number {

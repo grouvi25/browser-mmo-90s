@@ -38,6 +38,7 @@ export function ClanRelationsSection() {
 
   const others = (list.data?.items ?? []).filter(other => other.id !== clan.id)
   const relationOf = (other: Clan) => clan.relationsFrom?.find(rel => rel.toClanId === other.id)
+  const relationFrom = (other: Clan) => clan.relationsTo?.find(rel => rel.fromClanId === other.id)
 
   return (
     <>
@@ -64,14 +65,18 @@ export function ClanRelationsSection() {
             <tbody>
               {others.map(other => {
                 const relation = relationOf(other)
-                const label = !relation ? 'нейтралитет'
-                  : relation.type === 'HOSTILITY' ? 'вражда'
-                  : relation.confirmed ? 'союз' : 'союз предложен'
+                // Вражда одностороння: объявили вам — это тоже вражда, а не нейтралитет.
+                const theirs = relationFrom(other)
+                const war = relation?.type === 'HOSTILITY' || theirs?.type === 'HOSTILITY'
+                const label = relation?.type === 'HOSTILITY' ? 'вражда'
+                  : war ? (relation ? 'вражда, вы предложили союз' : 'вражда, объявили вам')
+                  : relation ? (relation.confirmed ? 'союз' : 'союз предложен')
+                  : theirs ? 'вам предлагают союз' : 'нейтралитет'
                 return (
                   <tr key={other.id}>
                     <td><b>{other.name}</b></td>
                     <td>{other.level}</td>
-                    <td className={relation?.type === 'HOSTILITY' ? 'bad' : relation?.confirmed ? 'ok' : 'muted'}>{label}</td>
+                    <td className={war ? 'bad' : relation?.confirmed ? 'ok' : 'muted'}>{label}</td>
                     <td className="relation-actions">
                       <button
                         onClick={() => setRelation.mutate({ id: other.id, type: 'ALLIANCE' })}

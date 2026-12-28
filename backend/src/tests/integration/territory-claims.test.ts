@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ClaimsService } from '../../modules/territories/claims.service'
+import { TerritoriesService } from '../../modules/territories/territories.service'
+import { ClansService } from '../../modules/clans/clans.service'
 import { AuthorityService, AUTHORITY_COSTS, AUTHORITY_GAINS } from '../../modules/territories/authority.service'
 import { runTerritoryClaims } from '../../workers/territory-claims.worker'
 import { TERRITORIES } from '../../../prisma/economy-data'
@@ -153,11 +155,51 @@ describe('заявки на территорию', () => {
       where: { code: 'center' },
       data: { ownerClanId: holder.clan.id, status: 'CONTROLLED', controlledAt: new Date() },
     })
-    await testPrisma.clanRelation.create({
-      data: { fromClanId: attacker.clan.id, toClanId: holder.clan.id, type: 'ALLIANCE' },
-    })
+    await ClansService.setRelation(holder.boss.id, attacker.clan.id, 'ALLIANCE')
+    await ClansService.setRelation(attacker.boss.id, holder.clan.id, 'ALLIANCE')
     await expect(ClaimsService.file(attacker.boss.id, 'center', attacker.roster))
       .rejects.toMatchObject({ code: 'WAR_009' })
+  })
+
+  /** Район у holder, оба главаря прежде подружились; отношение можно менять снова. */
+  async function formerAllies() {
+    const attacker = await warClan('war-a')
+    const holder = await warClan('war-b')
+    await testPrisma.territory.update({
+      where: { code: 'market' },
+      data: { ownerClanId: holder.clan.id, status: 'CONTROLLED', controlledAt: new Date() },
+    })
+    await ClansService.setRelation(holder.boss.id, attacker.clan.id, 'ALLIANCE')
+    await ClansService.setRelation(attacker.boss.id, holder.clan.id, 'ALLIANCE')
+    await testPrisma.clanRelation.updateMany({ data: { updatedAt: new Date(Date.now() - 48 * HOUR_MS) } })
+    return { attacker, holder }
+  }
+  const market = async (characterId: string) =>
+    (await TerritoriesService.list(characterId)).items.find(t => t.code === 'market')!.myClan
+
+  it('объявил вражду бывшему союзнику — его район можно брать (№296)', async () => {
+    const { attacker, holder } = await formerAllies()
+    expect(await market(attacker.boss.id)).toEqual({ canClaim: false, blockedReason: 'ALLY_OWNED' })
+
+    await ClansService.setRelation(attacker.boss.id, holder.clan.id, 'HOSTILITY')
+
+    expect(await market(attacker.boss.id)).toEqual({ canClaim: true, blockedReason: null })
+    await expect(ClaimsService.file(attacker.boss.id, 'market', attacker.roster)).resolves.toBeTruthy()
+    // Мир снова только с согласия второй стороны, а не по старой записи о союзе.
+    await testPrisma.clanRelation.updateMany({ data: { updatedAt: new Date(Date.now() - 48 * HOUR_MS) } })
+    expect((await ClansService.setRelation(attacker.boss.id, holder.clan.id, 'ALLIANCE')).confirmed).toBe(false)
+  })
+
+  it('непринятое предложение союза район не защищает', async () => {
+    const attacker = await warClan('offer-a')
+    const holder = await warClan('offer-b')
+    await testPrisma.territory.update({
+      where: { code: 'market' },
+      data: { ownerClanId: holder.clan.id, status: 'CONTROLLED', controlledAt: new Date() },
+    })
+    await ClansService.setRelation(holder.boss.id, attacker.clan.id, 'ALLIANCE')
+    expect(await market(attacker.boss.id)).toEqual({ canClaim: true, blockedReason: null })
+    await expect(ClaimsService.file(attacker.boss.id, 'market', attacker.roster)).resolves.toBeTruthy()
   })
 
   it('лимит территорий не даёт взять вторую', async () => {

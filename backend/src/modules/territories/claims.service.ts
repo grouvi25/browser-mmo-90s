@@ -17,7 +17,7 @@ import { ErrorCode } from '../../shared/errors/error-codes'
 import { BalanceConfig } from '../../config/balance.config'
 import { AuthorityService, AUTHORITY_COSTS } from './authority.service'
 import { TERRITORY_LIMIT, isProtected } from './territories.formulas'
-import type { ClanPermission } from '../clans/clans.formulas'
+import { relationFromRows, type ClanPermission } from '../clans/clans.formulas'
 
 const T = BalanceConfig.strategy.territory
 const HOUR_MS = 3_600_000
@@ -78,16 +78,15 @@ export const ClaimsService = {
 
       // Союзника не атакуют: иначе дипломатия Этапа 3 не значит ничего.
       if (territory.ownerClanId) {
-        const ally = await tx.clanRelation.findFirst({
+        const relations = await tx.clanRelation.findMany({
           where: {
-            type: 'ALLIANCE',
             OR: [
               { fromClanId: clan.id, toClanId: territory.ownerClanId },
               { fromClanId: territory.ownerClanId, toClanId: clan.id },
             ],
           },
         })
-        if (ally) throw new AppError(ErrorCode.WAR_ALLY_OWNED, 'Район принадлежит союзному клану', 409)
+        if (relationFromRows(relations) === 'ALLY') throw new AppError(ErrorCode.WAR_ALLY_OWNED, 'Район принадлежит союзному клану', 409)
       }
 
       // Открытая заявка на район уже есть.
@@ -470,7 +469,7 @@ export async function claimEligibility(characterId: string): Promise<{
   }
 
   const clan = member.clan
-  const [owned, lastClaim, allies, pending] = await Promise.all([
+  const [owned, lastClaim, relations, pending] = await Promise.all([
     prisma.territory.count({ where: { ownerClanId: clan.id } }),
     prisma.territoryClaim.findFirst({
       where: { attackerClanId: clan.id },
@@ -478,17 +477,15 @@ export async function claimEligibility(characterId: string): Promise<{
       select: { createdAt: true },
     }),
     prisma.clanRelation.findMany({
-      where: {
-        type: 'ALLIANCE',
-        OR: [{ fromClanId: clan.id }, { toClanId: clan.id }],
-      },
+      where: { OR: [{ fromClanId: clan.id }, { toClanId: clan.id }] },
     }),
     prisma.territoryClaim.findMany({
       where: { status: { in: ['PENDING', 'BATTLE'] } },
       include: { territory: { select: { code: true } } },
     }),
   ])
-  const allyIds = new Set(allies.map(r => (r.fromClanId === clan.id ? r.toClanId : r.fromClanId)))
+  const isAlly = (otherId: string) =>
+    relationFromRows(relations.filter(r => r.fromClanId === otherId || r.toClanId === otherId)) === 'ALLY'
   const contested = new Set(pending.map(c => c.territory.code))
   const cooldownLeft = lastClaim
     ? T.claimClanCooldownHours - (Date.now() - lastClaim.createdAt.getTime()) / HOUR_MS
@@ -500,7 +497,7 @@ export async function claimEligibility(characterId: string): Promise<{
       if (territory.ownerClanId === clan.id) return 'OWN_TERRITORY'
       if (isProtected(territory.protectedUntil)) return 'PROTECTED'
       if (contested.has(territory.code)) return 'CONTESTED'
-      if (territory.ownerClanId && allyIds.has(territory.ownerClanId)) return 'ALLY_OWNED'
+      if (territory.ownerClanId && isAlly(territory.ownerClanId)) return 'ALLY_OWNED'
       if (owned >= TERRITORY_LIMIT || pending.some(c => c.attackerClanId === clan.id)) return 'LIMIT_REACHED'
       if (cooldownLeft > 0) return 'CLAN_COOLDOWN'
       if (clan.authority < AUTHORITY_COSTS.claim) return 'NOT_ENOUGH_AUTHORITY'
