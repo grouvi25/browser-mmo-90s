@@ -7,7 +7,7 @@
 // оболочке не нужен свой логин. В обычном браузере моста нет, и ничего не происходит.
 import { request } from '../api/client'
 
-type Bridge = { getPushToken?: () => string | null | undefined; platform?: () => string }
+type Bridge = { getPushToken?: () => string | null | undefined; platform?: () => string; canPickFiles?: () => boolean }
 declare global { interface Window { KooperativApp?: Bridge } }
 
 const SENT_KEY = 'koop_push_sent'
@@ -17,6 +17,11 @@ function bridgeToken(): string | null {
 }
 function platform(): 'android' | 'ios' {
   try { return window.KooperativApp?.platform?.() === 'ios' ? 'ios' : 'android' } catch { return 'android' }
+}
+
+/** Приложение само открывает выбор файлов (с версии 1.0.3, №291). У старых версий этого метода нет. */
+export function appPicksFiles(): boolean {
+  try { return window.KooperativApp?.canPickFiles?.() === true } catch { return false }
 }
 
 /** Отправить токен телефона на сервер, если он есть и ещё не отправлен этим аккаунтом. */

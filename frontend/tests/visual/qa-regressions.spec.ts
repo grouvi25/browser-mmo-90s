@@ -118,6 +118,20 @@ test('поддержка в Android WebView даёт ссылку на ту же
   await expect(page.getByRole('button', { name: /Приложить скриншоты/ })).toBeEnabled()
 })
 
+test('приложение, которое само выбирает файлы, подсказку про браузер не показывает (№291)', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { get: () => 'Mozilla/5.0 (Linux; Android 14; Pixel 7; wv)' })
+    Object.defineProperty(window, 'KooperativApp', { value: { platform: () => 'android', getPushToken: () => '', canPickFiles: () => true } })
+  })
+  await authenticate(page)
+  await mockApi(page, () => battle())
+  await page.goto('/support/new')
+  const chooser = page.waitForEvent('filechooser')
+  await page.getByRole('button', { name: /Приложить скриншоты/ }).click()
+  expect((await chooser).isMultiple()).toBe(true)
+  await expect(page.getByRole('link', { name: 'откройте эту страницу в браузере телефона' })).toHaveCount(0)
+})
+
 test('открытие черновика переводит к редактору объявления', async ({ page }) => {
   const drafts = Array.from({ length: 4 }, (_, index) => ({
     id: `draft-${index}`, kind: 'PATCH', title: `Обновление ${index + 1}`,
