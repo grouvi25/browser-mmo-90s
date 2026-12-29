@@ -16,6 +16,7 @@ import {
 } from '../../shared/api/support.api'
 import { writeClipboard } from '../../shared/lib/clipboard'
 import { screenshotImage } from '../../shared/lib/image-resize'
+import { appPicksFiles } from '../../shared/lib/push-bridge'
 import './support.css'
 
 const TEXT_MAX = 2000
@@ -275,7 +276,7 @@ function Composer({ id, text, onText, images, onImages, onError, placeholder, bu
 }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [preparing, setPreparing] = useState(false)
-  const androidWebView = /\bAndroid\b.*\bwv\b/.test(navigator.userAgent)
+  const needsBrowser = /\bAndroid\b.*\bwv\b/.test(navigator.userAgent) && !appPicksFiles()
   const browserUrl = new URL(window.location.pathname, 'https://kooperativ.space').href
   const pick = async (files: File[]) => {
     if (!files.length || busy || preparing) return
@@ -326,7 +327,7 @@ function Composer({ id, text, onText, images, onImages, onError, placeholder, bu
         <Send size={14} /> {busy ? 'Отправляем…' : submitLabel}
       </button>
     </div>
-    {androidWebView && <div className="support__meta">
+    {needsBrowser && <div className="support__meta">
       Если в приложении не открывается выбор файла, <a href={browserUrl}
         target="_blank" rel="noreferrer">откройте эту страницу в браузере телефона</a> и прикрепите скриншот там.
       Если ссылка не открывается, скопируйте её и вставьте в браузер. <CopyLink url={browserUrl} />
