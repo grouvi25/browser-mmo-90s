@@ -297,7 +297,7 @@ export function InventoryPage() {
     if (!grouped) return visible.map(item => ({ item, count: 1 }))
     const loose = (i: ItemInstance) => i as ItemInstance & { usesLeft?: number | null; socketsJson?: unknown }
     const keyOf = (i: ItemInstance) => [i.template.id, i.quality, i.status, i.durabilityCurrent, i.durabilityMax, loose(i).usesLeft ?? '',
-      i.namedLevel ?? 0, i.iconVersion ?? 0, i.freePoints ?? 0, i.isEquipped, JSON.stringify(i.statAllocation ?? {}),
+      i.expiresAt ?? '', i.namedLevel ?? 0, i.iconVersion ?? 0, i.freePoints ?? 0, i.isEquipped, JSON.stringify(i.statAllocation ?? {}),
       JSON.stringify(i.bonuses ?? {}), JSON.stringify(loose(i).socketsJson ?? null)].join('|')
     // №291: взятое в карман — отдельной карточкой, иначе у пачки нет кнопки «В карман» для остальных.
     // Она идёт после остатка пачки: «В карман» остаётся под курсором, и второй клик не попадает в «Использовать».
@@ -400,6 +400,7 @@ export function InventoryPage() {
                           {/* №274 (Monnarhh 14.12): у инструментов и лицензий видно, сколько применений осталось. */}
                           {usesOf(item) && <div><dt>Применений</dt><dd>{usesOf(item)}</dd></div>}
                           {/* №132 (Monnarhh 16.11): откуда вещь и за сколько её купит государство. */}
+                          {item.expiresAt && <div><dt>Подарок до</dt><dd>{new Date(item.expiresAt).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })}</dd></div>}
                           {item.sourceType && SOURCE[item.sourceType] && <div><dt>Откуда</dt><dd>{SOURCE[item.sourceType]}</dd></div>}
                           {item.sellPrice != null && <div><dt>Продажа государству</dt><dd>{item.sellPrice.toLocaleString('ru-RU')} ₽</dd></div>}
                           <div><dt>Качество</dt><dd>{QUALITY_LABELS[item.quality]}</dd></div>
@@ -483,11 +484,11 @@ export function InventoryPage() {
                             )}
                             {!item.isEquipped && (
                               <>
-                                <button type="button" className="inv-btn" disabled={sellMut.isPending}
+                                {!item.expiresAt && <button type="button" className="inv-btn" disabled={sellMut.isPending}
                                   onClick={async () => { if (await askConfirm(`Продать «${t.name}»${item.sellPrice != null ? ` за ${item.sellPrice.toLocaleString('ru-RU')} ₽` : ''}? Вернуть вещь будет нельзя.`)) sellMut.mutate(item.id) }}>
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
                                   <span>Продать</span>
-                                </button>
+                                </button>}
                                 <button type="button" className="inv-btn" disabled={discardMut.isPending}
                                   onClick={async () => { if (await askConfirm(`Выбросить «${t.name}»? Вещь пропадёт насовсем.`)) discardMut.mutate(item.id) }}>
                                   <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />

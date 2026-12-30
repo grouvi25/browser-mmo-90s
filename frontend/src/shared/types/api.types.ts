@@ -196,6 +196,8 @@ export interface ItemInstance {
   namedLevel?: number
   iconVersion?: number
   canSetIcon?: boolean
+  /** Подарок на срок: когда вещь пропадёт сама. */
+  expiresAt?: string | null
   /** Откуда вещь: госмагазин, лавка, крафт, доллары, админ (№132). */
   sourceType?: string
   /** Сколько заплатит государство при продаже со склада, null — не продаётся. */

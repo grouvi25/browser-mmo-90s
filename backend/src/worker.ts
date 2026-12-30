@@ -16,6 +16,7 @@ import { runClanMaintenance, CLAN_MAINTENANCE_MS } from './workers/clan-maintena
 import { runAntiAbuse, ANTIABUSE_MS } from './workers/antiabuse.worker'
 import { runTerritoryClaims, TERRITORY_CLAIMS_MS } from './workers/territory-claims.worker'
 import { runMarketExpire, MARKET_EXPIRE_MS } from './workers/market-expire.worker'
+import { runTemporaryItems, TEMPORARY_ITEMS_MS } from './modules/items/temporary'
 import { runBattleApplications, BATTLE_APPLICATIONS_MS } from './modules/battles/applications.service'
 import { runHouseSieges, HOUSE_SIEGES_MS } from './modules/clans/house-siege.service'
 import { HOME_RAIDS_MS, runHomeRaids } from './modules/housing/housing.service'
@@ -128,6 +129,14 @@ async function startWorker(): Promise<void> {
     catch (err) { logger.error({ err }, '[Worker] Market expire error') }
   }, MARKET_EXPIRE_MS)
 
+  // Подарки на срок (Дима 30.12): раз в минуту забрать те, у которых он вышел.
+  const temporaryItemsTimer = setInterval(async () => {
+    try {
+      const removed = await runTemporaryItems()
+      if (removed > 0) logger.info({ removed }, '[Worker] Temporary items expired')
+    } catch (err) { logger.error({ err }, '[Worker] Temporary items error') }
+  }, TEMPORARY_ITEMS_MS)
+
   // Аренда первого помощника (Дима 15.11): раз в час списать 2000 ₽ тем, у
   // кого срок прошёл; не хватило денег — помощник спит до следующей попытки.
   const helperRentTimer = setInterval(async () => {
@@ -185,6 +194,7 @@ const shutdown = async (signal: string): Promise<void> => {
     clearInterval(territoryClaimsTimer)
     clearInterval(antiAbuseTimer)
     clearInterval(marketExpireTimer)
+    clearInterval(temporaryItemsTimer)
     clearInterval(helperRentTimer)
     clearInterval(battleApplicationsTimer)
     clearInterval(houseSiegesTimer)

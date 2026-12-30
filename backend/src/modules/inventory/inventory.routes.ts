@@ -97,7 +97,7 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
       canSetIcon: tsum.has(item.templateId),
       // №132 (Monnarhh 16.11): за сколько вещь купит государство — видно до продажи.
       // №275: инструмент и лицензия — по оставшимся применениям.
-      sellPrice: item.template.isSellable ? governmentBuyPrice(item.template.priceBase, { usesLeft: item.usesLeft, usesMax: item.template.usesMax }) : null,
+      sellPrice: item.template.isSellable && !item.expiresAt ? governmentBuyPrice(item.template.priceBase, { usesLeft: item.usesLeft, usesMax: item.template.usesMax }) : null,
       percentPerPoint: named.percentPerPoint,
       damagePerPoint: named.damagePerPoint,
       fixedDamageAllocation: item.template.type === 'WEAPON' && item.template.allocationMode === 'PLAYER' ? (() => {
@@ -105,7 +105,7 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
         return { DAMAGE: fixed.DAMAGE, MIN_DAMAGE: fixed.MIN_DAMAGE, MAX_DAMAGE: fixed.MAX_DAMAGE }
       })() : undefined,
       armorPerPoint: BalanceConfig.strike.armorPerPoint,
-      levelUp: tsum.has(item.templateId) && item.template.allocationMode === 'PLAYER'
+      levelUp: tsum.has(item.templateId) && !item.expiresAt && item.template.allocationMode === 'PLAYER'
         ? { priceUsd: named.levelPriceUsd, points: named.pointsPerLevel, maxLevel: named.maxLevel } : null,
       effective: applyUpgradeModifiers(
         item.template,
