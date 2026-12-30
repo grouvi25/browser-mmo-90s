@@ -18,6 +18,9 @@ export function assertPermanent(item: { expiresAt: Date | null }, action: 'sell'
     : 'Это подарок на время, улучшать его нельзя: улучшение пропадёт вместе с вещью', 409)
 }
 
+/** С какого уровня вещь надевается: подарок на время с первого (30.12), обычная по шаблону. */
+export const itemLevelReq = (item: { expiresAt: Date | null; template: { levelReq: number } }) => item.expiresAt ? 0 : item.template.levelReq
+
 /** Забрать вещи, у которых вышел срок. Кто в бою, у того заберём после боя. */
 export async function runTemporaryItems(now = new Date()): Promise<number> {
   const owners = await prisma.itemInstance.findMany({

@@ -21,6 +21,7 @@ import { MAX_CONTRACTS_PER_DAY, effectText, extraShiftsNow, parseActiveEffects, 
 import { isTwoHanded, otherHand } from '../items/hands'
 import { moneyLog } from '../economy/money-log'
 import { governmentBuyPrice } from '../government-shop/government-shop.service'
+import { itemLevelReq } from '../items/temporary'
 import { runMarketExpire } from '../../workers/market-expire.worker'
 import { engraveRing, engravedNames, WEDDING_RING_CODE } from '../items/wedding'
 
@@ -60,8 +61,8 @@ export async function assertEquippable(tx: Tx, char: CharWithStats, item: ItemWi
   if (!item.template.isEquippable) {
     throw new AppError(ErrorCode.ITEM_CANNOT_EQUIP, item.template.type === 'TOOL' ? 'Инструмент не надевают: смена берёт его со склада сама' : 'Эту вещь нельзя надеть', 400)
   }
-  if (char.battleLevel < item.template.levelReq) {
-    throw new AppError(ErrorCode.ITEM_LEVEL_REQ, `Нужен боевой уровень ${item.template.levelReq}`, 400)
+  if (char.battleLevel < itemLevelReq(item)) {
+    throw new AppError(ErrorCode.ITEM_LEVEL_REQ, `Нужен боевой уровень ${itemLevelReq(item)}`, 400)
   }
   if (char.stats && item.template.strReq > 0 && char.stats.str < item.template.strReq) {
     throw new AppError(ErrorCode.ITEM_LEVEL_REQ, `Нужна сила (STR) ${item.template.strReq}`, 400)
@@ -91,6 +92,8 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
     const engraved = await engravedNames(items.map(item => item.engravedForId))
     return reply.send(items.map(item => ({
       ...item,
+      // Подарок надевается с 1 уровня: экраны берут требование отсюда же.
+      template: { ...item.template, levelReq: itemLevelReq(item) },
       // Обручальное кольцо: чьё имя выгравировано, или null, если ещё нет.
       ...(item.template.code === WEDDING_RING_CODE ? { wedding: { engravedFor: item.engravedForId ? engraved.get(item.engravedForId) ?? null : null } } : {}),
       budget: itemBudget(item.template, item.namedLevel, item.extraPoints),
