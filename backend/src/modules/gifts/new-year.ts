@@ -51,8 +51,8 @@ export async function grantNewYearGift(characterId: string, set: Awaited<ReturnT
     return true
   })
   if (!granted) return false
-  const text = `Подарок на Новый год: полный комплект именных вещей на ${GIFT_DAYS} дней, ${set.length} штук. Он уже на Складе.`
-  await NoticesService.push(characterId, text)
+  const text = `Полный комплект именных вещей на ${GIFT_DAYS} дней, ${set.length} штук, уже на Складе. Нажмите «Настроить», раскидайте очки и надевайте.`
+  await NoticesService.push(characterId, `Подарок на Новый год! ${text}`)
   await PushService.toCharacter(characterId, { title: 'Подарок на Новый год', body: text, url: '/inventory', kind: 'support' })
   return true
 }
