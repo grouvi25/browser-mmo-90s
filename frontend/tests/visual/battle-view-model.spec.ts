@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { appendAttackZone, getActionBudget, getTurnPlanText, noviceHint, noviceTurn, removeAttackZone, selectAutomaticAttack, toggleAutomaticBlockSlot, toggleZone, validateTurnPlan } from '../../src/pages/battle/battle-view-model'
+import { appendAttackZone, battleOutcome, getActionBudget, getTurnPlanText, noviceHint, noviceTurn, removeAttackZone, selectAutomaticAttack, submitWithRetry, toggleAutomaticBlockSlot, toggleZone, validateTurnPlan } from '../../src/pages/battle/battle-view-model'
 
 test.describe('battle phase A view model', () => {
   for (const [stance, attacks, blocks] of [
@@ -127,4 +127,36 @@ test('строка новичка говорит, чем кончился уда
   expect(noviceHint({ ...base, strike: { ...strike, block: true, finalDamage: 0 } })).toContain('другую зону')
   expect(noviceHint({ ...base, strike: null, moving: true })).toContain('«Подойти»')
   expect(noviceHint({ ...base, strike: null, attacking: false })).toContain('«Закрыться»')
+})
+
+// №299: Amadeus и Немо замёрзли оба, бой кончился ничьей, а экран писал «ПОРАЖЕНИЕ».
+test('итог боя: ничья отличается от поражения', () => {
+  const duel = { characterId: 'me', side: 1, isBotBattle: false }
+  expect(battleOutcome({ winnerId: null }, duel)).toBe('draw')
+  expect(battleOutcome({ winnerId: null, winnerSide: null }, duel)).toBe('draw')
+  expect(battleOutcome({ result: 'DRAW' }, duel)).toBe('draw')
+  expect(battleOutcome({ winnerId: 'me' }, duel)).toBe('win')
+  expect(battleOutcome({ winnerSide: 1 }, duel)).toBe('win')
+  expect(battleOutcome({ winnerId: 'other' }, duel)).toBe('lose')
+  expect(battleOutcome({ winnerSide: 2 }, duel)).toBe('lose')
+  const bot = { ...duel, isBotBattle: true }
+  expect(battleOutcome({ result: 'PVE_LOSS', winnerId: null }, bot)).toBe('lose')
+  expect(battleOutcome({ winnerId: null, winnerSide: null }, bot)).toBe('lose')
+  expect(battleOutcome({ result: 'PVE_WIN' }, bot)).toBe('win')
+})
+
+test('ход, попавший на расчёт раунда, уходит повторно, другие отказы не повторяются', async () => {
+  const failing = (code: string, failures: number) => {
+    let calls = 0
+    return { send: async () => { if (++calls <= failures) throw Object.assign(new Error(code), { code }); return 'ok' }, calls: () => calls }
+  }
+  const busy = failing('BATTLE_008', 2)
+  expect(await submitWithRetry(busy.send, 4, 1)).toBe('ok')
+  expect(busy.calls()).toBe(3)
+  const stuck = failing('BATTLE_008', 99)
+  await expect(submitWithRetry(stuck.send, 4, 1)).rejects.toThrow('BATTLE_008')
+  expect(stuck.calls()).toBe(4)
+  const refused = failing('BATTLE_005', 99)
+  await expect(submitWithRetry(refused.send, 4, 1)).rejects.toThrow('BATTLE_005')
+  expect(refused.calls()).toBe(1)
 })

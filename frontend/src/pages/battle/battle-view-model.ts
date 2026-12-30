@@ -261,3 +261,33 @@ export function canSelectBattleMove(
     && isNeighbour(player.position, destination)
     && !participants.some(part => part.isAlive && part.position.x === destination.x && part.position.y === destination.y)
 }
+
+export type BattleOutcome = 'win' | 'lose' | 'draw'
+
+/** Итог для экрана после боя. №299: ничья показывалась как «ПОРАЖЕНИЕ». */
+export function battleOutcome(
+  result: { result?: string; winnerId?: string | null; winnerSide?: number | null },
+  me: { characterId?: string; side?: number; isBotBattle: boolean },
+): BattleOutcome {
+  if (result.result === 'PVE_WIN' || result.result === 'PVP_WIN'
+    || (!!result.winnerId && result.winnerId === me.characterId)
+    || (result.winnerSide != null && result.winnerSide === me.side)) return 'win'
+  if (result.result === 'DRAW') return 'draw'
+  // С ботом ничьей нет: предел раундов — поражение. В дуэли и группе ничья — это бой без победителя.
+  return !me.isBotBattle && !result.result && !result.winnerId && result.winnerSide == null ? 'draw' : 'lose'
+}
+
+/** Код «бой занят расчётом»: сервер отказал до обработки хода, повтор безопасен. */
+const BATTLE_BUSY = 'BATTLE_008'
+
+/** №299: ход, попавший на расчёт раунда, отправляем ещё раз сами, а не теряем. */
+export async function submitWithRetry<T>(send: () => Promise<T>, attempts = 4, pauseMs = 400): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send()
+    } catch (err) {
+      if ((err as { code?: string }).code !== BATTLE_BUSY || attempt >= attempts) throw err
+      await new Promise(resolve => setTimeout(resolve, pauseMs))
+    }
+  }
+}

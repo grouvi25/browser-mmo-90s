@@ -140,6 +140,8 @@
 
 /* Ящики «Карман» и «Весь лог» поверх середины сцены. */
 .battle-desk-stage .battle-drawer { position: absolute; inset: 38px 308px 200px 350px; }
+/* №299: внизу сообщение ложилось на чат, и отказ хода не замечали. Место — вверху поля. */
+.battle-desk-stage .battle-error-v3 { top: 78px; bottom: auto; z-index: 22; padding: 8px 12px; font-size: 15px; }
 .battle-desk__actions:empty { display: none; }
 
 /* Помощник и собака — фигуры на поле (правка 28.10): вызов кнопкой,

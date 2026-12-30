@@ -3164,6 +3164,7 @@ button { font-family: inherit; }
 }
 .battle-result-v2.win  { border-color: var(--green); }
 .battle-result-v2.lose { border-color: var(--red-dim); }
+.battle-result-v2.draw { border-color: var(--text-dim); }
 
 .brv2-icon { opacity: 0.8; }
 .win  .brv2-icon { color: var(--gold); }

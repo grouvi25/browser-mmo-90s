@@ -533,3 +533,63 @@ test('городской персонаж в общем онлайне откр�
   await expect(row).toBeVisible()
   await expect(page).toHaveURL(/\/inventory$/)
 })
+
+// №299: дуэль Amadeus и Немо кончилась ничьей, экран писал «ПОРАЖЕНИЕ», а несделанный ход терялся молча.
+const duel = (me: object = {}, extra: object[] = []) => ({
+  battle: { id: battleId, type: 'PVP_DUEL', status: 'ACTIVE', participants: [], startedAt: '2026-12-29T16:55:00Z' },
+  liveState: {
+    type: 'PVP_DUEL', roundNumber: 2, roundDeadline: Date.now() + 60000, distance: 4,
+    participants: [{ ...player, ...me }, { ...enemy, botId: undefined, characterId: 'foe', position: { x: 5, y: 4 } }, ...extra],
+  },
+  participantProfiles: [profile, { ...profile, participantId: 'e', name: 'Немо' }],
+})
+
+test('№299: дуэль без победителя показывает ничью', async ({ page }) => {
+  await authenticate(page)
+  await mockApi(page, () => ({
+    battle: { id: battleId, type: 'PVP_DUEL', status: 'FINISHED', winnerId: null, winnerParticipantId: null, participants: [
+      { id: 'p', characterId: 'me', side: 1, hpCurrent: 100, hpMax: 100 }, { id: 'e', characterId: 'foe', side: 2, hpCurrent: 100, hpMax: 100 },
+    ] },
+    liveState: null, participantProfiles: [],
+  }))
+  await page.goto(`/battle/${battleId}`)
+  await expect(page.locator('.brv2-title')).toHaveText('НИЧЬЯ')
+})
+
+test('№299: пропуск хода и отказ сервера видны, пока игрок не соберёт ход заново', async ({ page }) => {
+  await authenticate(page)
+  await mockApi(page, () => duel({ missedTurns: 1 }), () => ({ status: 400, data: { code: 'BATTLE_004', message: 'no' } }))
+  await page.goto(`/battle/${battleId}`)
+  const error = page.locator('.battle-error-v3')
+  await expect(error).toContainText('Вы пропустили ход')
+  await page.locator('.hex-cell.is-movable').first().click()
+  await expect(error).toHaveCount(0)
+  await page.locator('.battle-submit-turn').click()
+  await expect(error).toContainText('Ход не принят')
+  await page.waitForTimeout(4500)
+  await expect(error).toContainText('Ход не принят')
+})
+
+test('№299: выбранную клетку заняли — игрок видит, что ход не сделан', async ({ page }) => {
+  let state = duel()
+  await authenticate(page)
+  await mockApi(page, () => state)
+  await page.goto(`/battle/${battleId}`)
+  await page.locator('.hex-cell.is-movable').first().click()
+  await expect(page.locator('.battle-submit-turn')).toHaveText('Перейти')
+  state = duel({}, hexNeighbours(player.position).map((position, i) => ({ ...enemy, participantId: 'x' + i, position })))
+  await expect(page.locator('.battle-error-v3')).toContainText('Ход не сделан')
+})
+
+test('№299: ход, попавший на расчёт раунда, уходит повторно сам', async ({ page }) => {
+  let sent = 0
+  await authenticate(page)
+  await mockApi(page, () => duel(), () => ++sent < 3
+    ? { status: 409, data: { code: 'BATTLE_008', message: 'busy' } }
+    : { data: { waiting: true, roundNumber: 2 } })
+  await page.goto(`/battle/${battleId}`)
+  await page.locator('.hex-cell.is-movable').first().click()
+  await page.locator('.battle-submit-turn').click()
+  await expect.poll(() => sent).toBe(3)
+  await expect(page.locator('.battle-error-v3')).toHaveCount(0)
+})

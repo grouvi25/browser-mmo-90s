@@ -311,6 +311,8 @@ export interface LiveParticipant {
   hasActedThisRound: boolean
   /** Дима 15.11: второй пропущенный ход — замёрз до конца боя. */
   frozen?: boolean
+  /** Сколько ходов пропущено за бой: второй замораживает. */
+  missedTurns?: number
   weaponInstanceId?: string
   leftWeaponInstanceId?: string
   rightWeaponInstanceId?: string

@@ -6,7 +6,7 @@ import { locationLabel } from '../../shared/lib/city-locations'
 import { useState, useEffect, useRef, type CSSProperties } from 'react'
 import {
   Sword, Heart, Skull,
-  CircleDot, Trophy, AlertTriangle, Backpack, Flag,
+  CircleDot, Handshake, Trophy, AlertTriangle, Backpack, Flag,
 } from 'lucide-react'
 import { battlesApi, type AttackHand, type BodyZone, type Stance, type SubmitActionOpts, type BattleScene } from '../../shared/api/battles.api'
 import { inventoryApi } from '../../shared/api/inventory.api'
@@ -35,7 +35,7 @@ import { EventIcon, getEvent, type TurnEvent } from './components/battle-events'
 import { BattlePockets } from './components/battle-pockets'
 import { BattleJournal } from '../../widgets/battle-journal/battle-journal'
 import { BattleSwap, type SwapPlan } from './components/battle-swap'
-import { battleDisplayState, canSelectBattleMove, noviceHint, noviceTurn, type BattleActionSnapshot, selectAutomaticAttack, toggleAutomaticBlockSlot } from './battle-view-model'
+import { battleDisplayState, battleOutcome, canSelectBattleMove, submitWithRetry, noviceHint, noviceTurn, type BattleActionSnapshot, selectAutomaticAttack, toggleAutomaticBlockSlot } from './battle-view-model'
 import { BattleDesk } from './battle-desk'
 import { CardCutout } from '../../widgets/character-card/card-cutout'
 import type { CardProfile } from '../../widgets/character-card/character-card'
@@ -67,6 +67,8 @@ interface RoundResult {
   /** PvP: шаг применён сервером сразу, не дожидаясь хода противника. */
   moved?: boolean; position?: { x: number; y: number }
 }
+
+const MOVE_LOST = 'Ход не сделан: клетка уже занята или недоступна. Выберите другую.'
 
 // Tactical field
 const PLAYER_COL = 1
@@ -297,6 +299,15 @@ function BattleScreen({ battleId }: { battleId?: string }) {
   const [showResult, setShowResult]     = useState(false)
   const cameFrom = useQuery({ queryKey: ['city', 'location', 'before-battle'], queryFn: cityApi.location, staleTime: 60_000, retry: false })
   const [actionError, setActionError]   = useState('')
+  // №299: отказ хода гас через 4 секунды, и игрок ждал, думая, что сходил. Такое
+  // сообщение (sticky) стоит, пока он не соберёт ход заново; остальные гаснут сами.
+  const errorTimer = useRef<number>()
+  const showError = (text: string, sticky = false) => {
+    window.clearTimeout(errorTimer.current)
+    setActionError(text)
+    if (text && !sticky) errorTimer.current = window.setTimeout(() => setActionError(''), 4000)
+  }
+  useEffect(() => () => window.clearTimeout(errorTimer.current), [])
   const [showLog, setShowLog]           = useState(false)
   const [pocketsOpen, setPocketsOpen]   = useState(false)
   // Фигуры бойцов на телефоне (обращение №15): по умолчанию видны, выбор помнит браузер.
@@ -357,14 +368,14 @@ function BattleScreen({ battleId }: { battleId?: string }) {
   const helperTacticMut = useMutation({
     mutationFn: (tactic: 'ATTACK' | 'STANDARD' | 'DEFENSIVE') => battlesApi.setHelperTactic(battleId!, tactic),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['battle', battleId] }) },
-    onError: (err) => { setActionError(err instanceof ApiError ? err.message : 'Ошибка'); setTimeout(() => setActionError(''), 4000) },
+    onError: (err) => { showError(err instanceof ApiError ? err.message : 'Ошибка') },
   })
 
   // Вызов помощника или собаки на поле (правка 28.10).
   const summonMut = useMutation({
     mutationFn: (kind: 'helper' | 'dog') => battlesApi.summon(battleId!, kind),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: ['battle', battleId] }) },
-    onError: (err) => { setActionError(err instanceof ApiError ? err.message : 'Ошибка'); setTimeout(() => setActionError(''), 4000) },
+    onError: (err) => { showError(err instanceof ApiError ? err.message : 'Ошибка') },
   })
 
   // ── Данные из liveState (Redis) и БД ──────────────────────
@@ -430,9 +441,7 @@ function BattleScreen({ battleId }: { battleId?: string }) {
   // Сторона — из живого состояния, а после боя из записи в базе: Redis к
   // этому моменту уже может быть очищен.
   const mySide = pPart?.side ?? battleData?.battle?.participants.find(p => p.characterId === char?.id)?.side
-  const isWin = (r: RoundResult) => r.result === 'PVE_WIN' || r.result === 'PVP_WIN'
-    || (!!r.winnerId && r.winnerId === char?.id)
-    || (r.winnerSide != null && r.winnerSide === mySide)
+  const outcomeOf = (r: RoundResult) => battleOutcome(r, { characterId: char?.id, side: mySide, isBotBattle })
 
   // Итог с сервера приходит тому, чей ход закрыл бой. Сопернику остаётся
   // опрос: без этого его экран застывал на последнем раунде.
@@ -463,16 +472,25 @@ function BattleScreen({ battleId }: { battleId?: string }) {
 
   // A selected destination can become occupied while the other fighter moves.
   useEffect(() => {
-    if (selectedMove && live && !canSelectBattleMove(pPart, selectedMove, live.participants)) setSelectedMove(null)
+    if (!selectedMove || !live || canSelectBattleMove(pPart, selectedMove, live.participants)) return
+    setSelectedMove(null)
+    // №299: шаг снимался молча, игрок считал ход сделанным и пропускал его по таймеру.
+    if (!pPart?.hasActedThisRound && !actionPendingRef.current) showError(MOVE_LOST, true)
   }, [live, pPart, selectedMove])
+
+  // №299: о пропуске говорим сразу, второй замораживает до конца боя. Новичка бот ждёт.
+  const missedTurns = live?.novice ? 0 : pPart?.missedTurns ?? 0
+  useEffect(() => {
+    if (missedTurns === 1) showError('Вы пропустили ход. Пропустите ещё один — замёрзнете до конца боя.', true)
+  }, [missedTurns])
 
   const actionMut = useMutation({
     onMutate: async () => {
-      setActionError('')
+      showError('')
       await qc.cancelQueries({ queryKey: ['battle', battleId], exact: true })
     },
     mutationFn: ({ action, opts }: { action: BattleAction; opts?: SubmitActionOpts }) =>
-      battlesApi.submitAction(battleId!, action, opts) as unknown as Promise<RoundResult>,
+      submitWithRetry(() => battlesApi.submitAction(battleId!, action, opts)) as unknown as Promise<RoundResult>,
     onSuccess: (data, variables) => {
       if (variables.action === 'attack' || variables.action === 'block' || variables.action === 'move') {
         setStance('defense4'); setAttackZones([]); setAttackHands([]); setBlockZones([]); setSelectedMove(null)
@@ -529,8 +547,9 @@ function BattleScreen({ battleId }: { battleId?: string }) {
     },
     onError: (err, variables) => {
       if (variables.action === 'move') setSelectedMove(null)
-      setActionError(err instanceof ApiError ? err.message : 'Ошибка')
-      setTimeout(() => setActionError(''), 4000)
+      const reason = err instanceof ApiError ? err.message : 'нет связи с сервером'
+      const isTurn = variables.action !== 'use_item' && variables.action !== 'surrender'
+      showError(isTurn ? `Ход не принят: ${reason}` : reason, isTurn)
     },
     onSettled: () => {
       actionPendingRef.current = false
@@ -594,8 +613,9 @@ function BattleScreen({ battleId }: { battleId?: string }) {
     setStance(plan.stance); setAttackZones(plan.attackZones); setAttackHands(plan.attackHands); setBlockZones(plan.blockZones); setSelectedMove(null)
   }
   const currentPlan = () => ({ stance, attackZones, attackHands, blockZones })
-  const toggleAttackHand = (hand: AttackHand, zone: BodyZone) => applyAutomaticPlan(selectAutomaticAttack(currentPlan(), hand, zone))
-  const toggleBlock = (zone: BodyZone, slot = 0) => applyAutomaticPlan(toggleAutomaticBlockSlot(currentPlan(), zone, slot))
+  // Игрок собирает ход заново: сообщение о прошлом отказе своё отработало.
+  const toggleAttackHand = (hand: AttackHand, zone: BodyZone) => { showError(''); applyAutomaticPlan(selectAutomaticAttack(currentPlan(), hand, zone)) }
+  const toggleBlock = (zone: BodyZone, slot = 0) => { showError(''); applyAutomaticPlan(toggleAutomaticBlockSlot(currentPlan(), zone, slot)) }
   const selectMove = (position: { x: number; y: number }) => {
     setSelectedMove(position); setAttackZones([]); setAttackHands([]); setBlockZones([])
   }
@@ -617,6 +637,7 @@ function BattleScreen({ battleId }: { battleId?: string }) {
   const submitMove = () => {
     if (!selectedMove || !canSelectBattleMove(pPart, selectedMove, live?.participants ?? [])) {
       setSelectedMove(null)
+      showError(MOVE_LOST, true)
       void qc.invalidateQueries({ queryKey: ['battle', battleId], exact: true })
       return
     }
@@ -669,7 +690,8 @@ function BattleScreen({ battleId }: { battleId?: string }) {
 
   // ── Финальный экран ───────────────────────────────────────
   if (battleOver && finishResult && showResult) {
-    const won = isWin(finishResult)
+    const outcome = outcomeOf(finishResult)
+    const won = outcome === 'win'
     const hasWeapon = items.some(item => item.isEquipped && item.template.type === 'WEAPON')
     // Откуда пришли в бой: адрес боя в места не записывается, поэтому
     // последняя сохранённая локация — та, с которой игрок зашёл в бой
@@ -679,9 +701,9 @@ function BattleScreen({ battleId }: { battleId?: string }) {
     return (
       <div className="battle-page-v2">
         <div className="battle-main-col">
-          <div className={`battle-result-v2 ${won ? 'win' : 'lose'}`}>
-            <div className="brv2-icon">{won ? <Trophy size={48} /> : <Skull size={48} />}</div>
-            <div className="brv2-title">{won ? 'ПОБЕДА' : 'ПОРАЖЕНИЕ'}</div>
+          <div className={`battle-result-v2 ${outcome}`}>
+            <div className="brv2-icon">{won ? <Trophy size={48} /> : outcome === 'draw' ? <Handshake size={48} /> : <Skull size={48} />}</div>
+            <div className="brv2-title">{won ? 'ПОБЕДА' : outcome === 'draw' ? 'НИЧЬЯ' : 'ПОРАЖЕНИЕ'}</div>
             {won && (
               <div className="brv2-rewards">
                 {(finishResult.expGain ?? 0) > 0 && (
@@ -771,7 +793,7 @@ function BattleScreen({ battleId }: { battleId?: string }) {
     playerHit={playerHit} enemyHit={enemyHit}
     playerAttack={playerAttack} enemyAttack={enemyAttack} lastEvent={lastEvent}
     distance={currentDistance} playerPosition={pPart?.position}
-    enemyPosition={ePart?.position} selectedMove={selectedMove} onSelectMove={selectMove}
+    enemyPosition={ePart?.position} selectedMove={selectedMove} onSelectMove={position => { showError(''); selectMove(position) }}
     participants={boardParts} playerParticipantId={pPart?.participantId} arena={live?.arena} obstacles={live?.obstacles} scene={battleData?.scene}
     playerSide={pPart?.side} selectedTargetId={ePart?.participantId}
     onSelectTarget={setSelectedTargetId} range={playerRange ?? undefined}
