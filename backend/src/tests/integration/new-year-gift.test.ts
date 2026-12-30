@@ -8,6 +8,9 @@ import { runTemporaryItems } from '../../modules/items/temporary'
 import { MarketService } from '../../modules/market/market.service'
 import { PushService, type Push } from '../../modules/push/push.service'
 import { UpgradesService } from '../../modules/upgrades/upgrades.service'
+import { buildApp } from '../../app'
+import { disconnectRedis } from '../../shared/db/redis'
+import { storeSession } from '../../shared/security/jwt'
 import { cleanDatabase, testPrisma, uid } from './helpers'
 
 const DAY = 24 * 3600_000
@@ -76,6 +79,30 @@ describe('Подарок на Новый год', () => {
     expect(await testPrisma.character.findUniqueOrThrow({ where: { id: character.id } })).toMatchObject({ money: 100_000, dollars: 5000 })
     // Очки раскладывать можно: ради них комплект и дарят.
     expect(await ItemStatsService.configure(character.id, item.id, { ARMOR: 100 }, { stats: {}, mastery: {}, minusMastery: {}, charms: {}, minusCharms: {} })).toMatchObject({ freePoints: 0 })
+  })
+
+  it('подарок надевается с 1 уровня, такая же своя вещь только со своего', async () => {
+    await shop()
+    const character = await player()
+    await testPrisma.character.update({ where: { id: character.id }, data: { battleLevel: 1 } })
+    await grantNewYearGift(character.id, await giftSet(), later())
+    const gift = await testPrisma.itemInstance.findFirstOrThrow({ where: { ownerId: character.id, template: { armorSlot: 'CHEST' } } })
+    const own = await testPrisma.itemInstance.create({ data: {
+      templateId: gift.templateId, ownerId: character.id, quality: 'COMMON', durabilityCurrent: 100, durabilityMax: 100, weight: 1, sourceType: 'DONATE',
+    } })
+    const app = await buildApp()
+    try {
+      await app.ready()
+      const jti = randomUUID()
+      await storeSession(jti, character.userId)
+      const headers = { authorization: `Bearer ${app.jwt.sign({ sub: character.userId, jti })}` }
+      const wear = (itemInstanceId: string) => app.inject({ method: 'POST', url: '/api/inventory/equip', headers, payload: { itemInstanceId } })
+      expect((await wear(own.id)).statusCode).toBe(400)
+      expect((await wear(gift.id)).statusCode).toBe(200)
+      const list = (await app.inject({ method: 'GET', url: '/api/inventory', headers })).json() as Array<{ id: string; sellPrice: number | null; template: { levelReq: number } }>
+      expect(list.find(item => item.id === gift.id)).toMatchObject({ sellPrice: null, template: { levelReq: 0 } })
+      expect(list.find(item => item.id === own.id)).toMatchObject({ template: { levelReq: 5 } })
+    } finally { await app.close(); await disconnectRedis() }
   })
 
   it('в срок пропадает сам, здоровье пересчитано, свои вещи целы; в бою ждёт конца боя', async () => {

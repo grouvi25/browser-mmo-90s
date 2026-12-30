@@ -14,10 +14,9 @@ async function main() {
   if (mode && !(mode === 'all' || (mode === 'one' && nickname))) { console.log('Режим: без слов, one <ник> или all'); return 2 }
   const set = await giftSet()
   const players = await prisma.character.findMany({
-    where: { user: { status: 'ACTIVE' }, ...(mode === 'one' ? { nickname } : {}) }, select: { id: true, nickname: true, battleLevel: true }, orderBy: { lastActiveAt: 'desc' },
+    where: { user: { status: 'ACTIVE' }, ...(mode === 'one' ? { nickname } : {}) }, select: { id: true, nickname: true }, orderBy: { lastActiveAt: 'desc' },
   })
-  const level = Math.max(...set.map(template => template.levelReq))
-  console.log(`Вещей в комплекте: ${set.length}. Игроков: ${players.length}, из них наденут всё (уровень ${level}): ${players.filter(p => p.battleLevel >= level).length}. Пуши ${PushService.enabled() ? 'включены' : 'ВЫКЛЮЧЕНЫ'}.`)
+  console.log(`Вещей в комплекте: ${set.length}. Игроков: ${players.length}. Пуши ${PushService.enabled() ? 'включены' : 'ВЫКЛЮЧЕНЫ'}.`)
   if (!mode) return 0
   if (!players.length) { console.log('Игрок не найден'); return 1 }
   const expiresAt = new Date(Date.now() + GIFT_DAYS * 24 * 3600_000)
