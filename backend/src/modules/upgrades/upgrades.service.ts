@@ -8,6 +8,7 @@ import { ResourcesService } from '../resources/resources.service'
 import { craftProfessionForItem } from '../professions/professions'
 import { applyUpgradeModifiers, calcUpgradeCost, calcUpgradeSuccessChance, isUpgradeCompatible, requiredUpgradeResource, type UpgradeKind } from './upgrades.formulas'
 import { BalanceConfig } from '../../config/balance.config'
+import { assertPermanent } from '../items/temporary'
 import type { Prisma } from '@prisma/client'
 
 /**
@@ -61,7 +62,7 @@ export const UpgradesService = {
   async items(characterId: string) {
     return prisma.itemInstance.findMany({
       where: {
-        ownerId: characterId, status: { notIn: ['DELETED', 'CONSUMED', 'BROKEN', 'ON_MARKET'] },
+        ownerId: characterId, expiresAt: null, status: { notIn: ['DELETED', 'CONSUMED', 'BROKEN', 'ON_MARKET'] },
         OR: [
           { template: { type: { in: ['WEAPON', 'ARMOR'] }, upgradeAllowed: true } },
           // Крафтовые вещи улучшаются очками, в том числе кольца и амулеты.
@@ -76,6 +77,7 @@ export const UpgradesService = {
     const character = await prisma.character.findUniqueOrThrow({ where: { id: characterId } })
     const item = await prisma.itemInstance.findUnique({ where: { id: itemInstanceId }, include: { template: true } })
     if (!item || item.ownerId !== characterId) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
+    assertPermanent(item, 'improve')
     if (isPointsUpgrade(item)) return UpgradesService.previewPoints(character, item)
     if (!item.template.upgradeAllowed || !isUpgradeCompatible(item.template.type, upgradeType)) throw new AppError(ErrorCode.UPG_INVALID_TYPE, 'Upgrade type is incompatible', 400)
     if (item.status === 'BROKEN' || item.status === 'ON_MARKET') throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Item cannot be upgraded', 409)
@@ -138,6 +140,7 @@ export const UpgradesService = {
       if (blockedReason) throw new AppError(ErrorCode.UPG_CHARACTER_BUSY, blockedReason, 409)
       const item = await tx.itemInstance.findUnique({ where: { id: itemInstanceId }, include: { template: true } })
       if (!item || item.ownerId !== characterId) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
+      assertPermanent(item, 'improve')
       if (isPointsUpgrade(item)) {
         if (!item.template.upgradeAllowed) throw new AppError(ErrorCode.UPG_NOT_ALLOWED, 'Upgrade unavailable', 400)
         if (item.status === 'BROKEN' || item.status === 'ON_MARKET') throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Item cannot be upgraded', 409)

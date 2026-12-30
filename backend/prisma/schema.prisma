@@ -984,6 +984,8 @@ model ItemInstance {
   /// Растёт при замене своей картинки — адрес меняется, кэш браузера не мешает.
   iconVersion          Int         @default(0) @map("icon_version")
   usesLeft             Int?        @map("uses_left")
+  /// Временная вещь (Дима 30.12): в этот срок пропадает сама. Пусто — насовсем.
+  expiresAt            DateTime?   @map("expires_at")
 
   status     ItemStatus @default(NORMAL)
   isEquipped Boolean    @default(false) @map("is_equipped")
@@ -1009,6 +1011,7 @@ model ItemInstance {
   @@index([ownerId])
   @@index([templateId])
   @@index([ownerId, status])
+  @@index([expiresAt])
   @@map("item_instances")
 }
 

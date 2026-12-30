@@ -20,6 +20,7 @@ import { withIdempotency } from '../../shared/db/idempotency'
 import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
 import { EconomyService } from '../economy/economy.service'
+import { assertPermanent } from '../items/temporary'
 import { applyUpgradeModifiers, type UpgradeKind } from './upgrades.formulas'
 import {
   SOCKETS_PER_ITEM, cutByKind, readSockets, socketAllocation, stoneByCode, stoneCutsFor,
@@ -27,10 +28,11 @@ import {
 
 /** Вещь годится под вставку — условия те же, что и для улучшения. */
 function assertItemFits(
-  item: { ownerId: string; status: string; template: { upgradeAllowed: boolean } },
+  item: { ownerId: string; status: string; expiresAt: Date | null; template: { upgradeAllowed: boolean } },
   characterId: string,
 ) {
   if (item.ownerId !== characterId) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
+  assertPermanent(item, 'improve')
   if (!item.template.upgradeAllowed) throw new AppError(ErrorCode.UPG_NOT_ALLOWED, 'В эту вещь камни не вставляются', 400)
   if (item.status === 'BROKEN' || item.status === 'ON_MARKET') {
     throw new AppError(ErrorCode.UPG_ITEM_STATE, 'Сломанную вещь или вещь на рынке улучшить нельзя', 409)

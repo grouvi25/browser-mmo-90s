@@ -289,7 +289,7 @@ export function TraderPage() {
           <label className="market-field"><span>Вещь</span>
             <select value={itemId} onChange={e => setItemId(e.target.value)}>
               <option value="">Выберите вещь</option>
-              {inventory.data?.filter(item => !item.isEquipped && item.status === 'NORMAL').map(item => <option key={item.id} value={item.id}>{item.template.name}</option>)}
+              {inventory.data?.filter(item => !item.isEquipped && !item.expiresAt && item.status === 'NORMAL').map(item => <option key={item.id} value={item.id}>{item.template.name}</option>)}
             </select></label>
           <label className="market-field"><span>Цена</span>
             <input type="number" min={1} max={1_000_000} value={price || ''} onChange={e => setPrice(Number(e.target.value))} /></label>

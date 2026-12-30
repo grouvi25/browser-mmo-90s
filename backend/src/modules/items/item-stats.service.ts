@@ -11,6 +11,7 @@ import { prisma } from '../../shared/db/prisma'
 import { withIdempotency } from '../../shared/db/idempotency'
 import { BalanceConfig } from '../../config/balance.config'
 import { DollarsService } from '../dollars/dollars.service'
+import { assertPermanent } from './temporary'
 
 const ITEM_ICON_MAX_BYTES = 100_000
 
@@ -121,6 +122,7 @@ export const ItemStatsService = {
       if (!await isNamed(tx, item.templateId) || item.template.allocationMode !== 'PLAYER') {
         throw new AppError(ErrorCode.CONFLICT, 'Уровень повышается только у именных вещей', 409)
       }
+      assertPermanent(item, 'improve')
       if (item.namedLevel >= config.maxLevel) throw new AppError(ErrorCode.CONFLICT, 'У вещи уже последний уровень', 409)
       const dollars = await DollarsService.debit(tx, { characterId, amount: config.levelPriceUsd, reason: 'PURCHASE', refId: item.id, note: `Уровень вещи «${item.template.name}»` })
       const updated = await tx.itemInstance.update({

@@ -9,6 +9,7 @@ import { audit } from '../../shared/logger/audit-logger'
 import { BalanceConfig } from '../../config/balance.config'
 import { getEconomicLevelFromExp } from '../stats/stats.formulas'
 import { EconomyService } from '../economy/economy.service'
+import { assertPermanent } from '../items/temporary'
 import { PROFESSION_NAMES, type ProfessionCode } from '../professions/professions'
 
 export type ShopItemWithTemplate = GovernmentShopItem & {
@@ -144,6 +145,7 @@ export const GovernmentShopService = {
       if (item.isEquipped) {
         throw new AppError(ErrorCode.ITEM_ALREADY_EQUIPPED, 'Unequip item before selling', 400)
       }
+      assertPermanent(item, 'sell')
       if (!item.template.isSellable) {
         throw new AppError(ErrorCode.ITEM_NOT_SELLABLE, 'This item cannot be sold', 400)
       }
