@@ -54,8 +54,10 @@ async function ensureSmokeAccount(): Promise<void> {
     await prisma.characterStats.create({
       data: { characterId: character.id, str: 4, end: 4 },
     })
-  } else if (existing.status !== 'ACTIVE') {
-    await prisma.character.update({ where: { id: existing.id }, data: { status: 'ACTIVE' } })
+  } else {
+    // Раздача подписки всем 01.01 досталась и этому персонажу: норма смен выросла, и
+    // выкладка откатилась. Тест сверяет базовые числа, поэтому льготы снимаются.
+    await prisma.character.update({ where: { id: existing.id }, data: { status: 'ACTIVE', isPremium: false, premiumExpiresAt: null } })
   }
 }
 
