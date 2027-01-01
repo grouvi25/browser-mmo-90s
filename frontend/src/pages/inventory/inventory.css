@@ -243,6 +243,8 @@
   .inv-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .inv-tabs button { min-width: 0; min-height: 44px; padding: 6px 8px; border: 1px solid #2b2b2b; background: #fffdf8; }
   .inv-tabs button.active { background: #e8dcd0; color: var(--red, #b81e2c); }
+  .inv-wearer > span, .inv-wearer small { flex: 1 0 100%; }
+  .inv-wearer button { flex: 1 1 130px; min-height: 44px; justify-content: center; text-align: center; }
   .inv-btn { min-height: 44px; padding: 0 12px; border: 1px solid #2b2b2b; background: #fffdf8; }
   .inv-card__actions { justify-content: stretch; gap: 6px; }
   .inv-card__actions .inv-btn, .inv-pocket-btn { flex: 1 1 100px; }
@@ -266,6 +268,15 @@
 .inv-cell[data-slot="ACCESSORY"] img { position: absolute; left: 50%; top: 0; transform: translateX(-50%); max-width: none; max-height: none; width: auto; height: 300%; pointer-events: none; }
 
 .inv-pockets__error { color: #a3261c; font-weight: 700; }
+/* Кого одеваем: себя или боевого помощника (Дима 02.01). Выбор виден цветом, кнопки не двигаются. */
+.inv-wearer { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.inv-wearer > span { font-weight: 700; margin-right: 4px; }
+.inv-wearer button { min-height: 30px; padding: 3px 12px; border: 1px solid #2b2b2b; border-radius: 2px; background: #fffdf8; font: inherit; color: inherit; cursor: pointer; transition: background 120ms, color 120ms; overflow-wrap: anywhere; }
+.inv-wearer button:hover { background: #f0e2cf; }
+.inv-wearer button:active { background: #e6d2b8; }
+.inv-wearer button[aria-pressed="true"] { background: #2b2b2b; color: #fffdf8; }
+.inv-wearer button:focus-visible { outline: 2px solid var(--red, #b81e2c); outline-offset: 1px; }
+.inv-wearer small { flex: 1 1 260px; font-size: 13.25px; color: #4a4345; }
 .inv-outfits { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 6px; }
 .inv-outfits__title { font-weight: 700; }
 .inv-outfit { display: inline-flex; gap: 4px; }

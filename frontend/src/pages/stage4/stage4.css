@@ -156,6 +156,9 @@
 .s4-helper__shift select { flex: 1 1 180px; min-width: 0; max-width: 100%; text-overflow: ellipsis; }
 .s4-helper__shift button { min-height: 38px; padding: 6px 12px; }
 .s4-helper__limit { margin: 0; }
+.s4-helper__gear { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.s4-helper__gear img { width: 40px; height: 40px; object-fit: contain; }
+.s4-helper__gear a { display: inline-flex; align-items: center; min-height: 32px; margin-left: 4px; color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 .s4-helper__rent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 0.875rem; }
 .s4-helper__rent button { min-height: 32px; padding: 4px 10px; }
 .s4-helper__dismiss { justify-self: start; min-height: 32px; padding: 4px 10px; font-size: 0.828rem; display: inline-flex; align-items: center; gap: 5px; }

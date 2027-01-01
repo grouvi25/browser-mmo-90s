@@ -415,7 +415,14 @@ describe('бой: случайные бои с проверкой каждого
           ? (await testPrisma.helper.create({ data: { characterId: f.id, name: 'Пит', kind: 'COMBAT', professionCode: 'loader' } })).id
           : (await testPrisma.characterPet.create({ data: { characterId: f.id, code: 'dog', name: 'Пёс' } })).id
         const tactic = ['ATTACK', 'STANDARD', 'DEFENSIVE'][Math.floor(rnd() * 3)]
-        await arrange(id, s => { (partOf(s, f) as unknown as Record<string, unknown>)[body] = { ...figure(body, rowId, { x: 0, y: 0 }, 50 + Math.floor(rnd() * 50) * 5), ...(body === 'helper' ? { tactic } : {}), summoned: false, position: undefined } })
+        // Половина помощников одета (Дима 02.01): оружие в руках, броня с прибавками.
+        const dressed = body === 'helper' && rnd() < 0.5
+        if (dressed) {
+          const onHelper = { isEquipped: false, status: 'EQUIPPED', helperId: rowId }
+          for (const hand of ['LEFT_HAND', 'RIGHT_HAND'] as const) if (rnd() < 0.6) await gun(f, hand, rnd() < 0.5 ? {} : { weaponType: 'KNIFE', maxRange: 1 }, onHelper)
+          for (const slot of ['HEAD', 'CHEST', 'LEGS']) if (rnd() < 0.6) await give(f, { type: 'ARMOR', armor: Math.floor(rnd() * 20) }, { ...onHelper, armorSlot: slot, bonuses: bonuses({ stats: { end: 1 + Math.floor(rnd() * 20), agi: 1 + Math.floor(rnd() * 20) }, charms: { antiCrit: Math.floor(rnd() * 30) } }) })
+        }
+        await arrange(id, s => { (partOf(s, f) as unknown as Record<string, unknown>)[body] = { ...figure(body, rowId, { x: 0, y: 0 }, 50 + Math.floor(rnd() * 50) * 5), ...(body === 'helper' ? { tactic, dressed } : {}), summoned: false, position: undefined } })
         await BattleService.summonCompanion(id, f.userId, body)
       }
     }
@@ -512,6 +519,8 @@ describe('бой: случайные бои с проверкой каждого
       const worn = await testPrisma.itemInstance.findMany({ where: { ownerId: f.id, isEquipped: true, template: { type: { in: ['WEAPON', 'ARMOR'] } } } })
       const slots = worn.map(i => i.armorSlot)
       expect(new Set(slots).size, `${where}: две вещи на одном месте (${slots.join(', ')})`).toBe(slots.length)
+      // Вещь помощника хозяин в бою не забирает: она либо на нём, либо сломалась и лежит в сумке.
+      expect(await testPrisma.itemInstance.count({ where: { ownerId: f.id, helperId: { not: null }, OR: [{ isEquipped: true }, { status: { not: 'EQUIPPED' } }] } }), `${where}: вещь помощника`).toBe(0)
     }
     // Урон участников сходится с журналом боя.
     const log = await testPrisma.battleTurn.findMany({ where: { battleId: id, action: 'ATTACK' } })

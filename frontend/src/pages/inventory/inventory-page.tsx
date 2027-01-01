@@ -27,6 +27,7 @@ import { X } from 'lucide-react'
 import { OutfitBar } from './outfit-bar'
 import { GearSummaryDialog, ItemSetupDialog } from './item-setup'
 import { inventoryApi } from '../../shared/api/inventory.api'
+import { helpersApi } from '../../shared/api/strategy.api'
 import { shopApi } from '../../shared/api/shop.api'
 import { ARMOR_SLOT_LABELS, QUALITY_LABELS, effectLabel, healLabel, type ItemInstance } from '../../shared/types/api.types'
 import { ApiError } from '../../shared/api/client'
@@ -203,15 +204,23 @@ export function InventoryPage() {
   const fail = (err: unknown, fallback: string) =>
     showMsg('error', err instanceof ApiError ? err.message : fallback)
 
+  // Дима 02.01: «надеть на себя или на помощника». Кого одеваем, решает переключатель над
+  // вещами: фигура, «Надеть» и «Снять» работают с выбранным.
+  const helpers = useQuery({ queryKey: ['helpers'], queryFn: helpersApi.list })
+  const fighter = helpers.data?.items?.find(h => h.kind === 'COMBAT')
+  const [forHelper, setForHelper] = useState(params.get('wearer') === 'helper')
+  const helper = forHelper ? fighter : undefined
+
   const inBattle = char?.status === 'IN_BATTLE'
   const refresh = () => {
+    void qc.invalidateQueries({ queryKey: ['helpers'] })
     void qc.invalidateQueries({ queryKey: ['inventory'] })
     void qc.invalidateQueries({ queryKey: ['character'] })
   }
 
   const equipMut = useMutation({
-    mutationFn: ({ id, hand }: { id: string; hand?: 'LEFT_HAND' | 'RIGHT_HAND' }) => inventoryApi.equip(id, hand),
-    onSuccess: () => { refresh(); showMsg('success', 'Предмет надет') },
+    mutationFn: async ({ id, hand }: { id: string; hand?: 'LEFT_HAND' | 'RIGHT_HAND' }) => { if (helper) await helpersApi.wear(helper.id, id, hand); else await inventoryApi.equip(id, hand) },
+    onSuccess: () => { refresh(); showMsg('success', helper ? 'Надето на помощника' : 'Предмет надет') },
     onError: err => {
       const code = err instanceof ApiError ? err.code : ''
       const text = code === 'CHAR_003' ? 'Нельзя менять экипировку во время боя'
@@ -223,14 +232,17 @@ export function InventoryPage() {
     },
   })
   const unequipMut = useMutation({
-    mutationFn: (id: string) => inventoryApi.unequip(id),
+    mutationFn: async (item: ItemInstance) => { if (item.helperId) await helpersApi.takeOff(item.helperId, [item.id]); else await inventoryApi.unequip(item.id) },
     onSuccess: () => { refresh(); showMsg('success', 'Предмет снят') },
     onError: err => fail(err, 'Ошибка сервера'),
   })
   // По одной вещи и по очереди: разом запросы мешали друг другу, и часть вещей
   // оставалась надетой с ошибкой сервера (видно на восьми кольцах).
   const unequipAllMut = useMutation({
-    mutationFn: async (ids: string[]) => { for (const id of ids) await inventoryApi.unequip(id) },
+    mutationFn: async (ids: string[]) => {
+      if (helper) await helpersApi.takeOff(helper.id, ids)
+      else for (const id of ids) await inventoryApi.unequip(id)
+    },
     onSuccess: () => { refresh(); showMsg('success', 'Всё снято') },
     onError: err => { refresh(); fail(err, 'Ошибка сервера') },
   })
@@ -278,7 +290,10 @@ export function InventoryPage() {
     onError: err => fail(err, 'Ошибка'),
   })
 
-  const equipped = useMemo(() => items.filter(i => i.isEquipped), [items])
+  /** Надета на ком-то: на себе или на помощнике. */
+  const isWorn = (i: ItemInstance) => i.isEquipped || !!i.helperId
+  const helperId = helper?.id
+  const equipped = useMemo(() => items.filter(i => helperId ? i.helperId === helperId : i.isEquipped), [items, helperId])
   const armoredWorn = equipped.filter(i => (i.effective?.armor ?? i.template.armor ?? 0) > 0)
   const consumables = useMemo(
     () => items.filter(i => i.template.type === 'CONSUMABLE' && !i.isEquipped && i.status !== 'DELETED' && i.status !== 'ON_MARKET'),
@@ -289,7 +304,7 @@ export function InventoryPage() {
   // Остаётся только надетая вещь с нераспределёнными очками, иначе её не настроить.
   // №208 (Mayday 30.11): выставленное на рынок на складе не показываем — оно в «Моих лотах» рынка.
   const visible = items.filter(i => i.status !== 'DELETED' && i.status !== 'ON_MARKET' && (tab.match?.(i) ?? false)
-    && (!i.isEquipped || (i.template.allocationMode === 'PLAYER' && ((i.freePoints ?? 0) > 0
+    && (!isWorn(i) || (i.template.allocationMode === 'PLAYER' && ((i.freePoints ?? 0) > 0
       || (allocateLesson && i.id === tutorialItem)))))
   // №112 (Mayday 14.11): одинаковые вещи одной карточкой с количеством. Только показ —
   // в базе каждая вещь своя, действия карточки идут к первой из пачки.
@@ -297,7 +312,7 @@ export function InventoryPage() {
     if (!grouped) return visible.map(item => ({ item, count: 1 }))
     const loose = (i: ItemInstance) => i as ItemInstance & { usesLeft?: number | null; socketsJson?: unknown }
     const keyOf = (i: ItemInstance) => [i.template.id, i.quality, i.status, i.durabilityCurrent, i.durabilityMax, loose(i).usesLeft ?? '',
-      i.expiresAt ?? '', i.namedLevel ?? 0, i.iconVersion ?? 0, i.freePoints ?? 0, i.isEquipped, JSON.stringify(i.statAllocation ?? {}),
+      i.expiresAt ?? '', i.namedLevel ?? 0, i.iconVersion ?? 0, i.freePoints ?? 0, i.isEquipped, i.helperId ?? '', JSON.stringify(i.statAllocation ?? {}),
       JSON.stringify(i.bonuses ?? {}), JSON.stringify(loose(i).socketsJson ?? null)].join('|')
     // №291: взятое в карман — отдельной карточкой, иначе у пачки нет кнопки «В карман» для остальных.
     // Она идёт после остатка пачки: «В карман» остаётся под курсором, и второй клик не попадает в «Использовать».
@@ -337,7 +352,7 @@ export function InventoryPage() {
         disabled={!item || inBattle || undressing}
         title={item ? itemHoverText(item, 'снять') : `${label}: пусто`}
         aria-label={item ? `Снять: ${item.template.name}` : `${label}: пусто`}
-        onClick={() => item && unequipMut.mutate(item.id)}>
+        onClick={() => item && unequipMut.mutate(item)}>
         {item && <img src={instanceImage(item)} alt="" />}
       </button>
       {sockets}
@@ -347,8 +362,14 @@ export function InventoryPage() {
   return (
     <div className="inv">
       {message && <div className={`alert alert-${message.type} mb8`}>{message.text}</div>}
-      <OutfitBar disabled={inBattle} onMessage={showMsg} />
-      {char && <button type="button" className="inv-btn inv-summary-btn" onClick={() => setSummaryOpen(true)}>
+      {fighter && <div className="inv-wearer" role="group" aria-label="Кого одеваем">
+        <span>Одеваем:</span>
+        <button type="button" aria-pressed={!helper} onClick={() => setForHelper(false)}>Себя</button>
+        <button type="button" aria-pressed={!!helper} onClick={() => setForHelper(true)}>Помощника: {fighter.name}</button>
+        {helper && <small>Здоровье в бою {helper.combatHpMax ?? 0} HP. Требования вещей считаются по вам.</small>}
+      </div>}
+      {!helper && <OutfitBar disabled={inBattle} onMessage={showMsg} />}
+      {char && !helper && <button type="button" className="inv-btn inv-summary-btn" onClick={() => setSummaryOpen(true)}>
         <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
         <span>Итог комплекта</span>
       </button>}
@@ -446,11 +467,11 @@ export function InventoryPage() {
                           )}
 
                           <div className="inv-card__actions">
-                            {item.isEquipped ? (
+                            {isWorn(item) ? (
                               <button type="button" className="inv-btn" disabled={inBattle || undressing}
-                                onClick={() => unequipMut.mutate(item.id)}>
+                                onClick={() => unequipMut.mutate(item)}>
                                 <img className="gshop-frame" src={SPRITES['shop-btn-frame']} alt="" draggable={false} />
-                                <span>Снять</span>
+                                <span>{item.helperId ? 'Снять с помощника' : 'Снять'}</span>
                               </button>
                             ) : t.type === 'CONSUMABLE' ? (
                               <>
@@ -482,7 +503,7 @@ export function InventoryPage() {
                                 <span>Надеть</span>
                               </button>
                             )}
-                            {!item.isEquipped && (
+                            {!isWorn(item) && (
                               <>
                                 {!item.expiresAt && <button type="button" className="inv-btn" disabled={sellMut.isPending}
                                   onClick={async () => { if (await askConfirm(`Продать «${t.name}»${item.sellPrice != null ? ` за ${item.sellPrice.toLocaleString('ru-RU')} ₽` : ''}? Вернуть вещь будет нельзя.`)) sellMut.mutate(item.id) }}>
@@ -545,12 +566,12 @@ export function InventoryPage() {
           </section>
         </div>
 
-        <aside className="inv-doll" aria-label="Надетое снаряжение">
+        <aside className="inv-doll" aria-label={helper ? `Надето на помощника: ${helper.name}` : 'Надетое снаряжение'}>
           <div className="inv-doll__figure" aria-hidden="true" />
           {CELLS.map((cell, n) => <DollCell key={cell.slot ?? `empty-${n}`} cell={cell} />)}
           <button type="button" className="inv-doll__all"
             disabled={inBattle || equipped.length === 0 || undressing}
-            onClick={async () => { if (await askConfirm('Снять все вещи?')) unequipAllMut.mutate(equipped.map(i => i.id)) }}>
+            onClick={async () => { if (await askConfirm(helper ? 'Снять с помощника все вещи?' : 'Снять все вещи?')) unequipAllMut.mutate(equipped.map(i => i.id)) }}>
             {unequipAllMut.isPending ? 'Снимаем…' : 'Снять всё'}
           </button>
         </aside>

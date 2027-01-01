@@ -200,7 +200,8 @@ export async function repairRoutes(fastify: FastifyInstance): Promise<void> {
         })
         await tx.itemInstance.update({
           where: { id: item.id },
-          data: { durabilityCurrent: item.durabilityMax, status: 'NORMAL' },
+          // Чинить можно не снимая: надетое на себе или на помощнике остаётся надетым.
+          data: { durabilityCurrent: item.durabilityMax, status: item.isEquipped || item.helperId ? 'EQUIPPED' : 'NORMAL' },
         })
 
         await tx.repairLog.create({

@@ -145,6 +145,7 @@ export const GovernmentShopService = {
       if (item.isEquipped) {
         throw new AppError(ErrorCode.ITEM_ALREADY_EQUIPPED, 'Unequip item before selling', 400)
       }
+      if (item.helperId) throw new AppError(ErrorCode.CONFLICT, 'Вещь надета на помощника: сначала снимите её', 409)
       assertPermanent(item, 'sell')
       if (!item.template.isSellable) {
         throw new AppError(ErrorCode.ITEM_NOT_SELLABLE, 'This item cannot be sold', 400)
@@ -209,6 +210,7 @@ export const GovernmentShopService = {
     if (item.isEquipped) {
       throw new AppError(ErrorCode.ITEM_ALREADY_EQUIPPED, 'Unequip item before discarding', 400)
     }
+    if (item.helperId) throw new AppError(ErrorCode.CONFLICT, 'Вещь надета на помощника: сначала снимите её', 409)
     await prisma.itemInstance.update({
       where: { id: itemInstanceId },
       data: { status: 'DELETED' },

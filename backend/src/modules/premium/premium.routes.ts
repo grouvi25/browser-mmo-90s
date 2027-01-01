@@ -84,6 +84,21 @@ export async function helpersRoutes(fastify: FastifyInstance) {
     return reply.send(await HelpersService.dismiss(character.id, req.params.id))
   })
 
+  // Одежда боевого помощника (Дима 02.01): те же вещи, что у хозяина.
+  fastify.post<{ Params: { id: string } }>('/:id/wear', { preHandler: authenticate }, async (req, reply) => {
+    const parsed = z.object({ itemInstanceId: Id, hand: z.enum(['LEFT_HAND', 'RIGHT_HAND']).optional() }).safeParse(req.body)
+    if (!Id.safeParse(req.params.id).success || !parsed.success) return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
+    const character = await me(req.authUser.userId)
+    return reply.send(await HelpersService.wear(character.id, req.params.id, parsed.data.itemInstanceId, parsed.data.hand))
+  })
+
+  fastify.post<{ Params: { id: string } }>('/:id/take-off', { preHandler: authenticate }, async (req, reply) => {
+    const parsed = z.object({ itemInstanceIds: z.array(Id).min(1).max(30) }).safeParse(req.body)
+    if (!Id.safeParse(req.params.id).success || !parsed.success) return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
+    const character = await me(req.authUser.userId)
+    return reply.send(await HelpersService.takeOff(character.id, req.params.id, parsed.data.itemInstanceIds))
+  })
+
   // Продлить аренду первого помощника на 30 дней (Дима 15.11).
   fastify.post<{ Params: { id: string } }>('/:id/renew', { preHandler: authenticate }, async (req, reply) => {
     if (!Id.safeParse(req.params.id).success) return reply.code(422).send({ code: 'GEN_001', message: 'Validation error' })
