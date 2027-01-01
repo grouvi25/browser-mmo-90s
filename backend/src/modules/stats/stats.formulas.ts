@@ -292,16 +292,23 @@ export function calcCharacterRating(stats: RatingStats, equipped: EquippedForRat
  * С 29.11 рейтинг в очках (Дима: «1 стат это 0.3 рейта»): статы без меткости,
  * урон оружия по damagePerPoint, броня по armorPerPoint. Пустые поля берём
  * теми же значениями, с которыми бот дерётся (buildBot*Snapshot).
+ *
+ * body (задача 218, Дима 15.12: «откуда у них столько ХП, а рейт мелкий… и хп
+ * входило»): HP сверх того, что дают уровень и выносливость бота, — такие же очки,
+ * по hpPerEnd единиц, как у выносливости игрока.
  */
-export function calcBotRating(stats: Record<string, unknown>, equipment: Record<string, unknown>): number {
+export function calcBotRating(
+  stats: Record<string, unknown>, equipment: Record<string, unknown>, body?: { hpMax: number; battleLevel: number },
+): number {
   const num = (value: unknown, fallback: number) => (typeof value === 'number' && Number.isFinite(value) ? value : fallback)
   const statPoints = num(stats.str, 3) + num(stats.agi, 3) + num(stats.rea, 2) + num(stats.end, 3)
     + num(stats.luck, 1) + num(stats.agr, 1) + num(stats.aluck, 0)
   const weapon = equipment.weapon && typeof equipment.weapon === 'object' ? equipment.weapon as Record<string, unknown> : {}
   const gear = (num(weapon.minDamage, 3) + num(weapon.maxDamage, 8)) / (B.economy.namedItems.damagePerPoint || 5)
     + num(stats.armor, 2) / (B.strike.armorPerPoint || 5)
+  const extraHp = body ? Math.max(0, body.hpMax - calcHpMax(num(stats.end, 3), body.battleLevel)) / (B.character.hpPerEnd || 6) : 0
   const perPoint = (B as { rating?: { perPoint?: number } }).rating?.perPoint ?? 0.3
-  return Math.round((statPoints + gear) * perPoint * 10) / 10
+  return Math.round((statPoints + gear + extraHp) * perPoint * 10) / 10
 }
 
 /**

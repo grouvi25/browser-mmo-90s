@@ -962,7 +962,7 @@ function loadParticipantProfiles(participants: { id: string; characterId: string
       participantId: participant.id,
       name: bot?.name ?? 'Противник',
       level: bot?.battleLevel ?? 0,
-      rating: bot ? calcBotRating(bot.stats && typeof bot.stats === 'object' && !Array.isArray(bot.stats) ? bot.stats as Record<string, unknown> : {}, equipment) : null,
+      rating: bot ? calcBotRating(bot.stats && typeof bot.stats === 'object' && !Array.isArray(bot.stats) ? bot.stats as Record<string, unknown> : {}, equipment, bot) : null,
       avatar: typeof equipment.avatar === 'string' ? equipment.avatar : null,
       gender: null,
       primaryHand: mainWeapon === 'Оружие' || !mainWeapon ? shown.name : mainWeapon,

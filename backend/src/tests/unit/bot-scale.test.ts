@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { botScaleFor, scaleBot } from '../../modules/battles/bot-scale'
+import { botScaleFor, rollRatingShare, scaleBot } from '../../modules/battles/bot-scale'
 import { calcBotRating } from '../../modules/stats/stats.formulas'
 
 // Задача 203 (Дима 13.12): боты пригорода под рейтинг напавшего.
@@ -10,13 +10,36 @@ describe('Бот под силу игрока', () => {
     equipment: { weapon: { minDamage: 3, maxDamage: 8, maxRange: 1 }, armor: { HEAD: 2, CHEST: 5 }, mainWeapon: 'Труба' },
   }
 
-  it('множитель: доля рейтинга игрока, не слабее шаблона и не выше потолка', () => {
-    expect(botScaleFor(30, 10, 0.9, 20)).toBe(2.7)
-    expect(botScaleFor(30, 10, 1.1, 20)).toBe(3.3)
-    expect(botScaleFor(5, 10, 0.9, 20)).toBe(1)
-    expect(botScaleFor(1000, 10, 1, 20)).toBe(20)
-    expect(botScaleFor(0, 10, 1, 20)).toBe(1)
-    expect(botScaleFor(30, 0, 1, 20)).toBe(1)
+  it('множитель: рейтинг бота выходит на цель, не слабее шаблона и не выше потолка', () => {
+    const linear = (k: number) => 10 * k
+    expect(botScaleFor(27, linear, 20)).toBe(2.7)
+    expect(botScaleFor(33, linear, 20)).toBe(3.3)
+    expect(botScaleFor(5, linear, 20)).toBe(1)
+    expect(botScaleFor(1000, linear, 20)).toBe(20)
+    expect(botScaleFor(0, linear, 20)).toBe(1)
+    expect(botScaleFor(30, () => 0, 20)).toBe(1)
+  })
+
+  // Задача 218 (Дима 15.12): «статы как у игрока, с рандомом ±10%, и хп входило».
+  it('доля рейтинга игрока случайна между краями', () => {
+    expect(rollRatingShare([0.9, 1], () => 0)).toBe(0.9)
+    expect(rollRatingShare([0.9, 1], () => 0.5)).toBeCloseTo(0.95)
+    expect(rollRatingShare([1, 1.1], () => 1)).toBeCloseTo(1.1)
+  })
+
+  it('HP сверх уровня и выносливости входит в рейтинг, рейтинг растянутого бота равен цели', () => {
+    const body = { ...bot, hpMax: 400, battleLevel: 4 }
+    const rating = (b: typeof body) => calcBotRating(b.stats, b.equipment, b)
+    const plain = calcBotRating(bot.stats, bot.equipment)
+    // Своё HP по формуле игрока (60 + 6 за выносливость + 2 за уровень) рейтинга не прибавляет.
+    expect(rating({ ...body, hpMax: 60 + 6 * 6 + 4 * 2 })).toBe(plain)
+    // Лишние 296 HP — это 49,3 очка выносливости по 0,3.
+    expect(rating(body)).toBeCloseTo(plain + (296 / 6) * 0.3, 0)
+    for (const target of [40, 120, 180]) {
+      const k = botScaleFor(target, scale => rating(scaleBot(body, scale)), 20)
+      expect(k).toBeGreaterThan(1)
+      expect(Math.abs(rating(scaleBot(body, k)) - target)).toBeLessThan(target * 0.03)
+    }
   })
 
   it('k = 1 и без k: бот как есть', () => {
