@@ -210,6 +210,11 @@ export const helpersApi = {
   hire: (name: string, professionCode: string, kind: 'WORK' | 'COMBAT' = 'WORK') =>
     api.post<Helper>('/api/helpers', { name, kind, ...(kind === 'WORK' ? { professionCode } : {}) }, idem()),
   renew: (id: string) => api.post<{ id: string; rentPaidUntil: string; newBalance: number }>(`/api/helpers/${id}/renew`, {}, idem()),
+  /** Одежда боевого помощника: надеть вещь со склада или с себя, снять обратно в сумку. */
+  wear: (id: string, itemInstanceId: string, hand?: 'LEFT_HAND' | 'RIGHT_HAND') =>
+    api.post<{ itemId: string }>(`/api/helpers/${id}/wear`, { itemInstanceId, hand }),
+  takeOff: (id: string, itemInstanceIds: string[]) =>
+    api.post<{ taken: number }>(`/api/helpers/${id}/take-off`, { itemInstanceIds }),
   dismiss: (id: string) => api.delete<{ dismissed: string }>(`/api/helpers/${id}`),
   setTactic: (id: string, tactic: 'ATTACK' | 'STANDARD' | 'DEFENSIVE') =>
     api.patch<{ id: string; tactic: string }>(`/api/helpers/${id}/tactic`, { tactic }),

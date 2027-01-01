@@ -59,7 +59,7 @@ export function OutskirtsWardrobe({ say }: { say: Say }) {
   const level = me.data?.battleLevel ?? Infinity
   const refusal = (item: ItemInstance) => isBroken(item) ? 'сломано' : item.template.levelReq > level ? `с ${item.template.levelReq} уровня` : null
   // Что надеть нельзя — в конец списка.
-  const spare = gear.filter(item => !item.isEquipped)
+  const spare = gear.filter(item => !item.isEquipped && !item.helperId)
     .sort((a, b) => Number(!!refusal(a)) - Number(!!refusal(b)) || target(a).localeCompare(target(b), 'ru') || a.template.name.localeCompare(b.template.name, 'ru', { numeric: true }))
   const row = (item: ItemInstance, where: string, why: string | null, button: string, act: () => void) => (
     <li key={item.id} title={itemHoverText(item, where || undefined)}>

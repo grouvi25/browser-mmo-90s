@@ -990,6 +990,9 @@ model ItemInstance {
   status     ItemStatus @default(NORMAL)
   isEquipped Boolean    @default(false) @map("is_equipped")
   armorSlot  ArmorSlot? @map("armor_slot") // если экипировано, какой слот
+  /// Вещь надета на боевого помощника (Дима 02.01.2027: «надеть на себя или на
+  /// помощника»). Тогда status = EQUIPPED, а isEquipped = false: он только про хозяина.
+  helperId   String?    @map("helper_id")
 
   weight     Float
   sourceType ItemSourceType @map("source_type")
@@ -1000,6 +1003,7 @@ model ItemInstance {
   // Relations
   template         ItemTemplate @relation(fields: [templateId], references: [id])
   owner            Character    @relation("OwnerItems", fields: [ownerId], references: [id], onDelete: Cascade)
+  helper           Helper?      @relation(fields: [helperId], references: [id], onDelete: SetNull)
   itemLogs         ItemLog[]
   repairLogs       RepairLog[]
   workShiftsAsTool WorkShift[]  @relation("WorkShiftTool")
@@ -1012,6 +1016,7 @@ model ItemInstance {
   @@index([templateId])
   @@index([ownerId, status])
   @@index([expiresAt])
+  @@index([helperId])
   @@map("item_instances")
 }
 
@@ -2466,6 +2471,8 @@ model Helper {
 
   character   Character  @relation(fields: [characterId], references: [id], onDelete: Cascade)
   activeShift WorkShift? @relation(fields: [activeShiftId], references: [id])
+  /// Что надето на боевом помощнике.
+  items       ItemInstance[]
 
   @@index([characterId])
   @@map("helpers")

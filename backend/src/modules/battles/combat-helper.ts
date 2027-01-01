@@ -18,6 +18,7 @@ import { prisma } from '../../shared/db/prisma'
 import { PremiumService } from '../premium/premium.service'
 import { gridDistance, type GridPosition } from './grid'
 import { DAMAGE_STEP, roundDamage, roundHp } from './combat-hp'
+import { helperBody } from './helper-gear'
 
 /** Стартовые числа; согласуются с заказчиком, как и остальной баланс. */
 export const COMBAT_HELPER = {
@@ -50,10 +51,17 @@ export interface LiveHelper {
   /** На поле только после вызова (companions.ts, правка 28.10). */
   position?: GridPosition
   summoned?: boolean
+  /** На нём есть вещи (задача 231): удар и защита считаются с ними (helper-gear.ts). */
+  dressed?: boolean
 }
 
 export function helperHpMax(level: number): number {
   return roundHp(COMBAT_HELPER.hpBase + COMBAT_HELPER.hpPerLevel * Math.max(1, level))
+}
+
+/** Характеристики помощника без вещей (ими же он защищался и раньше). */
+export function helperBaseStats(level: number) {
+  return { agi: 2 + Math.floor(level / 2), rea: 2 + Math.floor(level / 3), end: 3 + Math.floor(level / 2), luck: 1 }
 }
 
 export function expToNextLevel(level: number): number {
@@ -108,8 +116,8 @@ export async function loadCombatHelper(characterId: string): Promise<LiveHelper 
   // Свой запрос, а не helpers.service: тот сам импортирует этот модуль.
   const first = await prisma.helper.findFirst({ where: { characterId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }], select: { id: true, rentPaidUntil: true } })
   if (first?.id === helper.id && (!first.rentPaidUntil || first.rentPaidUntil.getTime() <= Date.now())) return undefined
-  const hpMax = helperHpMax(helper.combatLevel)
-  return { id: helper.id, name: helper.name, level: helper.combatLevel, tactic: helper.tactic, hp: hpMax, hpMax, alive: true, damageDealt: 0 }
+  const { hpMax, dressed } = await helperBody(helper.id, helper.combatLevel)
+  return { id: helper.id, name: helper.name, level: helper.combatLevel, tactic: helper.tactic, hp: hpMax, hpMax, alive: true, damageDealt: 0, ...(dressed ? { dressed } : {}) }
 }
 
 /** Опыт за бой: урон помощника и итог хозяина. Возвращает новый уровень. */

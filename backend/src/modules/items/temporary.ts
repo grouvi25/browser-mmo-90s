@@ -36,7 +36,7 @@ export async function runTemporaryItems(now = new Date()): Promise<number> {
         where: { ownerId, expiresAt: { lte: now }, status: { notIn: ['DELETED', 'CONSUMED'] } }, select: { id: true, isEquipped: true },
       })
       if (!due.length) return 0
-      await tx.itemInstance.updateMany({ where: { id: { in: due.map(item => item.id) } }, data: { status: 'DELETED', isEquipped: false, armorSlot: null } })
+      await tx.itemInstance.updateMany({ where: { id: { in: due.map(item => item.id) } }, data: { status: 'DELETED', isEquipped: false, armorSlot: null, helperId: null } })
       await tx.itemLog.createMany({ data: due.map(item => ({ itemId: item.id, characterId: ownerId, actionCode: 'STATUS_CHANGED' as const, details: { reason: 'EXPIRED' } })) })
       if (due.some(item => item.isEquipped)) await syncHpWithGear(tx, ownerId)
       return due.length

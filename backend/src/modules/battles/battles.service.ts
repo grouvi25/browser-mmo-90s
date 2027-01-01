@@ -6,8 +6,9 @@ import { buffTotals, effectText, liveEffects, parseActiveEffects, parseUseEffect
 import { loadCombatDog, type LiveDog } from './combat-dog'
 import { armsHolding, heldWeapon, registerWound, woundedArmor, woundedBotEquip, type Wounds } from './wounds'
 import { scaleBot } from './bot-scale'
-import { awardCombatHelper, damageHelper, helperIntercepts, loadCombatHelper, type LiveHelper } from './combat-helper'
-import { INTERCEPT_MARK, companionCells, companionDamage, companionDefenceStats, companionTurn, damageCompanion, parseCompanionId, summonCell, type CompanionEvent, type CompanionKind, type CompanionOwner, type CompanionStrike } from './companions'
+import { loadDressedHelper, type DressedHelper } from './helper-gear'
+import { COMBAT_HELPER, awardCombatHelper, damageHelper, helperIntercepts, loadCombatHelper, type LiveHelper } from './combat-helper'
+import { INTERCEPT_MARK, companionCells, companionDamage, companionDefenceStats, companionStrike, companionTurn, damageCompanion, parseCompanionId, summonCell, type CompanionEvent, type CompanionKind, type CompanionOwner, type CompanionStrike } from './companions'
 import { prisma } from '../../shared/db/prisma'
 import { BattleRedis, AntiFarmRedis } from '../../shared/db/redis'
 import { CharactersRepository } from '../characters/characters.repository'
@@ -138,29 +139,31 @@ function idleNote(turn: { idle?: ZonalTurnInput['idle'] }): { logLine?: string }
 }
 
 /** Строка журнала для хода фигуры: удар или шаг (companions.ts). */
-function companionRecord(
+function companionEventRecords(
   battleId: string,
   roundNumber: number,
   e: CompanionEvent,
   target: (targetId: string) => Record<string, string | null | undefined>,
-) {
+): Prisma.BattleTurnCreateManyInput[] {
   const actor = e.kind === 'helper' ? { actorHelperId: e.owner.helper?.id } : { actorPetId: e.owner.dog?.id }
   if (e.type === 'move') {
-    return { battleId, roundNumber, ...actor, action: 'MOVE' as BattleAction, fromX: e.from.x, fromY: e.from.y, toX: e.to.x, toY: e.to.y }
+    return [{ battleId, roundNumber, ...actor, action: 'MOVE' as BattleAction, fromX: e.from.x, fromY: e.from.y, toX: e.to.x, toY: e.to.y }]
   }
-  return {
+  return [e.strike, ...(e.more ?? [])].map(strike => ({
     battleId, roundNumber, ...actor, ...target(e.targetId),
-    action: 'ATTACK' as BattleAction, hit: e.strike.hit, dodge: !e.strike.hit, crit: e.strike.crit,
-    rawDamage: e.strike.rawDamage ?? e.strike.damage, finalDamage: e.strike.damage, zone: e.strike.zone ?? null,
-    logLine: e.strike.note ?? null,
-  }
+    action: 'ATTACK' as BattleAction, hit: strike.hit || !!strike.block, dodge: !strike.hit && !strike.block, block: !!strike.block,
+    crit: strike.crit, blockPierced: !!strike.blockPierced,
+    rawDamage: strike.rawDamage ?? strike.damage, finalDamage: strike.damage, zone: strike.zone ?? null,
+    weaponId: strike.weaponId ?? null, sourceHand: strike.sourceHand ?? null,
+    logLine: [strike.log, strike.note].filter(Boolean).join(', ') || null,
+  }))
 }
 
-/** Событие хода фигуры для ответа клиенту (анимация и хроника раунда). */
-function companionTurnEvent(e: CompanionEvent) {
+/** События хода фигуры для ответа клиенту (анимация и хроника раунда). */
+function companionTurnEvents(e: CompanionEvent): Record<string, unknown>[] {
   return e.type === 'move'
-    ? { actor: e.kind, action: 'move', to: e.to, hit: false, dodge: false, block: false, crit: false, lucky: false, blockPierced: false, rawDamage: 0, finalDamage: 0, counterDamage: 0, logParts: [] }
-    : { actor: e.kind, action: 'attack', hit: e.strike.hit, dodge: !e.strike.hit, block: false, crit: e.strike.crit, lucky: false, blockPierced: false, rawDamage: e.strike.damage, finalDamage: e.strike.damage, counterDamage: 0, zone: e.strike.zone, logParts: e.strike.note ? [e.strike.note] : [] }
+    ? [{ actor: e.kind, action: 'move', to: e.to, hit: false, dodge: false, block: false, crit: false, lucky: false, blockPierced: false, rawDamage: 0, finalDamage: 0, counterDamage: 0, logParts: [] }]
+    : [e.strike, ...(e.more ?? [])].map(strike => ({ actor: e.kind, action: 'attack', hit: strike.hit, dodge: !strike.hit && !strike.block, block: !!strike.block, crit: strike.crit, lucky: false, blockPierced: !!strike.blockPierced, rawDamage: strike.damage, finalDamage: strike.damage, counterDamage: 0, zone: strike.zone, logParts: strike.note ? [strike.note] : [] }))
 }
 
 function recordWeaponDamage(part: LiveParticipant, weapon: ItemWithTemplate | null | undefined, damage: number): void {
@@ -397,7 +400,7 @@ async function applyPendingUtility(state: LiveBattleState, part: LiveParticipant
         : 'LEFT_HAND'
       const itemId = changeParts.length >= 3 ? changeParts.slice(2).join(':') : changeParts[1]
       const item = await ItemsRepository.findInstanceById(itemId)
-      if (item && item.ownerId === char.id && item.template.type === 'WEAPON' && item.status !== 'BROKEN') {
+      if (item && item.ownerId === char.id && item.template.type === 'WEAPON' && item.status !== 'BROKEN' && !item.helperId) {
         const occupied = await ItemsRepository.findEquippedBySlot(char.id, hand)
         if (occupied && occupied.id !== itemId) await ItemsRepository.unequip(occupied.id)
         await ItemsRepository.equip(itemId, hand)
@@ -484,7 +487,11 @@ async function battleScene(battleId: string): Promise<BattleScene> {
   return (await prisma.houseSiege.count({ where: { battleId } })) > 0 ? 'HOUSE_SIEGE' : null
 }
 
-export async function buildAttackerSnapshotAsync(
+export async function buildAttackerSnapshotAsync(...args: Parameters<typeof buildAttackerSnapshot>): Promise<AttackerSnapshot> {
+  return buildAttackerSnapshot(...args)
+}
+
+export function buildAttackerSnapshot(
   char: CharacterWithStats,
   weapon: ItemWithTemplate | null,
   weaponSkillLevel: number,
@@ -492,7 +499,7 @@ export async function buildAttackerSnapshotAsync(
   gear: GearBonuses,
   /** Надетое у того, кого бьём: его минус-обереги срезают наши. */
   opponentGear: GearBonuses = EMPTY_GEAR,
-): Promise<AttackerSnapshot> {
+): AttackerSnapshot {
   // Сытая собака из Зоомагазина добавляет к характеристикам (правка заказчика),
   // надетые вещи — тоже (правка 26.10).
   const buffs = buffTotals(parseActiveEffects(char.activeEffects))
@@ -788,6 +795,114 @@ interface RoundFighter {
 /** Удар бойца по чужому помощнику или собаке на поле. */
 interface FigureHit { actor: LiveParticipant; owner: LiveParticipant; kind: CompanionKind; r: HandStrikeResult }
 
+/** Защита цели для удара по формулам бойца: игрок, бот, помощник в вещах или обычная фигура. */
+interface StrikeTarget {
+  gear: GearBonuses
+  hp: number
+  blocked: BodyZone[]
+  armorOf: (zone: BodyZone) => number
+  defence: (attackerGear: GearBonuses) => DefenderSnapshot
+}
+
+/** Одетый помощник в раунде: его вещи и что в них изнашивать. */
+interface DressedRound { me: DressedHelper; zones: BodyZone[]; used: Set<ItemWithTemplate> }
+
+/** Вещи вызванных помощников; раздетые в списке не появляются и бьются, как раньше. */
+async function loadDressed(participants: readonly LiveParticipant[]): Promise<Map<string, DressedRound>> {
+  const out = new Map<string, DressedRound>()
+  for (const part of participants) {
+    if (!part.helper?.dressed || !part.helper.summoned || !part.helper.alive) continue
+    const me = await loadDressedHelper(part.helper.id, part.helper.level)
+    if (me) out.set(part.participantId, { me, zones: [], used: new Set() })
+  }
+  return out
+}
+
+/** Износ вещей помощника по тем же правилам, что у хозяина. */
+async function wearDressed(dressed: Map<string, DressedRound>): Promise<void> {
+  for (const { me, zones, used } of dressed.values()) {
+    for (const weapon of used) {
+      const lost = rollWear(1, BalanceConfig.durability.weaponLossPerBattle)
+      if (lost > 0) await ItemsRepository.updateDurability(weapon.id, Math.max(0, weapon.durabilityCurrent - lost))
+    }
+    await applyZonalArmorWear(me.armor, zones)
+  }
+}
+
+/** Защита фигуры: помощник в вещах держит удар, как боец, остальные — как бот их уровня. */
+function figureTarget(owner: CompanionOwner, kind: CompanionKind, dressed: DressedRound | undefined): StrikeTarget {
+  const hp = (kind === 'helper' ? owner.helper : owner.dog)!.hp
+  if (kind === 'helper' && dressed) {
+    const { char, armor, gear, weaponLeft, weaponRight } = dressed.me
+    const list = armorListFromEquipped(armor, char, [weaponLeft, weaponRight])
+    return { gear, hp, blocked: [], armorOf: zone => armorOfZone(list, zone), defence: attacker => buildDefenderSnapshot(char, armor, gear, 0, weaponLeft, attacker) }
+  }
+  return { gear: EMPTY_GEAR, hp, blocked: [], armorOf: () => 1, defence: () => buildBotDefenderSnapshot({ ...companionDefenceStats(owner, kind), armor: 1 }) }
+}
+
+const weaponOf = (me: DressedHelper, hand: AttackHand) => hand === 'RIGHT_HAND' ? me.weaponRight : me.weaponLeft
+/** Дальность помощника: самое дальнобойное, что у него в руках. */
+const helperRange = (dressed: DressedRound | undefined) => dressed
+  ? Math.max(weaponRangeOf(dressed.me.weaponLeft), weaponRangeOf(dressed.me.weaponRight)) : 1
+
+/**
+ * Удары одетого помощника по формулам бойца: по удару с каждой руки с оружием,
+ * без оружия один кулаком. Тактика двигает урон, как и раньше.
+ */
+function helperGearStrikes(tactic: LiveHelper['tactic'], dressed: DressedRound, target: StrikeTarget, distance: number): CompanionStrike[] {
+  const { me } = dressed
+  const armed = (['LEFT_HAND', 'RIGHT_HAND'] as const).filter(hand => weaponOf(me, hand))
+  const hands = (armed.length ? armed : ['LEFT_HAND' as const]).filter(hand => weaponRangeOf(weaponOf(me, hand)) >= distance)
+  if (hands.length === 0) return []
+  const share = COMBAT_HELPER.tactics[tactic].damage
+  const snapOf = (hand: AttackHand) => {
+    const snap = buildAttackerSnapshot(me.char, weaponOf(me, hand), 0, me.armor, me.gear, target.gear)
+    return { ...snap, outgoingDamageMultiplier: (snap.outgoingDamageMultiplier ?? 1) * share, damageMastery: (snap.damageMastery ?? 0) * share }
+  }
+  const snaps = Object.fromEntries(hands.map(hand => [hand, snapOf(hand)])) as Partial<Record<AttackHand, AttackerSnapshot>>
+  const res = executeStrikes({
+    attackerSnap: snaps[hands[0]]!, attackerSnaps: snaps,
+    weaponIds: { LEFT_HAND: me.weaponLeft?.id ?? null, RIGHT_HAND: me.weaponRight?.id ?? null },
+    // Помощник не получает ни ответки, ни отражения: сам по себе он их и раньше не ловил.
+    defenderSnap: { ...target.defence(me.gear), reflectShare: 0 },
+    zoneArmorFor: target.armorOf,
+    attackZones: hands.map(() => randomZone()), attackHands: hands,
+    blockedZones: target.blocked, defenderHp: target.hp, noCounter: true,
+  })
+  return res.results.map(r => {
+    const hit = r.hit && !r.dodge && !r.block
+    const weapon = weaponOf(me, r.sourceHand)
+    if (hit && weapon) dressed.used.add(weapon)
+    return {
+      hit, crit: r.crit, damage: hit ? r.finalDamage : 0, rawDamage: r.rawDamage, zone: r.zone, settled: true,
+      block: r.block, blockPierced: r.blockPierced, weaponId: r.weaponId, sourceHand: r.sourceHand, log: r.logParts.join(', '),
+    }
+  })
+}
+
+/**
+ * Чем помощник бьёт в этот ход: свой удар от уровня (только вплотную) или вещи.
+ * Свой удар заменяет самый слабый из ударов вещами, если он сильнее: одетый
+ * помощник не бывает слабее раздетого.
+ */
+function bestHelperStrikes(natural: CompanionStrike | null, gear: CompanionStrike[]): CompanionStrike[] {
+  if (gear.length === 0) return natural ? [natural] : []
+  if (!natural?.hit) return gear
+  const weakest = gear.reduce((low, strike, index) => strike.damage < gear[low].damage ? index : low, 0)
+  return natural.damage > gear[weakest].damage ? gear.map((strike, index) => index === weakest ? natural : strike) : gear
+}
+
+/** Защита игрока от удара помощника вещами: блоки, раны и обереги работают, как против бойца. */
+function fighterTarget(part: LiveParticipant, me: RoundFighter): StrikeTarget {
+  const gear = gearOf([me.weaponLeft, me.weaponRight, ...me.armor])
+  const list = armorListFromEquipped(me.armor, me.char, [me.weaponLeft, me.weaponRight])
+  return {
+    gear, hp: part.hpCurrent, blocked: me.turn.blockZones,
+    armorOf: woundedArmor(part, zone => armorOfZone(list, zone)),
+    defence: attacker => buildDefenderSnapshot(me.char, me.armor, gear, 0, me.weaponLeft, attacker),
+  }
+}
+
 /** Живая чужая фигура на поле с таким адресом, иначе null. */
 function enemyFigure(state: LiveBattleState, actor: LiveParticipant, targetId: string | undefined) {
   const parsed = parseCompanionId(targetId)
@@ -798,10 +913,9 @@ function enemyFigure(state: LiveBattleState, actor: LiveParticipant, targetId: s
 }
 
 /**
- * Боец бьёт чужого помощника или собаку теми же формулами удара, защита фигуры — как
- * у бота её уровня. Вернёт null, если цель не фигура; пустой список — не достал.
+ * Боец бьёт чужого помощника или собаку теми же формулами удара. Вернёт null, если цель не фигура; пустой список — не достал.
  */
-async function strikeFigure(state: LiveBattleState, actor: LiveParticipant, me: RoundFighter, boardOf: () => PositionedParticipant[]): Promise<FigureHit[] | null> {
+async function strikeFigure(state: LiveBattleState, actor: LiveParticipant, me: RoundFighter, boardOf: () => PositionedParticipant[], dressed: Map<string, DressedRound>): Promise<FigureHit[] | null> {
   const target = enemyFigure(state, actor, me.turn.targetParticipantId)
   if (!target) return null
   const { owner, body, kind } = target
@@ -817,16 +931,16 @@ async function strikeFigure(state: LiveBattleState, actor: LiveParticipant, me: 
   const wr = (me.weaponRight?.template.weaponType ?? 'MELEE') as Parameters<typeof WeaponSkillsRepository.findOrCreate>[1]
   const [sl, sr] = await Promise.all([WeaponSkillsRepository.findOrCreate(me.char.id, wl), WeaponSkillsRepository.findOrCreate(me.char.id, wr)])
   const gear = gearOf([me.weaponLeft, me.weaponRight, ...me.armor])
-  const [aL, aR] = await Promise.all([
-    buildAttackerSnapshotAsync(me.char, me.weaponLeft, sl.skillLevel, me.armor, gear),
-    buildAttackerSnapshotAsync(me.char, me.weaponRight, sr.skillLevel, me.armor, gear),
-  ])
+  const outfit = kind === 'helper' ? dressed.get(owner.participantId) : undefined
+  const defender = figureTarget(owner, kind, outfit)
+  const aL = buildAttackerSnapshot(me.char, me.weaponLeft, sl.skillLevel, me.armor, gear, defender.gear)
+  const aR = buildAttackerSnapshot(me.char, me.weaponRight, sr.skillLevel, me.armor, gear, defender.gear)
   const res = executeStrikes({
     attackerSnap: aL,
     attackerSnaps: { LEFT_HAND: aL, RIGHT_HAND: aR },
     weaponIds: { LEFT_HAND: me.weaponLeft?.id ?? null, RIGHT_HAND: me.weaponRight?.id ?? null },
-    defenderSnap: buildBotDefenderSnapshot({ ...companionDefenceStats(owner, kind), armor: 1 }),
-    zoneArmorFor: () => 1,
+    defenderSnap: defender.defence(gear),
+    zoneArmorFor: defender.armorOf,
     attackZones: me.turn.attackZones,
     attackHands: me.turn.attackHands,
     blockedZones: [],
@@ -836,6 +950,7 @@ async function strikeFigure(state: LiveBattleState, actor: LiveParticipant, me: 
   for (const r of res.results) {
     if (r.hit && !r.dodge && !r.block) {
       damageCompanion(body, r.finalDamage)
+      outfit?.zones.push(r.zone)
       actor.hitsLanded++
       recordWeaponDamage(actor, r.sourceHand === 'RIGHT_HAND' ? me.weaponRight : me.weaponLeft, r.finalDamage)
     }
@@ -854,10 +969,21 @@ function figuresAct(
   fighters: ReadonlyMap<string, RoundFighter>,
   hitZones: Map<string, BodyZone[]>,
   board: () => PositionedParticipant[],
+  dressed: Map<string, DressedRound>,
 ): CompanionEvent[] {
+  /** Свой удар фигуры: в случайную зону, броня зоны режет его и изнашивается (№114). */
+  const settle = (hit: CompanionStrike, armor: EquipArmorLike[], defence: number) => {
+    const zone = randomZone()
+    hit.rawDamage = hit.damage
+    // Броня срабатывает с тем же шансом, что и от удара игрока (Дима 24.12).
+    hit.damage = companionDamageHp(hit.damage, Math.random() < calcArmorChance(defence) ? calcArmorFlat(armorOfZone(armor, zone), 0) : 0)
+    hit.zone = zone
+    hit.settled = true
+  }
   const events: CompanionEvent[] = []
   for (const owner of owners) {
     for (const kind of ['helper', 'dog'] as const) {
+      const outfit = kind === 'helper' ? dressed.get(owner.participantId) : undefined
       const enemies = [
         ...state.participants.filter(p => p.side !== owner.side && p.isAlive && !p.isSurrendered)
           .map(p => ({ id: p.participantId, side: p.side, position: p.position })),
@@ -868,22 +994,36 @@ function figuresAct(
         owner, kind, enemies,
         ownerTargetId: fighters.get(owner.participantId)?.turn.targetParticipantId ?? null,
         board,
+        range: kind === 'helper' ? helperRange(outfit) : 1,
+        hits: target => {
+          const from = (kind === 'helper' ? owner.helper : owner.dog)!.position!
+          const distance = gridDistance(from, target.position)
+          const figure = parseCompanionId(target.id)
+          const victimOwner = state.participants.find(p => p.participantId === (figure?.ownerParticipantId ?? target.id))!
+          const victim = figure ? undefined : fighters.get(target.id)
+          const victimOutfit = figure?.kind === 'helper' ? dressed.get(figure.ownerParticipantId) : undefined
+          const natural = distance <= 1 ? companionStrike(owner, kind) : null
+          // №114 (Amadeus 14.11): пёс и пит бьют игрока в случайную зону, броня зоны
+          // режет урон и изнашивается. Одетого помощника вещи прикрывают так же.
+          if (natural?.hit && victim) {
+            const items = [victim.weaponLeft, victim.weaponRight, ...victim.armor]
+            settle(natural, armorListFromEquipped(victim.armor, victim.char, [victim.weaponLeft, victim.weaponRight]), masteryBalance(gearOf(items), EMPTY_GEAR, 'defense'))
+          } else if (natural?.hit && victimOutfit) {
+            const { me } = victimOutfit
+            settle(natural, armorListFromEquipped(me.armor, me.char, [me.weaponLeft, me.weaponRight]), masteryBalance(me.gear, EMPTY_GEAR, 'defense'))
+          }
+          if (kind !== 'helper' || !outfit) return natural ? [natural] : []
+          return bestHelperStrikes(natural, helperGearStrikes(owner.helper!.tactic, outfit, figure
+            ? figureTarget(victimOwner, figure.kind, victimOutfit)
+            : fighterTarget(victimOwner, victim!), distance))
+        },
         strike: (targetId, hit) => {
           if (!hit.hit) return
           const body = kind === 'helper' ? owner.helper! : owner.dog!
-          // №114 (Amadeus 14.11): пёс и пит бьют игрока в случайную зону, броня зоны
-          // режет урон и изнашивается. С 18.12 (Дима) их удар ещё и ранит зону.
           const victimCtx = parseCompanionId(targetId) ? undefined : fighters.get(targetId)
-          if (victimCtx) {
-            const zone = BODY_ZONES[Math.floor(Math.random() * BODY_ZONES.length)]
-            const armor = armorOfZone(armorListFromEquipped(victimCtx.armor, victimCtx.char, [victimCtx.weaponLeft, victimCtx.weaponRight]), zone)
-            hit.rawDamage = hit.damage
-            // Броня срабатывает с тем же шансом, что и от удара игрока (Дима 24.12).
-            const defense = masteryBalance(gearOf([victimCtx.weaponLeft, victimCtx.weaponRight, ...victimCtx.armor]), EMPTY_GEAR, 'defense')
-            hit.damage = companionDamageHp(hit.damage, Math.random() < calcArmorChance(defense) ? calcArmorFlat(armor, 0) : 0)
-            hit.zone = zone
+          if (victimCtx && hit.zone) {
             const zones = hitZones.get(targetId) ?? []
-            zones.push(zone)
+            zones.push(hit.zone)
             hitZones.set(targetId, zones)
           }
           body.damageDealt += hit.damage
@@ -892,6 +1032,7 @@ function figuresAct(
             const otherOwner = state.participants.find(p => p.participantId === other.ownerParticipantId)
             const otherBody = otherOwner && (other.kind === 'helper' ? otherOwner.helper : otherOwner.dog)
             if (otherBody) damageCompanion(otherBody, hit.damage)
+            if (other.kind === 'helper' && hit.zone) dressed.get(other.ownerParticipantId)?.zones.push(hit.zone)
             return
           }
           const victim = state.participants.find(p => p.participantId === targetId)
@@ -927,7 +1068,7 @@ function figureTurnRecords(battleId: string, state: LiveBattleState, hits: Figur
       rawDamage: t.r.rawDamage, finalDamage: t.r.finalDamage,
       logLine: t.r.logParts.join(', '),
     })),
-    ...events.map(e => companionRecord(battleId, roundNumber, e, targetId => {
+    ...events.flatMap(e => companionEventRecords(battleId, roundNumber, e, targetId => {
       const other = parseCompanionId(targetId)
       if (!other) return { targetCharId: state.participants.find(p => p.participantId === targetId)?.characterId ?? null }
       const otherOwner = state.participants.find(p => p.participantId === other.ownerParticipantId)
@@ -969,7 +1110,7 @@ async function applyTurnSwaps(
       forget(hand)
     } else {
       const item = await ItemsRepository.findInstanceById(itemInstanceId)
-      if (!item || item.ownerId !== characterId || item.template.type !== 'WEAPON' || item.status === 'BROKEN' || item.status === 'DELETED') {
+      if (!item || item.ownerId !== characterId || item.template.type !== 'WEAPON' || item.status === 'BROKEN' || item.status === 'DELETED' || item.helperId) {
         throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Оружие недоступно', 400)
       }
       // Рука занята — прежнее оружие уходит в сумку, иначе в одной руке оказалось бы два.
@@ -993,7 +1134,7 @@ async function applyTurnSwaps(
   if (turn.swapArmor) {
     const item = await ItemsRepository.findInstanceById(turn.swapArmor.itemInstanceId)
     const slot = item?.template.armorSlot
-    if (!item || item.ownerId !== characterId || item.template.type !== 'ARMOR' || !slot || item.status === 'BROKEN' || item.status === 'DELETED') {
+    if (!item || item.ownerId !== characterId || item.template.type !== 'ARMOR' || !slot || item.status === 'BROKEN' || item.status === 'DELETED' || item.helperId) {
       throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Броня недоступна', 400)
     }
     const occupied = await ItemsRepository.findEquippedBySlot(characterId, slot)
@@ -1984,7 +2125,7 @@ export const BattleService = {
         if (!targetItemId) throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'No item specified', 400)
         const item = await ItemsRepository.findInstanceById(targetItemId)
         if (!item || item.ownerId !== char.id) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
-        if (item.template.type !== 'WEAPON' || item.status === 'BROKEN') {
+        if (item.template.type !== 'WEAPON' || item.status === 'BROKEN' || item.helperId) {
           throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Invalid weapon', 400)
         }
         playerPart.pendingAction = `${action}:${weaponHand}:${targetItemId}`
@@ -2005,6 +2146,8 @@ export const BattleService = {
           throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your weapon', 403)
         if (newWeapon.status === 'BROKEN')
           throw new AppError(ErrorCode.ITEM_BROKEN, 'Weapon is broken', 400)
+        if (newWeapon.helperId)
+          throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Вещь надета на помощника', 400)
         if (newWeapon.template.type !== 'WEAPON')
           throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'Not a weapon', 400)
 
@@ -2327,15 +2470,33 @@ export const BattleService = {
     type TurnRec = { actor: 'player' | 'bot'; r: HandStrikeResult; intercepted?: boolean; companion?: CompanionKind }
     const turns: TurnRec[] = []
     const helper = playerPart.helper
+    const dressed = await loadDressed([playerPart])
+    const outfit = dressed.get(playerPart.participantId)
+    /** Чем помощник и собака бьют бота: свой удар вплотную, у одетого помощника ещё и вещи. */
+    const figureOnBot = (kind: CompanionKind) => ({
+      range: kind === 'helper' ? helperRange(outfit) : 1,
+      hits: () => {
+        const from = (kind === 'helper' ? playerPart.helper : playerPart.dog)!.position!
+        const distance = gridDistance(from, botPart.position)
+        const natural = distance <= 1 ? companionStrike(playerPart, kind) : null
+        if (kind !== 'helper' || !outfit) return natural ? [natural] : []
+        return bestHelperStrikes(natural, helperGearStrikes(helper!.tactic, outfit, {
+          gear: EMPTY_GEAR, hp: botHp, blocked: botTurn.blockZones,
+          armorOf: woundedArmor(botPart, zone => botArmorOfZone(botEquip, zone, defenderSnap.armor)),
+          defence: attacker => buildBotDefenderSnapshot(botStats, bot.battleLevel, attacker),
+        }, distance))
+      },
+    })
     /** Удар бота по вызванной фигуре хозяина: формулы те же, защита фигуры — как у бота её уровня. */
     const botStrikeCompanion = (kind: CompanionKind) => {
       const body = kind === 'helper' ? playerPart.helper : playerPart.dog
       if (!body?.summoned || !body.alive || !body.position) return
+      // По помощнику и собаке бот бьёт сам по себе: вещи хозяина их не прикрывают, только свои.
+      const target = figureTarget(playerPart, kind, kind === 'helper' ? outfit : undefined)
       const res = executeStrikes({
-        // По помощнику и собаке бот бьёт сам по себе: вещи хозяина их не прикрывают.
-        attackerSnap: buildBotAttackerSnapshot(botStats, botEquip),
-        defenderSnap: buildBotDefenderSnapshot({ ...companionDefenceStats(playerPart as unknown as CompanionOwner, kind), armor: 1 }),
-        zoneArmorFor: () => 1,
+        attackerSnap: buildBotAttackerSnapshot(botStats, botEquip, target.gear),
+        defenderSnap: target.defence(EMPTY_GEAR),
+        zoneArmorFor: target.armorOf,
         attackZones: botShots(botTurn.attackZones, gridDistance(botPart.position, body.position)),
         blockedZones: [],
         defenderHp: body.hp,
@@ -2344,6 +2505,7 @@ export const BattleService = {
       for (const r of res.results) {
         if (r.hit && !r.dodge && !r.block) {
           damageCompanion(body, r.finalDamage)
+          if (kind === 'helper') outfit?.zones.push(r.zone)
           botPart.hitsLanded++
           botPart.damageDealt += r.finalDamage
         }
@@ -2435,7 +2597,7 @@ export const BattleService = {
     // Дима 18.12: удар собаки и помощника ломает зону, как удар игрока: третье
     // попадание сбивает броню или выбивает оружие. Урон по боту прежний, без брони.
     const companionWoundsBot = (hit: CompanionStrike) => {
-      const zone = randomZone()
+      const zone = hit.zone ?? randomZone()
       hit.zone = zone
       const stripped = registerWound(botPart, zone, hit.damage, { LEFT_ARM: !!(bot.equipment as Record<string, unknown> | null)?.weapon, RIGHT_ARM: false })
       if (stripped) hit.note = stripped
@@ -2448,6 +2610,7 @@ export const BattleService = {
         enemies: [{ id: botPart.participantId, side: botPart.side, position: botPart.position }],
         ownerTargetId: botPart.participantId,
         board: () => positionedParticipants(state),
+        ...figureOnBot(kind),
         strike: (_targetId, hit) => {
           if (!hit.hit) return
           companionWoundsBot(hit)
@@ -2473,6 +2636,7 @@ export const BattleService = {
           enemies: [{ id: botPart.participantId, side: botPart.side, position: botPart.position }],
           ownerTargetId: botPart.participantId,
           board: () => positionedParticipants(state),
+          ...figureOnBot(kind),
           strike: (_targetId, hit) => {
             if (!hit.hit) return
             companionWoundsBot(hit)
@@ -2528,6 +2692,7 @@ export const BattleService = {
     }
     // Зональный износ брони — ломается то, во что бьют
     await applyZonalArmorWear(equippedArmor, botHitZonesOnPlayer)
+    await wearDressed(dressed)
 
     const battleOver = !playerPart.isAlive || !botPart.isAlive || roundNumber >= BalanceConfig.battleRounds.duel
 
@@ -2553,7 +2718,7 @@ export const BattleService = {
       ...(playerMoved ? [{ battleId, roundNumber, actorCharId: char.id, action: 'MOVE' as BattleAction, fromX: playerFrom.x, fromY: playerFrom.y, toX: playerPart.position.x, toY: playerPart.position.y }] : []),
       ...(botMoved ? [{ battleId, roundNumber, actorBotId: botPart.botId, action: 'MOVE' as BattleAction, fromX: botFrom.x, fromY: botFrom.y, toX: botPart.position.x, toY: botPart.position.y }] : []),
     ]
-    const companionRecords = companionEvents.map(e => companionRecord(battleId, roundNumber, e, () => ({ targetBotId: botPart.botId })))
+    const companionRecords = companionEvents.flatMap(e => companionEventRecords(battleId, roundNumber, e, () => ({ targetBotId: botPart.botId })))
     const blockRecords = [
       ...(blockedOnly(playerTurn, playerMoved) ? [{ battleId, roundNumber, actorCharId: char.id, action: 'BLOCK' as BattleAction, ...idleNote(playerTurn) }] : []),
       ...(blockedOnly(botTurn, botMoved) ? [{ battleId, roundNumber, actorBotId: botPart.botId, action: 'BLOCK' as BattleAction }] : []),
@@ -2583,7 +2748,7 @@ export const BattleService = {
       playerRange,
       turns: [...swapEvents,
       ...moveEvents, ...turns.map(t => ({ actor: t.actor, action: 'attack', ...t.r, intercepted: t.intercepted ?? false, ...(t.companion ? { onCompanion: t.companion } : {}) })),
-      ...companionEvents.map(companionTurnEvent)],
+      ...companionEvents.flatMap(companionTurnEvents)],
       helper: helper ? { name: helper.name, hp: helper.hp, hpMax: helper.hpMax, alive: helper.alive, tactic: helper.tactic, level: helper.level } : null,
       playerHp,
       botHp,
@@ -2822,6 +2987,7 @@ export const BattleService = {
     const roundTurns: Array<{ actor: LiveParticipant; target: LiveParticipant; r: HandStrikeResult; intercepted?: boolean }> = []
     // Удары бойцов по чужим помощникам и собакам на поле (правка 28.10).
     const companionHits: FigureHit[] = []
+    const dressed = await loadDressed(state.participants)
     const hitZones = new Map<string, BodyZone[]>()
 
     // Дима 09.12: бьют все, кто начал раунд живым, — выбитый в этом раунде
@@ -2834,7 +3000,7 @@ export const BattleService = {
       if (ctx.turn.attackZones.length === 0) continue
 
       // Цель — чужой помощник или собака на поле.
-      const figureHits = await strikeFigure(state, actor, ctx, () => teamPositioned(teamState))
+      const figureHits = await strikeFigure(state, actor, ctx, () => teamPositioned(teamState), dressed)
       if (figureHits) {
         companionHits.push(...figureHits)
         continue
@@ -2934,8 +3100,9 @@ export const BattleService = {
     const companionEvents = figuresAct(
       state,
       orderByInitiative([...contexts.values()]).map(ctx => state.participants.find(p => p.participantId === ctx.part.participantId)!),
-      contexts, hitZones, () => teamPositioned(teamState),
+      contexts, hitZones, () => teamPositioned(teamState), dressed,
     )
+    await wearDressed(dressed)
 
     // Сдавшийся здоров, но на поле не возвращается.
     for (const part of fighters) part.isAlive = part.hpCurrent > 0 && !part.isSurrendered
@@ -3019,7 +3186,7 @@ export const BattleService = {
           rawDamage: t.r.rawDamage, finalDamage: t.r.finalDamage, counterDamage: 0,
           logParts: t.r.logParts,
         })),
-        ...companionEvents.map(companionTurnEvent),
+        ...companionEvents.flatMap(companionTurnEvents),
       ],
     }
   },
@@ -3212,13 +3379,15 @@ export const BattleService = {
       [part2.participantId, { char: char2, weaponLeft: weapon2Left, weaponRight: weapon2Right, armor: armor2, turn: turn2 }],
     ])
     const figureHits: FigureHit[] = []
+    const dressed = await loadDressed([part1, part2])
     for (const [part, turn, hasMoved] of [[part1, turn1, moved1], [part2, turn2, moved2]] as const) {
       if (hasMoved || turn.attackZones.length === 0) continue
-      figureHits.push(...await strikeFigure(state, part, fighters.get(part.participantId)!, () => positionedParticipants(state)) ?? [])
+      figureHits.push(...await strikeFigure(state, part, fighters.get(part.participantId)!, () => positionedParticipants(state), dressed) ?? [])
     }
     for (const [part, hp] of [[part1, hp1], [part2, hp2]] as const) { part.hpCurrent = hp; part.isAlive = hp > 0 }
     const figureEvents = figuresAct(state, [part1, part2], fighters,
-      new Map([[part1.participantId, hitZonesOn1], [part2.participantId, hitZonesOn2]]), () => positionedParticipants(state))
+      new Map([[part1.participantId, hitZonesOn1], [part2.participantId, hitZonesOn2]]), () => positionedParticipants(state), dressed)
+    await wearDressed(dressed)
     hp1 = part1.hpCurrent
     hp2 = part2.hpCurrent
 
@@ -3302,7 +3471,7 @@ export const BattleService = {
       turns: [
       ...moveEvents, ...roundTurns.map(t => ({ actor: t.actorPart.characterId, action: 'attack', ...t.r })),
       ...figureHits.map(t => ({ actor: t.actor.characterId, action: 'attack', ...t.r })),
-      ...figureEvents.map(companionTurnEvent)],
+      ...figureEvents.flatMap(companionTurnEvents)],
       player1Hp: hp1,
       player2Hp: hp2,
       battleOver: false,

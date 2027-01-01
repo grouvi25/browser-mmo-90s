@@ -92,14 +92,14 @@ export const ItemsRepository = {
   async equip(id: string, slot: string | null): Promise<void> {
     await prisma.itemInstance.update({
       where: { id },
-      data: { isEquipped: true, status: 'EQUIPPED', armorSlot: slot as ItemInstance['armorSlot'] },
+      data: { isEquipped: true, status: 'EQUIPPED', armorSlot: slot as ItemInstance['armorSlot'], helperId: null },
     })
   },
 
   async unequip(id: string): Promise<void> {
     await prisma.itemInstance.update({
       where: { id },
-      data: { isEquipped: false, status: 'NORMAL', armorSlot: null },
+      data: { isEquipped: false, status: 'NORMAL', armorSlot: null, helperId: null },
     })
   },
 
@@ -108,7 +108,7 @@ export const ItemsRepository = {
     const broken = durabilityCurrent <= 0
     await prisma.itemInstance.update({
       where: { id },
-      data: { durabilityCurrent, ...(broken ? { status: 'BROKEN', isEquipped: false, armorSlot: null } : {}) },
+      data: { durabilityCurrent, ...(broken ? { status: 'BROKEN', isEquipped: false, armorSlot: null, helperId: null } : {}) },
     })
   },
 

@@ -14,9 +14,10 @@
 // Числа стартовые, как и у остального баланса помощника и собаки.
 // =============================================================
 import type { HelperTactic } from '@prisma/client'
-import type { BodyZone } from '@prisma/client'
+import type { AttackHand, BodyZone } from '@prisma/client'
 import {
   BATTLE_GRID,
+  canAttackTarget,
   canMoveTo,
   gridDistance,
   hexNeighbours,
@@ -26,7 +27,7 @@ import {
   type GridPosition,
   type PositionedParticipant,
 } from './grid'
-import { COMBAT_HELPER } from './combat-helper'
+import { COMBAT_HELPER, helperBaseStats } from './combat-helper'
 import { COMBAT_DOG } from './combat-dog'
 import { DAMAGE_STEP, roundDamage, roundHp } from './combat-hp'
 
@@ -134,6 +135,13 @@ export interface CompanionStrike {
   zone?: BodyZone; rawDamage?: number
   /** Третье попадание в зону сняло вещь или вывело руку (Дима 18.12: собака ломает, как игрок). */
   note?: string
+  /** Удар вещами одетого помощника (задача 231): броня цели в уроне уже учтена. */
+  settled?: boolean
+  block?: boolean
+  blockPierced?: boolean
+  weaponId?: string | null
+  sourceHand?: AttackHand
+  log?: string
 }
 
 /** Удар фигуры: числа помощника по тактике, у собаки — по её характеристикам. */
@@ -163,8 +171,7 @@ export function companionDefenceStats(owner: CompanionOwner, kind: CompanionKind
     const s = owner.dog?.stats
     return { agi: 3 + (s?.agi ?? 0), rea: 2 + (s?.rea ?? 0), end: 3 + (s?.end ?? 0), luck: 1 + (s?.luck ?? 0) }
   }
-  const level = owner.helper?.level ?? 1
-  return { agi: 2 + Math.floor(level / 2), rea: 2 + Math.floor(level / 3), end: 3 + Math.floor(level / 2), luck: 1 }
+  return helperBaseStats(owner.helper?.level ?? 1)
 }
 
 /** Урон по фигуре: при нуле она выбывает и освобождает клетку. */
@@ -182,7 +189,7 @@ export interface FieldTarget {
 
 export type CompanionEvent =
   | { kind: CompanionKind; owner: CompanionOwner; type: 'move'; from: GridPosition; to: GridPosition }
-  | { kind: CompanionKind; owner: CompanionOwner; type: 'attack'; targetId: string; strike: CompanionStrike }
+  | { kind: CompanionKind; owner: CompanionOwner; type: 'attack'; targetId: string; strike: CompanionStrike; more?: CompanionStrike[] }
 
 /**
  * Ход фигуры, как у бота: враг рядом — бьёт, нет — шаг к нему. Помощник
@@ -202,6 +209,10 @@ export function companionTurn(params: {
   ownerTargetId?: string | null
   board: () => PositionedParticipant[]
   strike: (targetId: string, hit: CompanionStrike) => void
+  /** Дальность оружия в руках помощника; без оружия бьёт только вплотную. */
+  range?: number
+  /** Удары одетого помощника по цели; без него — один свой удар. */
+  hits?: (target: FieldTarget) => CompanionStrike[]
   rnd?: () => number
 }): CompanionEvent | null {
   const { owner, kind } = params
@@ -229,12 +240,21 @@ export function companionTurn(params: {
     target = threat
   }
   if (!target) return null
-  if (gridDistance(here, target.position) <= 1) {
-    const hit = companionStrike(owner, kind, params.rnd)
-    params.strike(target.id, hit)
-    return { kind, owner, type: 'attack', targetId: target.id, strike: hit }
+  if (gridDistance(here, target.position) <= 1 || inShot(params, target)) {
+    const [hit, ...more] = params.hits?.(target) ?? [companionStrike(owner, kind, params.rnd)]
+    for (const each of [hit, ...more]) params.strike(target.id, each)
+    return { kind, owner, type: 'attack', targetId: target.id, strike: hit, ...(more.length ? { more } : {}) }
   }
   return step(params, body, target.position)
+}
+
+/** Достаёт ли помощник до цели выстрелом: дальность и чистая линия, как у бойца. */
+function inShot(params: { owner: CompanionOwner; kind: CompanionKind; range?: number; board: () => PositionedParticipant[] }, target: FieldTarget): boolean {
+  if ((params.range ?? 1) <= 1) return false
+  const board = params.board()
+  const me = board.find(p => p.participantId === companionId(params.kind, params.owner.participantId))
+  const cell = board.find(p => p.participantId === target.id)
+  return !!me && !!cell && canAttackTarget(me, cell, board, params.range!)
 }
 
 function step(

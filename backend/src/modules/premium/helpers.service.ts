@@ -20,6 +20,9 @@ import { specialToolCodes, toolFamily } from '../work/tool-substitutes'
 import { prisma } from '../../shared/db/prisma'
 import type { HelperTactic, Prisma } from '@prisma/client'
 import { expToNextLevel, helperHpMax } from '../battles/combat-helper'
+import { helperBody } from '../battles/helper-gear'
+import { assertEquippable, putOn, takeOff } from '../items/wear'
+import { syncHpWithGear } from '../items/gear-bonuses'
 import { withTransaction } from '../../shared/db/transaction'
 import { AppError } from '../../shared/errors/app-error'
 import { ErrorCode } from '../../shared/errors/error-codes'
@@ -134,6 +137,16 @@ async function assertSubscribed(characterId: string) {
   return state
 }
 
+/** Переодевать можно только своего боевого помощника и не посреди боя. */
+async function lockForDressing(tx: Prisma.TransactionClient, characterId: string, helperId: string): Promise<void> {
+  // Замок на строку помощника: два запроса разом не займут одно место двумя вещами.
+  await tx.$executeRaw`SELECT id FROM helpers WHERE id = ${helperId} FOR UPDATE`
+  const helper = await tx.helper.findUnique({ where: { id: helperId }, select: { characterId: true, kind: true, character: { select: { status: true } } } })
+  if (!helper || helper.characterId !== characterId) throw AppError.notFound('Helper', helperId)
+  if (helper.kind !== 'COMBAT') throw new AppError(ErrorCode.VALIDATION_ERROR, 'Одевают только боевого помощника', 422)
+  if (helper.character.status === 'IN_BATTLE') throw new AppError(ErrorCode.BATTLE_INVALID_ACTION, 'В бою переодевать помощника нельзя', 409)
+}
+
 export const HelpersService = {
   /** Список помощников и занятые слоты. */
   /** Тактика боевого помощника; в идущем бою меняется отдельно (BattleService). */
@@ -171,6 +184,8 @@ export const HelpersService = {
       by: ['helperId'], where: { helperId: { in: helpers.map(h => h.id) }, startedAt: { gte: dayStart } }, _count: { _all: true },
     })).map(row => [row.helperId, row._count._all]))
     const now = new Date()
+    const gearHp = new Map(await Promise.all(helpers.filter(h => h.kind === 'COMBAT')
+      .map(async h => [h.id, (await helperBody(h.id, h.combatLevel)).hpMax] as const)))
     const firstId = firstHelperId(helpers)
     return {
       dailyShiftCap: H.dailyShiftCap,
@@ -205,7 +220,8 @@ export const HelpersService = {
         tactic: helper.tactic,
         combatLevel: helper.combatLevel,
         combatExp: helper.combatExp,
-        combatHpMax: helperHpMax(helper.combatLevel),
+        // Со всем, что на нём надето.
+        combatHpMax: gearHp.get(helper.id) ?? helperHpMax(helper.combatLevel),
         combatExpToNext: expToNextLevel(helper.combatLevel),
       }
       }),
@@ -329,6 +345,33 @@ export const HelpersService = {
   },
 
   /** Уволить. Занятого не уволить: смена должна закрыться честно. */
+  /**
+   * Одеть боевого помощника (Дима 02.01): те же вещи и требования, что у хозяина.
+   * Вещь с хозяина переходит на помощника сразу, снимать её отдельно не нужно.
+   */
+  async wear(characterId: string, helperId: string, itemInstanceId: string, hand?: 'LEFT_HAND' | 'RIGHT_HAND') {
+    return withTransaction(async tx => {
+      await lockForDressing(tx, characterId, helperId)
+      const char = await tx.character.findUniqueOrThrow({ where: { id: characterId }, include: { stats: true } })
+      const item = await tx.itemInstance.findUnique({ where: { id: itemInstanceId }, include: { template: true } })
+      if (!item) throw AppError.notFound('Item', itemInstanceId)
+      if (item.helperId === helperId) throw new AppError(ErrorCode.ITEM_ALREADY_EQUIPPED, 'Уже надето на помощника', 400)
+      await assertEquippable(tx, char, { ...item, isEquipped: false })
+      await putOn(tx, characterId, item, hand, helperId)
+      if (item.isEquipped) await syncHpWithGear(tx, characterId)
+      return { itemId: item.id }
+    })
+  },
+
+  async takeOff(characterId: string, helperId: string, itemInstanceIds: string[]) {
+    return withTransaction(async tx => {
+      await lockForDressing(tx, characterId, helperId)
+      const worn = await tx.itemInstance.findMany({ where: { ownerId: characterId, helperId, id: { in: itemInstanceIds } }, select: { id: true } })
+      if (worn.length === 0) throw new AppError(ErrorCode.ITEM_NOT_EQUIPPED, 'Этой вещи на помощнике нет', 400)
+      return { taken: await takeOff(tx, characterId, worn.map(item => item.id), helperId) }
+    })
+  },
+
   async dismiss(characterId: string, helperId: string) {
     return withTransaction(async tx => {
       const helper = await tx.helper.findUnique({ where: { id: helperId } })
@@ -340,6 +383,9 @@ export const HelpersService = {
       }
       // Уволили первого — первым становится оставшийся и получает оплаченный срок.
       const all = await tx.helper.findMany({ where: { characterId }, select: { id: true, createdAt: true } })
+      // Вещи уволенного возвращаются хозяину в сумку.
+      const worn = await tx.itemInstance.findMany({ where: { helperId }, select: { id: true } })
+      await takeOff(tx, characterId, worn.map(item => item.id), helperId)
       const heir = firstHelperId(all) === helperId ? firstHelperId(all.filter(h => h.id !== helperId)) : null
       await tx.helper.delete({ where: { id: helperId } })
       if (heir) await tx.helper.update({ where: { id: heir }, data: { rentPaidUntil: helper.rentPaidUntil } })

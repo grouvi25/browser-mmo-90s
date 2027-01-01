@@ -177,7 +177,7 @@ interface PlayerDetail {
   }
   money?: { createdAt: string; amount: number; balanceAfter: number; reasonCode: string; reasonTitle: string; note: string | null }[]
   items?: {
-    id: string; isEquipped: boolean; status: string; quality: string
+    id: string; isEquipped: boolean; helperId?: string | null; status: string; quality: string
     durabilityCurrent: number; durabilityMax: number; upgradeLevel: number
     template: { code: string; name: string; type: string; priceBase: number }
   }[]
@@ -353,7 +353,7 @@ function PlayerCard({ player, onTrace, onRenamed }: {
                 <td>
                   {item.template.name}
                   {item.upgradeLevel > 0 ? ` +${item.upgradeLevel}` : ''}
-                  {item.isEquipped ? ' (надето)' : item.status === 'ON_MARKET' ? ' (на рынке)' : ''}
+                  {item.isEquipped ? ' (надето)' : item.helperId ? ' (на помощнике)' : item.status === 'ON_MARKET' ? ' (на рынке)' : ''}
                 </td>
                 <td>{item.template.type}</td>
                 <td>{item.quality}</td>

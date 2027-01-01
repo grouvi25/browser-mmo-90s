@@ -182,6 +182,8 @@ export interface ItemInstance {
   upgradeLevel: number
   status: string
   isEquipped: boolean
+  /** Надета на боевого помощника: его id. isEquipped тогда false, он только про себя. */
+  helperId?: string | null
   armorSlot: string | null
   /** Куда игрок направил броню вещи (Дима 03.12), null — по слоту. */
   armorZone?: string | null

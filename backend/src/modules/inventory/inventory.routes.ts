@@ -22,10 +22,10 @@ import { isTwoHanded, otherHand } from '../items/hands'
 import { moneyLog } from '../economy/money-log'
 import { governmentBuyPrice } from '../government-shop/government-shop.service'
 import { itemLevelReq } from '../items/temporary'
+import { assertEquippable, putOn } from '../items/wear'
 import { runMarketExpire } from '../../workers/market-expire.worker'
 import { engraveRing, engravedNames, WEDDING_RING_CODE } from '../items/wedding'
 
-const RING_SLOTS = ['RING', 'RING_2', 'RING_3', 'RING_4', 'RING_5', 'RING_6', 'RING_7', 'RING_8'] as const
 const EquipSchema = z.object({ itemInstanceId: z.string().uuid(), hand: z.enum(['LEFT_HAND', 'RIGHT_HAND']).optional() })
 const UnequipSchema = z.object({ armorSlot: z.string().optional(), itemInstanceId: z.string().uuid().optional() })
 const AllocateSchema = z.object({ itemInstanceId: z.string().uuid(), stat: z.enum(ITEM_STAT_KEYS), points: z.number().int().min(1).max(100) })
@@ -42,40 +42,6 @@ const ConfigureSchema = z.object({
     minusCharms: z.partialRecord(z.enum(CHARM_KEYS), POINTS),
   }),
 })
-
-type Tx = Prisma.TransactionClient
-type CharWithStats = Prisma.CharacterGetPayload<{ include: { stats: true } }>
-type ItemWithTemplate = Prisma.ItemInstanceGetPayload<{ include: { template: true } }>
-
-/** Можно ли надеть вещь: своя, цела, не надета, проходят требования. */
-export async function assertEquippable(tx: Tx, char: CharWithStats, item: ItemWithTemplate): Promise<void> {
-  if (item.ownerId !== char.id) throw new AppError(ErrorCode.ITEM_NOT_OWNED, 'Not your item', 403)
-  if (item.status === 'BROKEN') throw new AppError(ErrorCode.ITEM_BROKEN, 'Item is broken, repair first', 400)
-  // №208: вещь на рынке надеть нельзя — сначала снять с продажи.
-  if (item.status === 'ON_MARKET') throw new AppError(ErrorCode.CONFLICT, 'Вещь выставлена на рынок: сначала снимите её с продажи', 409)
-  if (item.status === 'DELETED' || item.status === 'CONSUMED') {
-    throw new AppError(ErrorCode.ITEM_NOT_AVAILABLE, 'Этой вещи больше нет', 409)
-  }
-  if (item.isEquipped) throw new AppError(ErrorCode.ITEM_ALREADY_EQUIPPED, 'Already equipped', 400)
-  // Обращение №44: код магазина превращался на экране в «Товара нет в продаже».
-  if (!item.template.isEquippable) {
-    throw new AppError(ErrorCode.ITEM_CANNOT_EQUIP, item.template.type === 'TOOL' ? 'Инструмент не надевают: смена берёт его со склада сама' : 'Эту вещь нельзя надеть', 400)
-  }
-  if (char.battleLevel < itemLevelReq(item)) {
-    throw new AppError(ErrorCode.ITEM_LEVEL_REQ, `Нужен боевой уровень ${itemLevelReq(item)}`, 400)
-  }
-  if (char.stats && item.template.strReq > 0 && char.stats.str < item.template.strReq) {
-    throw new AppError(ErrorCode.ITEM_LEVEL_REQ, `Нужна сила (STR) ${item.template.strReq}`, 400)
-  }
-  if (item.template.skillReq > 0 && item.template.weaponType) {
-    const skill = await tx.weaponSkill.findUnique({
-      where: { characterId_weaponType: { characterId: char.id, weaponType: item.template.weaponType } },
-    })
-    if (!skill || skill.skillLevel < item.template.skillReq) {
-      throw new AppError(ErrorCode.ITEM_LEVEL_REQ, `Нужен навык оружия ${item.template.skillReq}`, 400)
-    }
-  }
-}
 
 export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get('/', { preHandler: authenticate }, async (req: FastifyRequest, reply: FastifyReply) => {
@@ -219,83 +185,7 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
       if (!item) throw AppError.notFound('Item', parsed.data.itemInstanceId)
       await assertEquippable(tx, char, item)
 
-      // Без явной руки оружие идёт в свободную: раньше всегда в левую, и второй
-      // нож снимал первый — «в 2 руки 2 ножа нельзя взять» (правка заказчика 20.10).
-      let freeHand: 'LEFT_HAND' | 'RIGHT_HAND' = 'LEFT_HAND'
-      if (item.template.type === 'WEAPON' && !parsed.data.hand && !isTwoHanded(item.template)) {
-        const busy = await tx.itemInstance.findMany({
-          where: { ownerId: char.id, isEquipped: true, status: { not: 'DELETED' }, armorSlot: { in: ['LEFT_HAND', 'RIGHT_HAND'] } },
-          select: { armorSlot: true },
-        })
-        const taken = new Set(busy.map(entry => entry.armorSlot))
-        if (taken.has('LEFT_HAND') && !taken.has('RIGHT_HAND')) freeHand = 'RIGHT_HAND'
-      }
-      // Колец восемь (заказчик 4.11, по схеме шмота): новое идёт на первое
-      // свободное место, девятое меняет первое.
-      let ringSlot: typeof RING_SLOTS[number] = 'RING'
-      if (item.template.armorSlot === 'RING') {
-        const busy = await tx.itemInstance.findMany({
-          where: { ownerId: char.id, isEquipped: true, status: { not: 'DELETED' }, armorSlot: { in: [...RING_SLOTS] } },
-          select: { armorSlot: true },
-        })
-        const taken = new Set(busy.map(entry => entry.armorSlot))
-        ringSlot = RING_SLOTS.find(place => !taken.has(place)) ?? 'RING'
-      }
-      // Двуручное всегда в левую руку, правая освобождается (см. items/hands.ts).
-      const slot = item.template.type === 'WEAPON'
-        ? (isTwoHanded(item.template) ? 'LEFT_HAND' : parsed.data.hand ?? freeHand)
-        : item.template.armorSlot === 'RING'
-          ? ringSlot
-          : item.template.type === 'ARMOR' || item.template.type === 'SHIELD' || item.template.type === 'ACCESSORY'
-            ? item.template.armorSlot
-            : null
-      const existing = await tx.itemInstance.findMany({
-        where: {
-          ownerId: char.id,
-          isEquipped: true,
-          status: { not: 'DELETED' },
-          armorSlot: slot,
-        },
-        select: { id: true },
-      })
-      // Руки: двуручное снимает и вторую руку; в свободную руку при двуручном
-      // в другой — снимается само двуручное.
-      if (slot === 'LEFT_HAND' || slot === 'RIGHT_HAND') {
-        const other = await tx.itemInstance.findFirst({
-          where: { ownerId: char.id, isEquipped: true, status: { not: 'DELETED' }, armorSlot: otherHand(slot), id: { not: item.id } },
-          select: { id: true, template: { select: { type: true, weaponType: true } } },
-        })
-        if (other && (isTwoHanded(item.template) || isTwoHanded(other.template))) existing.push({ id: other.id })
-      }
-
-      if (existing.length > 0) {
-        await tx.itemInstance.updateMany({
-          where: { id: { in: existing.map(entry => entry.id) }, ownerId: char.id, isEquipped: true },
-          data: { isEquipped: false, status: 'NORMAL', armorSlot: null },
-        })
-        await tx.itemLog.createMany({
-          data: existing.map(entry => ({
-            itemId: entry.id,
-            characterId: char.id,
-            actionCode: 'UNEQUIPPED' as const,
-          })),
-        })
-      }
-
-      const equipped = await tx.itemInstance.updateMany({
-        where: {
-          id: item.id,
-          ownerId: char.id,
-          isEquipped: false,
-          status: { notIn: ['BROKEN', 'DELETED', 'CONSUMED'] },
-        },
-        data: { isEquipped: true, status: 'EQUIPPED', armorSlot: slot },
-      })
-      if (equipped.count !== 1) throw new AppError(ErrorCode.CONFLICT, 'Снаряжение только что изменилось, обновите страницу', 409)
-
-      await tx.itemLog.create({
-        data: { itemId: item.id, characterId: char.id, actionCode: 'EQUIPPED' },
-      })
+      await putOn(tx, char.id, item, parsed.data.hand)
       await syncHpWithGear(tx, char.id)
       return { characterId: char.id, itemId: item.id }
     })
@@ -412,7 +302,7 @@ export async function inventoryRoutes(fastify: FastifyInstance): Promise<void> {
           }
           inHands.set(entry.slot, isTwoHanded(item.template))
         }
-        await tx.itemInstance.update({ where: { id: item.id }, data: { isEquipped: true, status: 'EQUIPPED', armorSlot: entry.slot as never } })
+        await tx.itemInstance.update({ where: { id: item.id }, data: { isEquipped: true, status: 'EQUIPPED', armorSlot: entry.slot as never, helperId: null } })
         await tx.itemLog.create({ data: { itemId: item.id, characterId: char.id, actionCode: 'EQUIPPED' } })
         equipped++
       }

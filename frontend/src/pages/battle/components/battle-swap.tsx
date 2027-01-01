@@ -48,7 +48,7 @@ export function BattleSwap({
   onSubmit?: () => void
   submitting?: boolean
 }) {
-  const usable = (item: ItemInstance) => item.status !== 'BROKEN' && item.status !== 'DELETED' && item.durabilityCurrent > 0
+  const usable = (item: ItemInstance) => item.status !== 'BROKEN' && item.status !== 'DELETED' && !item.helperId && item.durabilityCurrent > 0
   const weapons = inventory.filter(item => item.template.type === 'WEAPON' && !item.isEquipped && usable(item))
   const held = (hand: AttackHand) => inventory.find(item => item.isEquipped && item.template.type === 'WEAPON' && item.armorSlot === hand)
   const armor = inventory.filter(item =>
