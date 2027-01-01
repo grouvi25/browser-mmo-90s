@@ -46,4 +46,14 @@ describe('кошелёк рублей', () => {
     await testPrisma.$transaction(tx => EconomyService.credit(tx, { characterId: c.id, amount: 30, reasonCode: 'RESOURCE_SELL', refType: 'resource', refId: res.id }))
     expect((await moneyLog(c.id)).items[0].label).toBe('Продажа сырья государству: Лён')
   })
+
+  it('операции с кассой называют объект', async () => {
+    const c = await character()
+    const object = await testPrisma.productionObject.create({ data: {
+      code: uid('walletobj'), name: 'Лесопилка', type: 'BAR', requiredProfessionCode: 'procurer',
+      shiftDurationMinutes: 60, baseSalary: 180, baseProductionExp: 18, storageCapacity: 1000,
+    } })
+    await testPrisma.$transaction(tx => EconomyService.credit(tx, { characterId: c.id, amount: 50, reasonCode: 'OBJECT_WITHDRAW', refType: 'production_object', refId: object.id }))
+    expect((await moneyLog(c.id)).items[0].label).toBe('Снятие с кассы объекта: Лесопилка')
+  })
 })

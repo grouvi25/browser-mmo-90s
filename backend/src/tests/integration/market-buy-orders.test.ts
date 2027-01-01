@@ -63,6 +63,11 @@ describe('Скупка на рынке', () => {
     expect(fills._sum).toEqual({ gross: 2000, tax: 200, payout: 1800 })
     expect(await pairFlowToday(testPrisma, buyer.id, first.id)).toEqual({ money: 1200, items: 0 })
     expect((await moneyLog(buyer.id)).items.some(row => row.label.includes('Скупка'))).toBe(true)
+    // №133: в кошельке продавца видно, что ушло в скупку, у покупателя сырьё не названо дважды.
+    const sold = (await moneyLog(first.id)).items.map(row => row.label)
+    expect(sold).toContain('Продажа на рынке: Металлолом ×30')
+    expect(sold).toContain('Налог с продажи на рынке: Металлолом ×30')
+    expect((await moneyLog(buyer.id)).items.map(row => row.label)).toEqual(['Скупка: деньги заявки в резерве · Скупка: Металлолом ×50'])
     // Покупатель узнаёт о каждой сдаче.
     expect(await testPrisma.gameNotice.count({ where: { characterId: buyer.id, text: { startsWith: 'Скупка:' } } })).toBe(2)
   })
@@ -87,6 +92,7 @@ describe('Скупка на рынке', () => {
         .toEqual({ text: 'Срок заявки скупки «Металлолом» вышел: собрано 4 из 10 шт., 150 ₽ вернулись вам.' })
     }
     expect(await money(buyer.id)).toBe(900)
+    expect((await moneyLog(buyer.id)).items[0].label).toBe('Скупка: возврат резерва: Металлолом')
     expect(await amountOf(buyer.id, res.id)).toBe(4)
     expect(await testPrisma.marketBuyOrder.findUniqueOrThrow({ where: { id: order.id } }))
       .toMatchObject({ status: mode === 'cancel' ? 'CANCELLED' : 'EXPIRED', reservedMoney: 0 })
