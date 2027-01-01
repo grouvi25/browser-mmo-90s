@@ -39,6 +39,26 @@ export function walkable(x: number, y: number): boolean {
   return GRID[Math.floor(y / CELL) * MAP.cols + Math.floor(x / CELL)] === 1
 }
 
+/**
+ * Где персонажу встать, если он остановился в точке p (№300). Координаты целые и
+ * вниз: округление вверх у края клетки уводило точку внутрь ёлки, и любой путь
+ * оттуда получал «Туда не пройти». Срезал угол закрытой клетки — встаёт в
+ * ближайшую открытую. null — открытых рядом нет.
+ */
+export function standingSpot(p: Point): Point | null {
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return null
+  if (walkable(p.x, p.y)) return { x: Math.floor(p.x), y: Math.floor(p.y) }
+  const cx = Math.floor(p.x / CELL), cy = Math.floor(p.y / CELL)
+  let best: Point | null = null
+  let bestD = Infinity
+  for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+    const spot = { x: (cx + dx) * CELL + CELL / 2, y: (cy + dy) * CELL + CELL / 2 }
+    const d = Math.hypot(spot.x - p.x, spot.y - p.y)
+    if (d < bestD && walkable(spot.x, spot.y)) { best = spot; bestD = d }
+  }
+  return best
+}
+
 /** Отрезок проходим: проверяем точки через половину клетки. */
 export function segmentWalkable(a: Point, b: Point): boolean {
   const length = Math.hypot(b.x - a.x, b.y - a.y)

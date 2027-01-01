@@ -28,7 +28,7 @@ import { characterRating } from '../battles/exp-rating'
 import { calcBotRating } from '../stats/stats.formulas'
 import { blocksCombat, combatReady } from '../battles/injuries.formulas'
 import { moscowDay } from '../tickets/daily-ticket.service'
-import { MAP, positionAlong, randomSpot, segmentWalkable, pathLength, strollAt, strollRoute, walkable, type Path, type Point, type Stroll } from './outskirts-map'
+import { MAP, positionAlong, randomSpot, segmentWalkable, standingSpot, pathLength, strollAt, strollRoute, walkable, type Path, type Point, type Stroll } from './outskirts-map'
 import { BAG_KEY, addToBag, bagOf, bagSize, forgetSpot, markDuel, rememberSpot, takeBag, type Bag } from './outskirts-bag'
 
 export const OUTSKIRTS_ROOM = 'outskirts'
@@ -165,6 +165,12 @@ export function walkerAt(w: Walker, now = Date.now()): Point {
   return positionAlong(w.path, now - w.at, C().speed)
 }
 
+/** Где ходок встанет, если остановится сейчас: оттуда всегда можно уйти (№300). */
+export function stopAt(w: Walker, now = Date.now()): Point {
+  const at = walkerAt(w, now)
+  return standingSpot(at) ?? at
+}
+
 const near = (a: Point, b: Point, reach = C().reach) => Math.hypot(a.x - b.x, a.y - b.y) <= reach + REACH_SLACK
 
 /** Ворота: въезд у западного проёма. Расстояние — до точки въезда или до самого проёма. */
@@ -207,7 +213,7 @@ async function walkers(now = Date.now()): Promise<Walker[]> {
   for (const w of stale) {
     // Погас экран — пропал с карты, но место помним: вернётся туда же (№232).
     if (await redis.hdel(KEY.players, w.id)) {
-      await rememberSpot(w.id, walkerAt(w, w.seen))
+      await rememberSpot(w.id, stopAt(w, w.seen))
       publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: w.id })
     }
   }
@@ -405,7 +411,7 @@ async function toolFor(characterId: string, code: string) {
 async function intoBattle(characterId: string, w: Walker, battleId: string) {
   await stopMining(characterId)
   const now = Date.now()
-  const here = walkerAt(w, now)
+  const here = stopAt(w, now)
   const fighting: Walker = { ...w, path: [here, here], at: now, seen: now, away: false, battle: battleId }
   await getRedis().hset(KEY.players, characterId, JSON.stringify(fighting))
   await rememberSpot(characterId, here)
@@ -417,7 +423,7 @@ async function leaveMap(characterId: string, w?: Walker | null, keepMining = fal
   const redis = getRedis()
   if (!keepMining) await stopMining(characterId)
   const before = w ?? await walker(characterId)
-  if (before) await rememberSpot(characterId, walkerAt(before))
+  if (before) await rememberSpot(characterId, stopAt(before))
   if (await redis.hdel(KEY.players, characterId)) publish(OUTSKIRTS_ROOM, 'outskirts:gone', { id: characterId })
 }
 
@@ -426,7 +432,7 @@ async function lastSpot(characterId: string): Promise<Point | null> {
   if (!raw) return null
   try {
     const p = JSON.parse(raw) as Point
-    return walkable(p.x, p.y) ? p : null
+    return standingSpot(p)
   } catch { return null }
 }
 
@@ -501,7 +507,7 @@ export const OutskirtsService = {
     const before = raw ? JSON.parse(raw) as Walker : null
     // Место, до которого уже не дойти, не годится: ставим к воротам.
     const stood = before ? walkerAt(before, Math.min(now, before.seen + awayMs())) : null
-    const here = stood && walkable(stood.x, stood.y) ? stood : await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
+    const here = (stood && standingSpot(stood)) ?? await lastSpot(character.id) ?? { x: MAP.spawn.x, y: MAP.spawn.y }
     const w: Walker = { id: character.id, nick: character.nickname, level: character.battleLevel, look: lookOf(character.id, character.gender), path: [here, here], at: now, seen: now, sid, tool: await carriedTool(character.id, before?.tool) }
     await getRedis().hset(KEY.players, w.id, JSON.stringify(w))
     await prisma.character.update({ where: { id: character.id }, data: { location: OUTSKIRTS_LOCATION } })
@@ -550,7 +556,7 @@ export const OutskirtsService = {
     if (!w || w.away) return
     if (sid && w.sid && w.sid !== sid) return
     const now = Date.now()
-    const here = walkerAt(w, now)
+    const here = stopAt(w, now)
     const next: Walker = { ...w, path: [here, here], at: now, away: true }
     await getRedis().hset(KEY.players, characterId, JSON.stringify(next))
     publish(OUTSKIRTS_ROOM, 'outskirts:moved', publicWalker(next))

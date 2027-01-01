@@ -1,6 +1,6 @@
 // Пригород (Дима 08.12): геометрия карты и правила, которые не трогают базу.
 import { describe, expect, it } from 'vitest'
-import { MAP, STROLL_SPEED, exitAt, pathLength, positionAlong, randomSpot, segmentWalkable, strollAt, strollRoute, unpackGrid, walkable } from '../../modules/outskirts/outskirts-map'
+import { MAP, STROLL_SPEED, exitAt, pathLength, positionAlong, randomSpot, segmentWalkable, standingSpot, strollAt, strollRoute, unpackGrid, walkable } from '../../modules/outskirts/outskirts-map'
 import { chooseBot, lookOf, mobNear, pathRefusal, pickWeighted } from '../../modules/outskirts/outskirts.service'
 import { BalanceConfig } from '../../config/balance.config'
 
@@ -89,6 +89,27 @@ describe('карта пригорода', () => {
       expect(taken.every(p => Math.hypot(p.x - spot!.x, p.y - spot!.y) >= 72)).toBe(true)
       taken.push(spot!)
     }
+  })
+})
+
+// №300: остановился у самого края ёлки — округление ставило внутрь неё, и любой путь отклонялся.
+describe('где встать у ёлки', () => {
+  it.each([[18063.766537296793, 8270.83268648397], [23615.542584591323, 9390.627753773972], [17247.75105780561, 8176.7468265831685]])('у края клетки %s, %s — в своей клетке', (x, y) => {
+    expect(walkable(x, y)).toBe(true)
+    expect(walkable(Math.round(x), Math.round(y))).toBe(false)
+    const spot = standingSpot({ x, y })!
+    expect(spot).toEqual({ x: Math.floor(x), y: Math.floor(y) })
+    expect(walkable(spot.x, spot.y)).toBe(true)
+  })
+
+  it('на срезанном углу — в ближайшей открытой, посреди озера — негде', () => {
+    const inside = { x: 18064.4, y: 8270.8 }
+    expect(walkable(inside.x, inside.y)).toBe(false)
+    const spot = standingSpot(inside)!
+    expect(walkable(spot.x, spot.y)).toBe(true)
+    expect(Math.hypot(spot.x - inside.x, spot.y - inside.y)).toBeLessThan(48)
+    expect(standingSpot(LAKE)).toBeNull()
+    expect(standingSpot({ x: NaN, y: 1 })).toBeNull()
   })
 })
 

@@ -157,6 +157,21 @@ describe('пригород', () => {
     expect(at).toEqual(spot)
   })
 
+  it('остановился у самой ёлки — встаёт на целую открытую точку и может уйти (№300)', async () => {
+    const p = await player()
+    await OutskirtsService.join(p.user.id, 'sock-1')
+    const edge = { x: 18063.766537296793, y: 8270.83268648397 }
+    const standing = async () => (await OutskirtsService.state(p.character.id)).players.find(w => w.id === p.character.id)!.path[0]
+    await place(p, edge)
+    await OutskirtsService.away(p.character.id)
+    expect(await standing()).toEqual({ x: 18063, y: 8270 })
+    await place(p, edge)
+    await OutskirtsService.join(p.user.id, 'sock-1')
+    const at = await standing()
+    expect(at).toEqual({ x: 18063, y: 8270 })
+    expect((await OutskirtsService.walk(p.character.id, [at, { x: at.x - 4, y: at.y }], 'sock-1')).path).toHaveLength(2)
+  })
+
   it('находка: только рядом, один раз, в мешок; на склад — только у ворот', async () => {
     const p = await player()
     await OutskirtsService.join(p.user.id)

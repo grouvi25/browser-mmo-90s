@@ -166,7 +166,11 @@ export function findPath(from: Point, to: Point): Point[] | null {
   for (let k = t; k !== -1; k = came[k]) cells.push(center(k % W, Math.floor(k / W)))
   cells.reverse()
   // Концы — точные: старт там, где стоим, финиш — куда кликнули, если туда можно.
-  const points = [from, ...cells.slice(1, -1), walkable(to.x, to.y) ? to : cells[cells.length - 1]]
+  // Координаты целые и вниз, чтобы остаться в своей клетке: округление вверх
+  // ставило начало пути внутрь ёлки, и сервер не пускал никуда (№300).
+  const exact = (p: Point, cell: { cx: number; cy: number }) =>
+    walkable(p.x, p.y) ? { x: Math.floor(p.x), y: Math.floor(p.y) } : center(cell.cx, cell.cy)
+  const points = [exact(from, start), ...cells.slice(1, -1), exact(to, goal)]
   const out: Point[] = [points[0]]
   let anchor = 0
   for (let i = 2; i < points.length; i++) {
@@ -176,7 +180,7 @@ export function findPath(from: Point, to: Point): Point[] | null {
     }
   }
   if (points.length > 1) out.push(points[points.length - 1])
-  return out.map(p => ({ x: Math.round(p.x), y: Math.round(p.y) }))
+  return out
 }
 
 /** Обрезать путь так, чтобы остановиться в stop px от его конца. */
@@ -191,7 +195,9 @@ export function trimEnd(path: Point[], stop: number): Point[] {
     const step = Math.hypot(b.x - a.x, b.y - a.y)
     if (walked + step >= keep) {
       const t = step ? (keep - walked) / step : 0
-      out.push({ x: Math.round(a.x + (b.x - a.x) * t), y: Math.round(a.y + (b.y - a.y) * t) })
+      const end = { x: Math.floor(a.x + (b.x - a.x) * t), y: Math.floor(a.y + (b.y - a.y) * t) }
+      // Срез мог попасть на угол закрытой клетки — тогда идём до поворота: он проверен.
+      out.push(segmentWalkable(a, end) ? end : b)
       return out
     }
     out.push(b)

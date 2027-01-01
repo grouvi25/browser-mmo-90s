@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { DECOR, MAP, cameraAt, decorIn, findPath, pathLength, sectionAt, segmentWalkable, walkable } from '../../src/pages/outskirts/outskirts-geo'
+import { DECOR, MAP, cameraAt, decorIn, findPath, pathLength, sectionAt, segmentWalkable, trimEnd, walkable } from '../../src/pages/outskirts/outskirts-geo'
 
 /** Точка из «Мира» художника в координатах игры. */
 const at = (x: number, y: number) => ({ x: x + 12800, y: y + 5440 })
@@ -22,6 +22,23 @@ test('пригород: путь ведёт за ворота, через мос
   const started = Date.now()
   expect(findPath(at(-12000, 3000), at(21000, 600))).not.toBeNull()
   expect(Date.now() - started).toBeLessThan(3000)
+})
+
+// №300: стоишь вплотную к ёлке — путь начинался внутри неё, и сервер не пускал никуда.
+test('пригород: от края ёлки можно уйти в любую сторону и подойти к находке', () => {
+  const edges = [[18063.766537296793, 8270.83268648397], [23615.542584591323, 9390.627753773972], [17247.75105780561, 8176.7468265831685], [18143.754552799724, 1423.183473745354], [18064.4, 8270.8]]
+  let checked = 0
+  for (const [x, y] of edges) for (let angle = 0; angle < 360; angle += 15) {
+    const to = { x: x + Math.cos(angle * Math.PI / 180) * 150.3, y: y + Math.sin(angle * Math.PI / 180) * 150.3 }
+    const full = findPath({ x, y }, to)
+    if (!full) continue
+    for (const path of [full, trimEnd(full, 33.6)]) {
+      expect(path.every(p => Number.isInteger(p.x) && Number.isInteger(p.y) && walkable(p.x, p.y))).toBe(true)
+      for (let i = 1; i < path.length; i++) expect(segmentWalkable(path[i - 1], path[i])).toBe(true)
+      checked++
+    }
+  }
+  expect(checked).toBeGreaterThan(200)
 })
 
 test('пригород: камера не заглядывает за край поля, предметы вокруг экрана находятся все', () => {
