@@ -1,6 +1,6 @@
 // Боевой помощник в разделе «Помощники»: уровень, опыт, здоровье, тактика.
-// Механика — как у бойцового питомца «Апехи»: выходит в бой с ботом и в
-// групповые бои рядом с хозяином (в дуэль — нет) и дерётся по тактике.
+// Механика — как у бойцового питомца «Апехи»: выходит в бой с ботом, в
+// дуэль и в групповые бои рядом с хозяином (в засаду — нет) и дерётся по тактике.
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { helpersApi, type Helper } from '../../shared/api/strategy.api'
 import type { HelperTactic } from '../../shared/types/api.types'
@@ -31,7 +31,7 @@ export function CombatHelperFacts({ helper, disabled, onError }: { helper: Helpe
         onChange={event => tactic.mutate(event.target.value as HelperTactic)}>
         {TACTICS.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
       </select>
-      <span className="s4-muted">{current.hint}. Выходит с вами в бой с ботом и в групповые бои; в дуэль — нет.</span>
+      <span className="s4-muted">{current.hint}. Выходит с вами в бой с ботом, в дуэль и в групповые бои; в засаду — нет.</span>
     </div>
   </>
 }

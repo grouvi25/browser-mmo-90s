@@ -387,10 +387,10 @@ describe('бой: случайные бои с проверкой каждого
   beforeEach(async () => { await cleanDatabase(); await getRedis().flushdb() })
   afterAll(async () => { await testPrisma.$disconnect(); await disconnectRedis() })
 
-  type Kind = 'duel' | 'team' | 'siege' | 'figures' | 'pve'
+  type Kind = 'duel' | 'duelfigures' | 'team' | 'siege' | 'figures' | 'pve'
   async function play(kind: Kind, seed: number) {
     const rnd = seeded(seed)
-    const size = kind === 'duel' || kind === 'pve' ? 1 : 2 + Math.floor(rnd() * 2)
+    const size = kind === 'duel' || kind === 'duelfigures' || kind === 'pve' ? 1 : 2 + Math.floor(rnd() * 2)
     const sides: Fighter[][] = [[], []]
     for (const side of kind === 'pve' ? [sides[0]] : sides) for (let i = 0; i < size; i++) side.push(await randomFighter(rnd))
     const all = sides.flat()
@@ -406,9 +406,9 @@ describe('бой: случайные бои с проверкой каждого
       } })
       botId = bot.id
       id = (await BattleService.startPve(all[0].userId, bot.code) as { battleId: string }).battleId
-    } else id = await battle(kind === 'duel' ? 'PVP_DUEL' : 'CLAN', sides[0], sides[1], kind === 'siege')
+    } else id = await battle(kind === 'duel' || kind === 'duelfigures' ? 'PVP_DUEL' : 'CLAN', sides[0], sides[1], kind === 'siege')
     // Помощник и собака: настоящие записи в базе, клетка — тем же вызовом, что в игре.
-    if (kind === 'figures' || kind === 'pve' || kind === 'siege') {
+    if (kind === 'figures' || kind === 'duelfigures' || kind === 'pve' || kind === 'siege') {
       for (const f of all) for (const body of ['helper', 'dog'] as const) {
         if (rnd() < 0.4) continue
         const rowId = body === 'helper'
@@ -497,7 +497,7 @@ describe('бой: случайные бои с проверкой каждого
       const bot = row.participants.find(p => p.botId === botId)!
       expect(row.winnerId, `${where}: победитель`).toBe(bot.hpCurrent > 0 ? null : all[0].id)
     }
-    const figures = kind === 'pve' || kind === 'figures' || kind === 'siege'
+    const figures = kind === 'pve' || kind === 'figures' || kind === 'duelfigures' || kind === 'siege'
     const alive = [1, 2].filter(side => row.participants.some(p => p.side === side && p.hpCurrent > 0 && !p.isSurrendered))
     if (figures) { /* победить могла сторона, где стоит только фигура */ }
     else if (alive.length === 1) expect(row.participants.find(p => p.characterId === row.winnerId)?.side, `${where}: победитель`).toBe(alive[0])
@@ -523,7 +523,7 @@ describe('бой: случайные бои с проверкой каждого
   const seen = { skips: 0, surrenders: 0, swaps: 0, refused: 0 }
   const COUNT = Number(process.env.BATTLE_AUDIT ?? 6)
   const FROM = Number(process.env.BATTLE_AUDIT_FROM ?? 1)
-  for (const kind of ['duel', 'team', 'siege', 'figures', 'pve'] as const) {
+  for (const kind of ['duel', 'duelfigures', 'team', 'siege', 'figures', 'pve'] as const) {
     it(`${kind}: здоровье, журнал, клетки и опыт сходятся`, async () => {
       const total = { battles: 0, rounds: 0, strikes: 0, hits: 0, draws: 0 }
       for (let i = 0; i < COUNT; i++) {

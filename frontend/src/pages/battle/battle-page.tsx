@@ -766,9 +766,9 @@ function BattleScreen({ battleId }: { battleId?: string }) {
   const ready = !!selectedMove || validation.valid || !!swapPlan.armor
   const planEmpty = attackZones.length === 0 && blockZones.length === 0 && !selectedMove
   // Помощник и собака: вызов на поле, здоровье, тактика помощника.
-  // В дуэли их нет — дуэль один на один.
+  // С 02.01 (Дима) есть и в дуэли; в засаде сервер их не даёт, и кнопок нет.
   // Вызов помощника и собаки — отдельное действие, не ход: доступен и после хода.
-  const canSummon = !battleOver && !actionMut.isPending && live?.type !== 'PVP_DUEL' && !!pPart?.isAlive
+  const canSummon = !battleOver && !actionMut.isPending && !!pPart?.isAlive
   const companionsBlock = <>
     {pPart?.helper && <div className="battle-companion">
       <BattleHelperBadge helper={pPart.helper} pending={helperTacticMut.isPending}
