@@ -18,13 +18,30 @@ const DEFENCE_STATS = ['end', 'armor'] as const
 const SCALED_WEAPON = ['minDamage', 'maxDamage'] as const
 
 /**
- * Во сколько раз усилить бота: до share рейтинга игрока, но не слабее шаблона
- * и не больше maxScale. Нет рейтинга у одного из них — бот как есть.
+ * Доля рейтинга игрока на этот бой (задача 218, Дима 15.12: «статы как у игрока,
+ * с рандомом ±10%»): случайно между краями вида бота.
  */
-export function botScaleFor(playerRating: number, botRating: number, share: number, maxScale: number): number {
-  if (!(playerRating > 0) || !(botRating > 0) || !(share > 0)) return 1
-  const k = (playerRating * share) / botRating
-  return Math.round(Math.min(Math.max(1, maxScale), Math.max(1, k)) * 100) / 100
+export function rollRatingShare(range: readonly [number, number], rnd: () => number = Math.random): number {
+  return range[0] + (range[1] - range[0]) * rnd()
+}
+
+/**
+ * Во сколько раз усилить бота, чтобы его рейтинг вышел target, но не слабее
+ * шаблона и не больше maxScale. ratingAt — рейтинг бота при множителе k: защита
+ * растёт медленнее атаки, поэтому делением множитель не найти, ищем подбором.
+ * Нет рейтинга у одного из них — бот как есть.
+ */
+export function botScaleFor(target: number, ratingAt: (k: number) => number, maxScale: number): number {
+  if (!(target > 0) || !(ratingAt(1) > 0) || ratingAt(1) >= target) return 1
+  let low = 1
+  let high = Math.max(1, maxScale)
+  if (ratingAt(high) <= target) return high
+  for (let i = 0; i < 20; i++) {
+    const mid = (low + high) / 2
+    if (ratingAt(mid) < target) low = mid
+    else high = mid
+  }
+  return Math.round(low * 100) / 100
 }
 
 function scaleNumbers(source: Json, keys: readonly string[], k: number): Json {

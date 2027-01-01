@@ -23,7 +23,7 @@ import { privateRoom } from '../chat/chat.formulas'
 import { ResourcesService } from '../resources/resources.service'
 import { BattleService } from '../battles/battles.service'
 import { ambushRefusal } from '../battles/ambush-rules'
-import { botScaleFor } from '../battles/bot-scale'
+import { botScaleFor, rollRatingShare, scaleBot } from '../battles/bot-scale'
 import { characterRating } from '../battles/exp-rating'
 import { calcBotRating } from '../stats/stats.formulas'
 import { blocksCombat, combatReady } from '../battles/injuries.formulas'
@@ -114,15 +114,20 @@ export function chooseBot<T extends { battleLevel: number }>(bots: T[], level: n
 /** Почему маршрут не годится, или null. from — где игрок по расчёту сервера. */
 /**
  * Бот на игрока (задача 203, Дима 13.12): ступень из базы по уровню, как раньше,
- * и множитель силы до доли рейтинга игрока (работяга 0,9, бандит 1,1).
+ * и множитель силы до рейтинга игрока ±10% (задача 218, Дима 15.12): работяга
+ * чуть слабее, бандит чуть сильнее. HP бота входит в его рейтинг.
  */
 async function pickBot(character: { id: string; battleLevel: number }, stronger: boolean) {
-  const bots = await prisma.bot.findMany({ where: { isActive: true }, select: { code: true, name: true, battleLevel: true, stats: true, equipment: true } })
+  const bots = await prisma.bot.findMany({ where: { isActive: true }, select: { code: true, name: true, battleLevel: true, hpMax: true, stats: true, equipment: true } })
   const bot = chooseBot(bots, character.battleLevel, stronger)
   if (!bot) refuse('Ботов нет')
   const asJson = (value: unknown) => value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {}
-  const share = stronger ? C().botRatingShare.stronger : C().botRatingShare.regular
-  const scale = botScaleFor(await characterRating(character.id), calcBotRating(asJson(bot!.stats), asJson(bot!.equipment)), share, C().botMaxScale)
+  const share = rollRatingShare(stronger ? C().botRatingShare.stronger : C().botRatingShare.regular)
+  const ratingAt = (k: number) => {
+    const scaled = scaleBot(bot!, k)
+    return calcBotRating(asJson(scaled.stats), asJson(scaled.equipment), scaled)
+  }
+  const scale = botScaleFor(await characterRating(character.id) * share, ratingAt, C().botMaxScale)
   return { code: bot!.code, name: bot!.name, battleLevel: bot!.battleLevel, scale }
 }
 

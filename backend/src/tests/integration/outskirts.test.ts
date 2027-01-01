@@ -326,6 +326,12 @@ describe('пригород', () => {
     expect(bot.botScale).toBeGreaterThan(1)
     // Шаблон в базе не тронут, в бою HP растёт на √k, не на k (№282: иначе танк).
     expect(bot.hpMax).toBe(Math.round(template.hpMax * Math.sqrt(bot.botScale!)))
+    // Задача 218 (Дима 15.12): рейтинг бота вместе с HP — рейтинг игрока, работяга не слабее −10%.
+    const cards = state.participantProfiles as Array<{ participantId: string; rating: number | null }>
+    const own = cards.find(f => f.participantId !== bot.participantId)!.rating!
+    const its = cards.find(f => f.participantId === bot.participantId)!.rating!
+    expect(its).toBeGreaterThan(own * 0.88)
+    expect(its).toBeLessThan(own * 1.02)
   })
 
   it('на добытчика нападает бот (задача 202): находка в мешке, игрок в бою стоит на карте «в бою» (задача 201); без нападения — добыча как обычно', async () => {
