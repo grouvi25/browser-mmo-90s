@@ -11,7 +11,7 @@
 // пришлось бы вписывать в сетку, ходы и износ заново. Вместо этого он
 // бьёт цель хозяина после его удара и по тактике принимает часть ударов
 // по хозяину на себя. Выбитый помощник до конца боя не действует.
-// В дуэли не выходит — иначе дуэль становится двое на одного.
+// С 02.01.2027 (Дима) выходит и в дуэль; в засаду помощников и собак не берут.
 // =============================================================
 import type { HelperTactic } from '@prisma/client'
 import { prisma } from '../../shared/db/prisma'
@@ -113,9 +113,9 @@ export async function loadCombatHelper(characterId: string): Promise<LiveHelper 
 }
 
 /** Опыт за бой: урон помощника и итог хозяина. Возвращает новый уровень. */
-export async function awardCombatHelper(helper: LiveHelper | undefined, won: boolean): Promise<{ exp: number; level: number } | null> {
+export async function awardCombatHelper(helper: LiveHelper | undefined, won: boolean, coeff = 1): Promise<{ exp: number; level: number } | null> {
   if (!helper) return null
-  const gain = Math.round(helper.damageDealt * COMBAT_HELPER.expPerDamage + (won ? COMBAT_HELPER.expForWin : COMBAT_HELPER.expForLoss))
+  const gain = Math.round((helper.damageDealt * COMBAT_HELPER.expPerDamage + (won ? COMBAT_HELPER.expForWin : COMBAT_HELPER.expForLoss)) * coeff)
   const row = await prisma.helper.findUnique({ where: { id: helper.id }, select: { combatExp: true } })
   if (!row) return null
   const exp = row.combatExp + gain

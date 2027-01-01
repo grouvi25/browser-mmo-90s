@@ -234,12 +234,76 @@ describe('боевой помощник в бою', () => {
     if (helper) expect(helper.hp).toBeLessThan(helper.hpMax)
   })
 
-  it('в дуэли вызвать нельзя', async () => {
+  it('в дуэли помощник выходит по вызову, бьёт соперника и растёт (Дима 02.01)', async () => {
     const a = await fighter('duelA')
     await HelpersService.hire(a.character.id, 'Пират', '', 'COMBAT')
     const b = await fighter('duelB', false)
     const { battleId } = await BattleService.createPvpDuel(a.user.id)
     await BattleService.acceptPvpDuel(b.user.id, battleId)
-    await expect(BattleService.summonCompanion(battleId, a.user.id, 'helper')).rejects.toMatchObject({ statusCode: 409 })
+    await expect(BattleService.summonCompanion(battleId, b.user.id, 'helper')).rejects.toMatchObject({ statusCode: 409 })
+    await BattleService.summonCompanion(battleId, a.user.id, 'helper')
+    const live = (await BattleRedis.getState<LiveBattleState>(battleId))!
+    const pa = live.participants.find(p => p.characterId === a.character.id)!
+    const pb = live.participants.find(p => p.characterId === b.character.id)!
+    pa.position = { x: 3, y: 5 }; pa.helper!.position = { x: 4, y: 5 }; pb.position = { x: 5, y: 5 }
+    live.obstacles = []
+    await BattleRedis.setState(battleId, live)
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    await BattleService.submitAction(a.user.id, battleId, { action: 'block', stance: 'defense4' })
+    await BattleService.submitAction(b.user.id, battleId, {
+      action: 'attack', stance: 'mixed', attackZones: ['CHEST'], attackHands: ['LEFT_HAND'], blockZones: ['HEAD'],
+      targetParticipantId: `helper:${pa.participantId}`,
+    })
+    random.mockRestore()
+    const turns = await testPrisma.battleTurn.findMany({ where: { battleId, action: 'ATTACK' } })
+    const bite = turns.find(t => t.actorHelperId === pa.helper!.id)
+    expect(bite?.targetCharId).toBe(b.character.id)
+    expect(turns.some(t => t.actorCharId === b.character.id && t.targetHelperId === pa.helper!.id)).toBe(true)
+    const after = (await BattleRedis.getState<LiveBattleState>(battleId))!.participants.find(p => p.characterId === b.character.id)!
+    expect(after.hpCurrent).toBe(pb.hpCurrent - bite!.finalDamage)
+    // Соперник сдался: опыт за бой идёт и помощнику.
+    await BattleService.submitAction(b.user.id, battleId, { action: 'surrender' })
+    expect((await testPrisma.helper.findUniqueOrThrow({ where: { id: pa.helper!.id } })).combatExp).toBe(bite!.finalDamage + 20)
+  })
+
+  it('хозяина в дуэли выбили, а помощник на поле: бой идёт, помощник может победить', async () => {
+    const a = await fighter('lastA')
+    await HelpersService.hire(a.character.id, 'Пират', '', 'COMBAT')
+    const b = await fighter('lastB', false)
+    const { battleId } = await BattleService.createPvpDuel(a.user.id)
+    await BattleService.acceptPvpDuel(b.user.id, battleId)
+    await BattleService.summonCompanion(battleId, a.user.id, 'helper')
+    const live = (await BattleRedis.getState<LiveBattleState>(battleId))!
+    const pa = live.participants.find(p => p.characterId === a.character.id)!
+    const pb = live.participants.find(p => p.characterId === b.character.id)!
+    pa.position = { x: 3, y: 5 }; pa.helper!.position = { x: 4, y: 5 }; pb.position = { x: 5, y: 5 }
+    pa.isAlive = false; pa.hpCurrent = 0; pa.helper!.tactic = 'ATTACK'
+    live.obstacles = []
+    await BattleRedis.setState(battleId, live)
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    // Выбитый не ходит: раунд идёт по ходу одного соперника, и бой не кончается.
+    await BattleService.submitAction(b.user.id, battleId, { action: 'block', stance: 'defense4' })
+    const next = (await BattleRedis.getState<LiveBattleState>(battleId))!
+    expect(next.roundNumber).toBe(2)
+    expect(await testPrisma.battleTurn.count({ where: { battleId, actorCharId: a.character.id } })).toBe(0)
+    next.participants.find(p => p.characterId === b.character.id)!.hpCurrent = 5
+    await BattleRedis.setState(battleId, next)
+    await BattleService.submitAction(b.user.id, battleId, { action: 'block', stance: 'defense4' })
+    random.mockRestore()
+    const row = await testPrisma.battle.findUniqueOrThrow({ where: { id: battleId } })
+    expect(row).toMatchObject({ status: 'FINISHED', winnerId: a.character.id })
+  })
+
+  it('в засаду помощника не берут', async () => {
+    const a = await fighter('ambA')
+    await HelpersService.hire(a.character.id, 'Пират', '', 'COMBAT')
+    const b = await fighter('ambB', false)
+    const battle = await testPrisma.battle.create({ data: { type: 'PVP_DUEL', status: 'WAITING_PLAYERS' } })
+    for (const [side, f] of [[1, a], [2, b]] as const) {
+      await testPrisma.battleParticipant.create({ data: { battleId: battle.id, characterId: f.character.id, side, hpMax: 100, hpCurrent: 100 } })
+    }
+    await BattleService.beginDuelState(battle.id, { ambush: { attackerId: a.character.id, targetId: b.character.id, surprise: false } })
+    expect((await BattleRedis.getState<LiveBattleState>(battle.id))!.participants.every(p => !p.helper && !p.dog)).toBe(true)
+    await expect(BattleService.summonCompanion(battle.id, a.user.id, 'helper')).rejects.toMatchObject({ statusCode: 409 })
   })
 })
